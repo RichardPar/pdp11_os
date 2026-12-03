@@ -11,7 +11,7 @@ import glob, os, struct, subprocess, sys, time
 import mkfs
 
 BLK, FSBASE = 512, 256
-KEEP = {'/etc/passwd', '/etc/shadow', '/etc/motd', '/etc/issue'}
+KEEP = {'/etc/passwd', '/etc/shadow', '/etc/motd', '/etc/issue', '/etc/rc'}
 DROP = {'/etc/utmp'}
 DIR, CHR = 0o040000, 0o020000
 

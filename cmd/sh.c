@@ -1,6 +1,8 @@
 /* Shell: pipelines, < > >> redirection, ; & && ||, quotes, * and ? globs,
- * # comments, scripts, variables ($NAME ${NAME} $? $$, not split into words).
- * Builtins: cd exit exec umask wait export unset set and . (read a file). */
+ * # comments, scripts, variables ($NAME ${NAME} $? $$ $0-$9 $# $* $@; not split
+ * into words, except $* and $@ standing alone), if, while, until, for.
+ * Builtins: cd exit exec umask wait export unset set . read shift break
+ * continue true false : */
 #include <libc.h>
 
 #define MAXARG 120
@@ -9,6 +11,10 @@
 static char pool[POOL], *tok[MAXARG + 1];
 static unsigned char quoted[MAXARG + 1];
 static int ntok, pp, status, interactive, ttyflags;
+static char **pos, *name0 = "sh";	/* $1..., $0 */
+static int npos;
+static int leaving, cont;			/* loops left to break, or continue */
+static volatile int intr;		/* ^C at an interactive shell */
 
 static void err(const char *a, const char *b)
 {
@@ -162,8 +168,8 @@ static int utoa(char *b, unsigned v)
 }
 
 /* Split one command, up to ; & && || or the end, into tokens.  < > >> and |
- * are unquoted tokens.  Returns 0 at the end of the line, ';', '&', 'A' (&&),
- * 'O' (||) or -1. */
+ * are unquoted tokens.  Returns 0 at the end of the text, ';', '&', 'A' (&&),
+ * 'O' (||), 'N' (newline) or -1. */
 static int lex(char **sp)
 {
 	char w[256], op[3], *s = *sp, *v;
@@ -173,8 +179,27 @@ static int lex(char **sp)
 	for (;;) {
 		while (*s == ' ' || *s == '\t')
 			s++;
-		if (!*s || *s == '#')
+		if (*s == '#')
+			while (*s && *s != '\n')
+				s++;
+		if (!*s)
 			break;
+		if (*s == '\n') {
+			s++;
+			sep = 'N';
+			break;
+		}
+		if (*s == '$' || (*s == '"' && s[1] == '$')) {	/* all arguments */
+			k = *s == '"';
+			if ((s[k + 1] == '@' || (s[k + 1] == '*' && !k)) &&
+			    (k ? s[3] == '"' : 1) && strchr(" \t\n|&;<>", s[2 + 2 * k])) {
+				for (n = 0; n < npos; n++)
+					if (addtok(pos[n], "", 1) < 0)
+						goto big;
+				s += 2 + 2 * k;
+				continue;
+			}
+		}
 		if (strchr("|&;<>", *s)) {
 			op[0] = *s++;
 			op[1] = op[2] = 0;
@@ -188,17 +213,38 @@ static int lex(char **sp)
 				goto big;
 			continue;
 		}
-		for (n = q = any = 0; *s && (q || !strchr(" \t|&;<>", *s)); s++) {
+		for (n = q = any = 0; *s && *s != '\n' && (q || !strchr(" \t|&;<>", *s)); s++) {
 			if (n > (int)sizeof w - 8)
 				goto big;
 			if (q ? *s == q : *s == '\'' || *s == '"')
 				q = q ? 0 : *s, any |= 1;
-			else if (*s == '\\' && q != '\'' && s[1])
+			else if (*s == '\\' && q != '\'' && s[1] && s[1] != '\n')
 				w[n++] = *++s | 0200;
 			else if (*s == '$' && q != '\'' && s[1] == '?')
 				n += utoa(w + n, status), s++;
 			else if (*s == '$' && q != '\'' && s[1] == '$')
 				n += utoa(w + n, getpid()), s++;
+			else if (*s == '$' && q != '\'' && s[1] == '#')
+				n += utoa(w + n, npos), s++;
+			else if (*s == '$' && q != '\'' && s[1] &&
+				 strchr("0123456789*@", s[1])) {
+				any |= 2;
+				k = *++s - '0';
+				if (k < 0 || k > 9)
+					brace = 0, k = npos;	/* all, with spaces */
+				else
+					brace = k ? k - 1 : -1;
+				for (; brace < k && brace < npos; brace++) {
+					v = brace < 0 ? name0 : pos[brace];
+					for (; *v; v++) {
+						if (n > (int)sizeof w - 8)
+							goto big;
+						w[n++] = q ? *v | 0200 : *v;
+					}
+					if (k == npos && (*s == '*' || *s == '@') && brace < npos - 1)
+						w[n++] = q ? ' ' | 0200 : ' ';
+				}
+			}
 			else if (*s == '$' && q != '\'' &&
 				 (k = namelen(s + 1 + (brace = s[1] == '{'))) &&
 				 (!brace || s[k + 2] == '}')) {
@@ -277,6 +323,7 @@ static void run(char **av)
 	_exit(127);
 }
 
+static int bare;			/* redirections alone are enough */
 static char **asg;		/* NAME=value words before the command */
 static int nasg;
 
@@ -317,7 +364,7 @@ static int simple(int a, int b, char **av, int apply)
 			av[n++] = tok[a];
 	}
 	av[n] = NULL;
-	if (!n && !nasg) {
+	if (!n && !nasg && !bare) {
 		err("sh", "syntax error");
 		return -1;
 	}
@@ -325,6 +372,31 @@ static int simple(int a, int b, char **av, int apply)
 }
 
 static void source(int fd, int prompt);
+
+/* read NAME...: one line of input; the last name takes the rest. */
+static void readvars(char **av)
+{
+	char b[300], v[340], *p = b, *e;
+	int i;
+	status = getline(0, b, sizeof b) < 0;
+	if (status)
+		b[0] = 0;
+	for (i = 0; av[i]; i++) {
+		while (*p == ' ' || *p == '\t')
+			p++;
+		for (e = p; *e && (!av[i + 1] ? 1 : *e != ' ' && *e != '\t'); e++)
+			;
+		if (*e)
+			*e++ = 0;
+		if (strlen(av[i]) > 30 || namelen(av[i]) != (int)strlen(av[i]) || !*av[i]) {
+			err(av[i], "bad name");
+			return;
+		}
+		strcat(strcat(strcpy(v, av[i]), "="), p);
+		setvar(v, 1);
+		p = e;
+	}
+}
 
 static int builtin(char **av)
 {
@@ -369,7 +441,23 @@ static int builtin(char **av)
 				if (*v == 2 || *av[0] == 's')
 					printf("%s\n", v + 1);
 		flush();
-	} else if (!strcmp(av[0], "unset")) {
+	} else if (!strcmp(av[0], ":") || !strcmp(av[0], "true"))
+		status = 0;
+	else if (!strcmp(av[0], "false"))
+		status = 1;
+	else if (!strcmp(av[0], "break") || !strcmp(av[0], "continue")) {
+		status = 0;
+		leaving = av[1] ? atoi(av[1]) : 1;
+		if (leaving < 1)
+			leaving = 1;
+		cont = *av[0] == 'c';
+	} else if (!strcmp(av[0], "shift")) {
+		status = !npos;
+		if (npos)
+			npos--, pos++;
+	} else if (!strcmp(av[0], "read") && av[1])
+		readvars(av + 1);
+	else if (!strcmp(av[0], "unset")) {
 		status = 0;
 		for (i = 1; av[i]; i++)
 			delvar(av[i], strlen(av[i]));
@@ -392,6 +480,8 @@ static void report(int pid, int st)
 {
 	int s = st & 0177;
 	status = s ? 128 + s : st >> 8 & 0377;
+	if (s == SIGINT && interactive)
+		intr = 1;
 	if (s && s != SIGINT && s != SIGPIPE)
 		fprintf(2, "%d: killed by signal %d\n", pid, s);
 }
@@ -434,6 +524,7 @@ static void pipeline(int a, int b, int bg)
 			break;
 		}
 		if (pid == 0) {
+			leaving = 0;
 			if (bg) {
 				signal(SIGINT, SIG_IGN);
 				signal(SIGQUIT, SIG_IGN);
@@ -453,6 +544,7 @@ static void pipeline(int a, int b, int bg)
 				setvar(asg[i], 2);
 			if (!n)
 				_exit(0);
+			interactive = 0;
 			if (builtin(av))
 				exit(status);
 			run(av);
@@ -482,39 +574,392 @@ static void pipeline(int a, int b, int bg)
 	report(pid, st);
 }
 
-/* Each command is expanded only when its turn comes: A=1; echo $A */
-static void execute(char *s)
+/* ---- control flow ----
+ * Text is interpreted in place.  list() and the functions below take the text
+ * and return where they stopped; with run 0 they only check it.  Each command
+ * is expanded when its turn comes: A=1; echo $A */
+
+static char text[6000];			/* constructs being run, nested by . */
+static int tlen;
+static int bad;				/* 1 syntax error, 2 more lines needed */
+
+static const char *const kw[] = { "then", "elif", "else", "fi", "do", "done",
+	"if", "while", "until", "for" };
+enum { THEN, ELIF, ELSE, FI, DO, DONE, IF, WHILE, UNTIL, FOR, NONE };
+
+static char *blanks(char *s, int lines)
 {
-	int sep, skip = 0;
-	do {
-		if ((sep = lex(&s)) < 0)
-			return;
-		if (!ntok) {
-			if (sep)
-				err("sh", "syntax error");
-			return;
+	for (;; s++)
+		if (*s == '#')
+			while (s[1] && s[1] != '\n')
+				s++;
+		else if (*s != ' ' && *s != '\t' && !(lines && *s == '\n'))
+			return s;
+}
+static int keyword(const char *s)
+{
+	int i, n;
+	for (i = 0; i < NONE; i++) {
+		n = strlen(kw[i]);
+		if (!strncmp(s, kw[i], n) && strchr(" \t\n;&|<>", s[n]))
+			break;
+	}
+	return i;
+}
+static char *fail(char *s, int why)
+{
+	if (!bad)
+		bad = why;
+	return s + strlen(s);
+}
+static char *expect(char *s, int k)
+{
+	if (bad)
+		return s;
+	if (!*s)
+		return fail(s, 2);
+	return keyword(s) == k ? s + strlen(kw[k]) : fail(s, 1);
+}
+
+/* Step over one command and its separator without running it. */
+static char *skipcmd(char *s, int *sep)
+{
+	int q = 0, start = 1, words = 0;
+	for (*sep = 0; *s; s++) {
+		if (*s == '\n') {
+			if (q)
+				return fail(s, 1);
+			*sep = 'N';
+			return s + 1;
 		}
-		if (!skip)
-			pipeline(0, ntok, sep == '&');
+		if (q) {
+			if (*s == q)
+				q = 0;
+			else if (*s == '\\' && q == '"' && s[1] && s[1] != '\n')
+				s++;
+			continue;
+		}
+		if (*s == '#' && start) {
+			while (s[1] && s[1] != '\n')
+				s++;
+			continue;
+		}
+		if (*s == ';' || *s == '&' || (*s == '|' && s[1] == '|')) {
+			if (!words)
+				return fail(s, 1);
+			*sep = *s;
+			if (s[1] == *s && *s != ';') {
+				*sep = *s == '&' ? 'A' : 'O';
+				s++;
+			}
+			return s + 1;
+		}
+		start = *s == ' ' || *s == '\t' || *s == '|';
+		words |= *s != ' ' && *s != '\t';
+		if (*s == '\'' || *s == '"')
+			q = *s;
+		else if (*s == '\\' && s[1] && s[1] != '\n')
+			s++;
+	}
+	if (q) {
+		err("sh", "unmatched quote");
+		return fail(s, 3);
+	}
+	return s;
+}
+
+static char *list(char *s, int run);
+
+static char *doif(char *s, int run)
+{
+	int done = 0, k, st = 0;
+	for (;;) {
+		s = expect(list(s, run && !done), THEN);
+		k = run && !done && !status;
+		s = list(s, k);
+		if (k)
+			st = status;
+		done |= k;
+		if (bad || (k = keyword(s)) != ELIF)
+			break;
+		s += 4;
+	}
+	if (!bad && k == ELSE) {
+		s = list(s + 4, run && !done);
+		if (run && !done)
+			st = status;
+	}
+	if (run && !leaving)
+		status = st;
+	return expect(s, FI);
+}
+
+/* After a loop body: 1 if the loop must end. */
+static int leave(void)
+{
+	if (intr)
+		return 1;
+	if (!leaving)
+		return 0;
+	if (--leaving)
+		return 1;		/* for an outer loop */
+	return !cont;
+}
+
+static char *dowhile(char *s, int run, int until)
+{
+	char *top = s;
+	int ok, st = 0;
+	do {
+		s = expect(list(top, run), DO);
+		ok = run && !bad && !leaving && !intr && !status == !until;
+		s = expect(list(s, ok), DONE);
+		if (ok)
+			st = status;
+	} while (ok && !bad && !leave());
+	if (run && !intr)
+		status = st;
+	return s;
+}
+
+static char *dofor(char *s, int run)
+{
+	char *top, *name = s = blanks(s, 0), v[300];
+	int n = namelen(s), sep, i, c = 0, old = tlen, p;
+
+	if (!n || n > 30)
+		return fail(s, *s ? 1 : 2);
+	s = blanks(s + n, 0);
+	if (!strncmp(s, "in", 2) && strchr(" \t\n;", s[2])) {
+		s += 2;
+		if (run) {		/* keep the words: lex reuses its pool */
+			if ((sep = lex(&s)) < 0)
+				return fail(s, 3);
+			for (i = 0; i < ntok; i++) {
+				if (!quoted[i])
+					return fail(s, 1);
+				if (tlen + strlen(tok[i]) + 1 > sizeof text) {
+					err("sh", "for: list too long");
+					return fail(s, 3);
+				}
+				strcpy(text + tlen, tok[i]);
+				tlen += strlen(tok[i]) + 1;
+				c++;
+			}
+		} else {
+			s = blanks(s, 0);
+			if (*s == ';')
+				s++, sep = ';';
+			else
+				s = skipcmd(s, &sep);
+		}
+		if (!bad && sep != ';' && sep != 'N')
+			return fail(s, sep ? 1 : 2);
+	} else {
+		if (*s == ';')
+			s++;
+		if (run)
+			for (i = 0; i < npos; i++) {
+				if (tlen + strlen(pos[i]) + 1 > sizeof text) {
+					err("sh", "for: list too long");
+					return fail(s, 3);
+				}
+				strcpy(text + tlen, pos[i]);
+				tlen += strlen(pos[i]) + 1;
+				c++;
+			}
+	}
+	top = s = expect(blanks(s, 1), DO);
+	if (run)
+		status = 0;
+	for (i = 0, p = old; i < c && !bad; i++, p += strlen(text + p) + 1) {
+		if (strlen(text + p) + n + 2 > sizeof v) {
+			err("sh", "for: word too long");
+			break;
+		}
+		memcpy(v, name, n);
+		v[n] = '=';
+		strcpy(v + n + 1, text + p);
+		setvar(v, 1);
+		s = list(top, 1);
+		if (leave())
+			break;
+	}
+	tlen = old;
+	return expect(list(top, 0), DONE);
+}
+
+static char *compound(char *s, int k, int run)
+{
+	s += strlen(kw[k]);
+	return k == IF ? doif(s, run) : k == FOR ? dofor(s, run) : dowhile(s, run, k == UNTIL);
+}
+
+/* A compound command followed by redirections runs in a child. */
+static void redirected(char *s, int k)
+{
+	char *av[MAXARG + 1];
+	int pid, st, i, n;
+	if ((pid = fork()) < 0) {
+		err("fork", strerror(errno));
+		return;
+	}
+	if (pid == 0) {
+		if (interactive) {
+			signal(SIGINT, SIG_DFL);
+			signal(SIGQUIT, SIG_DFL);
+		}
+		interactive = 0;
+		bare = 1;
+		n = simple(0, ntok, av, 1);
+		bare = 0;
+		if (n < 0)
+			_exit(1);
+		compound(s, k, 1);
+		exit(status);
+	}
+	while ((i = wait(&st)) != pid)
+		if (i < 0 && errno != EINTR)
+			return;
+	report(pid, st);
+}
+
+/* Commands up to a closing keyword or the end. */
+static char *list(char *s, int run)
+{
+	char *av[MAXARG + 1], *e;
+	int sep, skip = 0, k, i, n;
+
+	for (;;) {
+		s = blanks(s, 1);
+		if (bad || !*s || (k = keyword(s)) < IF)
+			return s;
+		if (leaving || intr)
+			run = 0;
+		if (k == NONE) {
+			if (run && !skip) {
+				if ((sep = lex(&s)) < 0)
+					return fail(s, 3);
+				if (ntok)
+					pipeline(0, ntok, sep == '&');
+				else
+					status = 0;
+			} else
+				s = skipcmd(s, &sep);
+		} else {
+			e = blanks(compound(s, k, 0), 0);
+			if (bad)
+				return e;
+			if (*e && strchr("<>", *e)) {
+				if (run && !skip) {
+					if ((sep = lex(&e)) < 0)
+						return fail(e, 3);
+					bare = 1;
+					n = simple(0, ntok, av, 0);
+					bare = 0;
+					if (n || nasg)
+						return fail(e, 1);
+					for (i = 0; i < ntok; i++)
+						if (isop(i, "|"))
+							return fail(e, 1);
+					redirected(s, k);
+				} else
+					e = skipcmd(e, &sep);
+			} else {
+				if (*e && *e != '\n' && *e != ';' && strncmp(e, "&&", 2) && strncmp(e, "||", 2))
+					return fail(e, 1);
+				if (run && !skip)
+					compound(s, k, 1);
+				sep = 'N';
+				if (*e == '&' || *e == '|')
+					sep = *e == '&' ? 'A' : 'O', e += 2;
+				else if (*e)
+					e++;
+			}
+			s = e;
+		}
+		if (bad)
+			return s;
 		if (sep == 'A')
 			skip = status != 0;
 		else if (sep == 'O')
 			skip = status == 0;
 		else
 			skip = 0;
-	} while (sep);
+	}
+}
+
+/* Check text without running it: 0, or a value of bad. */
+static int check(char *s)
+{
+	bad = 0;
+	s = list(s, 0);
+	if (!bad && *s)
+		bad = 1;		/* a closing keyword on its own */
+	return bad;
+}
+
+static void execute(char *s)
+{
+	if (check(s)) {
+		if (bad < 3)
+			err("sh", bad == 2 ? "unexpected end" : "syntax error");
+		status = 1;
+		return;
+	}
+	list(s, 1);
+	if (bad == 1)
+		err("sh", "syntax error");
+	if (bad)
+		status = 1;
+	bad = leaving = 0;
 }
 
 static void source(int fd, int prompt)
 {
-	char line[512];
+	int old = tlen, n, more = 0;
+	char *s = text + old;
+
 	for (;;) {
 		if (prompt)
-			fprintf(2, geteuid() ? "$ " : "# ");
-		if (getline(fd, line, sizeof line) < 0)
+			fprintf(2, more ? "> " : geteuid() ? "$ " : "# ");
+		n = sizeof text - tlen;
+		if (n < 514) {
+			err("sh", "too much text in one construct");
 			break;
-		execute(line);
+		}
+		n = getline(fd, text + tlen, 512);
+		if (prompt && intr) {		/* ^C: start again */
+			intr = 0;
+			tlen = old;
+			more = 0;
+			continue;
+		}
+		if (n < 0) {
+			if (more)
+				err("sh", "unexpected end");
+			break;
+		}
+		tlen += n;
+		text[tlen++] = '\n';
+		text[tlen] = 0;
+		if ((more = check(s) == 2))
+			continue;
+		tlen++;
+		execute(s);
+		tlen = old;
+		if (prompt)
+			intr = 0;
+		else if (intr)
+			break;
 	}
+	tlen = old;
+}
+
+static void onintr(int sig)
+{
+	(void)sig;
+	intr = 1;
 }
 
 int main(int argc, char **argv)
@@ -526,6 +971,9 @@ int main(int argc, char **argv)
 		if (assignment(*e))
 			setvar(*e, 2);
 	if (argc > 2 && !strcmp(argv[1], "-c")) {
+		name0 = argc > 3 ? argv[3] : "sh";
+		if (argc > 4)
+			pos = argv + 4, npos = argc - 4;
 		execute(argv[2]);
 		return status;
 	}
@@ -534,12 +982,15 @@ int main(int argc, char **argv)
 			perror(argv[1]);
 			return 1;
 		}
+		name0 = argv[1];
+		pos = argv + 2;
+		npos = argc - 2;
 		dup2(fd, 15);		/* out of the way of children */
 		close(fd);
 		fd = 15;
 	} else if ((ttyflags = gtty(0)) >= 0) {
 		interactive = 1;
-		signal(SIGINT, SIG_IGN);
+		signal(SIGINT, onintr);
 		signal(SIGQUIT, SIG_IGN);
 	}
 	if (argv[0][0] == '-' && (v = findvar("HOME", 4)) && strlen(v + 6) < 48) {

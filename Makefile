@@ -12,7 +12,7 @@ SUID   := passwd su
 PLAIN  := $(filter-out $(ETCBIN) $(SUID),$(CMDS))
 FSFILES = $(foreach c,$(ETCBIN),/etc/$c:0755=$O/cmd/$c) \
           $(foreach c,$(SUID),/bin/$c:04755=$O/cmd/$c) \
-          $(foreach c,$(PLAIN),/bin/$c:0755=$O/cmd/$c) /bin/mv:0755=$O/cmd/cp
+          $(foreach c,$(PLAIN),/bin/$c:0755=$O/cmd/$c) /bin/mv:0755=$O/cmd/cp '/bin/[:0755=$O/cmd/test'
 HDRS   := $(shell find include sys -name '*.h') $(wildcard $(CC))
 
 INI ?= sim/boot.ini
@@ -127,6 +127,7 @@ check: check-host all $O/cctest.host $O/big.img
 	python3 tests/login.py $(SIMH) --rlroot --upgrade
 	python3 tests/login.py $(SIMH) --rlboot3
 	python3 tests/login.py $(SIMH) --rl --tools
+	python3 tests/login.py $(SIMH) --script
 clean:
 	rm -rf $O
 

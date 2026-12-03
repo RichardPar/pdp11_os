@@ -76,7 +76,23 @@ one command. `env` prints the environment, `set` all variables; `unset` removes
 them. Values are not split into words. Login sets `HOME`, `USER`, `SHELL`,
 `PATH` and `TERM`, and the login shell then reads `~/.profile`; `. file` reads
 any other. `su` starts with a clean environment, so a user's `PATH` never
-reaches root. Scripts have no `$1` arguments, `if` or loops yet.
+reaches root.
+
+## Shell scripts
+
+    if cmd; then ...; elif cmd; then ...; else ...; fi
+    while cmd; do ...; done            # or until
+    for x in a b *.c; do ...; done     # without `in`: the script's arguments
+    while read a b; do ...; done < file
+
+Also `break [n]`, `continue [n]`, `shift`, `exit n`, `true`, `false`, `:`, and
+`test` or `[ ]` (`-e -f -d -s -r -w -x -n -z = != -eq -ne -lt -le -gt -ge ! -a -o`).
+Arguments are `$0`-`$9`, `$#`, `$*` and `"$@"`. Redirecting a whole `if` or loop
+runs it in a child, so variables it sets are lost. Not supported: `case`,
+functions, command substitution, arithmetic, and pipes into or out of a loop.
+One construct may be up to about 5000 characters.
+
+`/etc/rc` runs at boot as root, before any login; ^C on the console stops it.
 
 ## Users and editing
 
@@ -96,7 +112,7 @@ Editor keys: arrows, Home/End, ^Y/^V or PgUp/PgDn, ^O save, ^X exit, ^W find,
 ## Upgrading
 
 `make upgrade` (with the simulator stopped) keeps `/etc/passwd`, `/etc/shadow`,
-`/etc/motd`, `/etc/issue` and every file the build does not supply. Files the
+`/etc/motd`, `/etc/issue`, `/etc/rc` and every file the build does not supply. Files the
 build does supply, such as `/bin/*`, are replaced, so your own changes to them are lost.
 `/etc/ttys` keeps your edits and gains new lines; comment a line out with `#`
 rather than deleting it. The previous image is kept as `run/disk-DATE-TIME.img`:

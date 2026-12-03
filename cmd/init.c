@@ -60,6 +60,31 @@ static int exists(const char *name)
 	return 1;
 }
 
+/* Run /etc/rc on the console, as a session of its own so that ^C works. */
+static void rc(void)
+{
+	static char *av[] = { "sh", "/etc/rc", NULL };
+	int p, fd;
+	if ((fd = open("/etc/rc", O_RDONLY)) < 0)
+		return;
+	close(fd);
+	if ((p = fork()) == 0) {
+		setpgrp();
+		if ((fd = open("/dev/console", O_RDWR)) < 0)
+			_exit(1);
+		dup2(fd, 0);
+		dup2(fd, 1);
+		dup2(fd, 2);
+		if (fd > 2)
+			close(fd);
+		execv("/bin/sh", av);
+		_exit(1);
+	}
+	if (p > 0)
+		while (wait(NULL) != p)
+			;
+}
+
 static void logout(int i)
 {
 	struct utmp u;
@@ -89,6 +114,7 @@ int main(void)
 			sleep(30);
 			sync();
 		}
+	rc();
 	if ((fd = open("/etc/ttys", O_RDONLY)) >= 0) {
 		while (n < MAX && getline(fd, dev[n], sizeof dev[n]) >= 0)
 			if (dev[n][0] && dev[n][0] != '#' && exists(dev[n]))
