@@ -21,6 +21,7 @@ serial lines and on up to 3 extra KL11s.
 | `make net` | `sim/net.ini` | as `run`, plus a DELUA on simh's NAT; `telnet localhost 2323` logs in |
 | `make rl02` | `sim/rl02.ini` | as `run`, plus RL02 packs `run/rl0.img`, `run/rl1.img` |
 | `make full` | `sim/full.ini` | everything: a second RP06 (`run/rp1.img`), two RL02s, two RK05s (`run/rk0.img`, `run/rk1.img`), the DZ11 and the DELUA |
+| `make bridge` | `sim/bridge.ini` | as `full`, but the DELUA is on `tap2` in a bridge with a wired port (see below) |
 | `make lan` | `sim/lan.ini` | as `full`, but the DELUA is on `tap0`: the PDP-11 on your LAN (see below) |
 | `make run-rl` | `sim/rlboot.ini` | root on an RL02, no RP06 |
 | `make run INI=sim/pdp2011.ini` | `sim/pdp2011.ini` | KL11s instead of the DZ11, as on PDP2011 |
@@ -163,7 +164,28 @@ first used. Logging out closes the connection, and losing the connection
 hangs up the session. `sim/net.ini` and `sim/full.ini` forward port 2323
 on the host to it: `telnet localhost 2323`.
 
-### On your LAN
+### On your LAN, from a wired host
+
+If the host's wired Ethernet port is in a bridge (say `br0`), the PDP-11 can
+join it as a machine of its own, with its own MAC address (08:00:2b:11:70:02)
+and an address from your router by DHCP. Make `tap2`, owned by you, once:
+
+    sudo cp sim/tap2.netdev /etc/systemd/network/32-tap2.netdev   # set User, Group
+    sudo cp sim/tap2.network /etc/systemd/network/42-tap2.network
+    sudo networkctl reload
+
+Then `make bridge`, and on the PDP-11, as root:
+
+    modload /lib/xu.mod && netd && telnetd
+    ifconfig eth0 dhcp
+
+To do that at every boot, put `dhcp` in `/etc/net` and take the `#` off the
+`modload` line in `/etc/rc`. Any machine on the LAN can then `telnet` to the
+address `ifconfig` shows; reserve it for the MAC address in your router to keep
+it. Several simulators can share the bridge, each on its own TAP with its own
+MAC address. This is tested on an aarch64 Armbian board with systemd-networkd.
+
+### On your LAN, from a Wi-Fi host
 
 simh's NAT hides the PDP-11 behind this machine, and does not forward ping to
 other hosts unless `net.ipv4.ping_group_range` allows it. To give the PDP-11

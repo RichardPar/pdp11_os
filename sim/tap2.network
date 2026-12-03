@@ -1,0 +1,10 @@
+# tap2 joins the bridge br0 (see tap2.netdev).  Not needed if another file
+# there already puts tap* in the bridge.
+[Match]
+Name=tap2
+
+[Network]
+Bridge=br0
+
+[Link]
+RequiredForOnline=no

@@ -1,0 +1,19 @@
+# tap2 for sim/bridge.ini: a TAP owned by the user who runs simh, created
+# at boot by systemd-networkd, so simh needs no privilege to open it.
+# Install it on a host whose wired port is in a bridge (br0 here):
+#
+#	sudo cp sim/tap2.netdev /etc/systemd/network/32-tap2.netdev
+#	sudo cp sim/tap2.network /etc/systemd/network/42-tap2.network
+#	sudo networkctl reload
+#
+# Change User and Group to your own.  Made at boot rather than by simh
+# because a TAP simh makes itself is still down, outside the bridge, when
+# simh first writes to it, and the write fails (simh then says "You may
+# need to run as root", wrongly).
+[NetDev]
+Name=tap2
+Kind=tap
+
+[Tap]
+User=richard
+Group=richard

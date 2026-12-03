@@ -140,6 +140,15 @@ lan: run/disk.img
 	@for i in 0 1; do [ -f run/rk$$i.img ] || truncate -s 2494464 run/rk$$i.img; done
 	$(SIMH) sim/lan.ini
 
+# As full, with the DELUA on tap2 in a bridge with a wired port: the PDP-11
+# on the LAN with its own MAC address.  Set up tap2 first (sim/tap2.netdev).
+bridge: run/disk.img
+	@ip link show tap2 >/dev/null 2>&1 || { echo "no tap2: see sim/tap2.netdev" >&2; exit 1; }
+	@[ -f run/rp1.img ] || truncate -s 174423040 run/rp1.img
+	@for i in 0 1; do [ -f run/rl$$i.img ] || truncate -s 10485760 run/rl$$i.img; done
+	@for i in 0 1; do [ -f run/rk$$i.img ] || truncate -s 2494464 run/rk$$i.img; done
+	$(SIMH) sim/bridge.ini
+
 # The system on an RL02 pack, run/rlroot.img: as run, fresh and upgrade.
 run/rlroot.img:
 	@$(MAKE) --no-print-directory fresh-rl
@@ -184,4 +193,4 @@ clean:
 	rm -rf $O
 
 .SECONDARY:
-.PHONY: all run-rl fresh-rl upgrade-rl rl02 net full lan run fresh upgrade check check-host check-cross clean
+.PHONY: all run-rl fresh-rl upgrade-rl rl02 net full lan bridge run fresh upgrade check check-host check-cross clean
