@@ -30,18 +30,23 @@ void trap(struct frame *f)
 
 	switch (f->no) {
 	case 0100: clock(f); break;
-	case 060: cnrint(); break;
-	case 064: cnxint(); break;
+	case 060: klrint(0); break;
+	case 064: klxint(0); break;
 	case 0254: rpintr(); break;
-	case 0300: dzrint(); break;
-	case 0304: dzxint(); break;
 	case 034:
 		if (!user)
 			goto bad;
 		spl(0);
 		syscall(f);
 		break;
-	case 04: sig = SIGBUS; break;
+	case 04:
+		if (!user && nofault) {		/* probe() */
+			f->pc = nofault;
+			nofault = 0;
+			return;
+		}
+		sig = SIGBUS;
+		break;
 	case 010: sig = SIGILL; break;
 	case 014: case 020: case 030: sig = SIGTRAP; break;
 	case 0244: sig = SIGFPE; break;
@@ -49,6 +54,10 @@ void trap(struct frame *f)
 		sig = SIGSEGV;
 		break;
 	default:
+		if (f->no >= 0300 && f->no < 0400) {
+			floatint(f->no);
+			break;
+		}
 	bad:
 		printf("trap %o pc %o ps %o\n", f->no, f->pc, f->ps);
 		panic("unexpected trap");

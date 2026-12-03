@@ -1,4 +1,4 @@
-/* Terminal line discipline.  Minor 0 is the console, 1-8 are DZ11 lines. */
+/* Terminal line discipline.  Minors: see NTTY in kernel.h. */
 #include "../kern/kernel.h"
 
 #define QSZ 256			/* u8 indices wrap naturally */
@@ -9,14 +9,15 @@ struct tty {
 	u8 ir, ic, iw;		/* read, committed, write */
 	u8 or, ow;
 	u8 carrier, stopped, gen;
+	u8 present;
 	u16 flags, pgrp;
 };
 static struct tty tty[NTTY];
 
 static void start(int m)
 {
-	if (m == 0)
-		cnstart();
+	if (m == 0 || m > 8)
+		klstart(m ? m - 8 : 0);
 	else
 		dzstart(m - 1);
 }
@@ -137,6 +138,7 @@ void ttyhup(int m)
 void ttycarrier(int m, int on)
 {
 	struct tty *t = &tty[m];
+	t->present = 1;
 	if (t->carrier == on)
 		return;
 	t->carrier = on;
@@ -148,19 +150,19 @@ void ttycarrier(int m, int on)
 
 /* A session leader without a terminal acquires this one, revoking every
  * descriptor left over from the previous session. */
-int ttyopen(int m, struct file *f)
+int ttyopen(int m, struct file *f, int nowait)
 {
 	struct tty *t = &tty[m];
 	u16 s;
-	if (m >= NTTY)
+	if (m >= NTTY || !t->present)
 		return -ENODEV;
 	s = spl(0340);
-	while (!t->carrier)
+	while (!t->carrier && !nowait)
 		if (sleep(&t->carrier, 1) < 0) {
 			spl(s);
 			return -EINTR;
 		}
-	if (cur->pgrp == cur->pid && !cur->tty) {
+	if (t->carrier && cur->pgrp == cur->pid && !cur->tty) {
 		ttyhup(m);
 		t->pgrp = cur->pgrp;
 		t->flags = T_DEFAULT;

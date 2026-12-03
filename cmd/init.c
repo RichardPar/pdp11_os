@@ -1,7 +1,7 @@
 /* Process 1: one login per line of /etc/ttys; reaps orphans; syncs. */
 #include <libc.h>
 
-#define MAX 9
+#define MAX 12
 static char dev[MAX][16];
 static int pid[MAX], n;
 
@@ -47,6 +47,19 @@ static void recover(char *path)
 	unlink(t);
 }
 
+/* Is the hardware behind this line fitted? */
+static int exists(const char *name)
+{
+	char path[24];
+	int fd;
+	strcpy(path, "/dev/");
+	strcat(path, name);
+	if ((fd = open(path, O_RDWR | O_NDELAY)) < 0)
+		return 0;
+	close(fd);
+	return 1;
+}
+
 static void logout(int i)
 {
 	struct utmp u;
@@ -78,7 +91,7 @@ int main(void)
 		}
 	if ((fd = open("/etc/ttys", O_RDONLY)) >= 0) {
 		while (n < MAX && getline(fd, dev[n], sizeof dev[n]) >= 0)
-			if (dev[n][0] && dev[n][0] != '#')
+			if (dev[n][0] && dev[n][0] != '#' && exists(dev[n]))
 				n++;
 		close(fd);
 	}

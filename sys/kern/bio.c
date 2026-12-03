@@ -108,3 +108,14 @@ void bflush(void)
 			brelse(b);
 		}
 }
+
+void binfo(struct minfo *m)
+{
+	struct buf *b;
+	m->bufs = NBUF;
+	m->cache = NBUF / (1024 / BLK);
+	for (b = buf; b < buf + NBUF; b++) {
+		m->valid += (b->flags & B_VALID) != 0;
+		m->dirty += (b->flags & B_DIRTY) != 0;
+	}
+}

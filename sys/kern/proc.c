@@ -496,3 +496,15 @@ void proc0(void)
 	p->umask = 022;
 	p->state = P_RUN;
 }
+
+void procinfo(struct minfo *m)
+{
+	struct proc *p;
+	struct text *t;
+	m->nproc = NPROC;
+	m->ntext = NTEXT;
+	for (p = proc; p < proc + NPROC; p++)
+		m->procs += p->state != P_FREE;
+	for (t = text; t < text + NTEXT; t++)
+		m->texts += t->ref != 0;
+}

@@ -1,8 +1,8 @@
 # pdp11_os
 
 A Unix-style multi-user operating system for a PDP-11/70 with 4 MB, written
-from scratch. It boots from an RP06 and takes logins on the console and on
-8 DZ11 serial lines.
+from scratch. It boots from an RP06 and takes logins on the console, on 8 DZ11
+serial lines and on up to 3 extra KL11s.
 
     tools/build-toolchain.sh   # once; downloads, patches and builds pdp11-aout gcc
     make                       # build/disk.img
@@ -15,6 +15,29 @@ Initial accounts are in `etc/initial-passwords`: `root`/`root`, `guest`/`guest`.
 Change them with `passwd`. As root, `halt` shuts down cleanly; then type `quit`
 (or press Ctrl-E first) at the simh prompt. The simulator path is `SIMH` in
 `config.mk`; override it in `config.local.mk`.
+
+## Serial lines
+
+The kernel finds its serial hardware at boot, and works out the floating
+vectors by making each device interrupt. `init` skips lines that are not fitted.
+
+| Lines | Hardware | Address |
+|---|---|---|
+| `console` | KL11 | 17777560 |
+| `tty0`-`tty7` | DZ11 | 17760100 |
+| `ttyS1`-`ttyS3` | KL11 units 1-3 | 17776500, 17776510, 17776520 |
+
+`make run INI=sim/pdp2011.ini` models PDP2011 (the FPGA PDP-11): no DZ11, and
+the KL11s on `telnet localhost 2312`; press Return for a prompt. On PDP2011
+itself set `have_kl11 => 4`. That has not been tried on real hardware yet.
+KL11s have no modem control, so a dropped connection does **not** log you out:
+type `exit` first.
+
+## Looking at the system
+
+    ps [-l] [-u user] [-t line]   # processes by pid; -l adds group and sizes
+    mem                           # memory, disk cache and kernel tables
+    who                           # who is logged in
 
 ## Users and editing
 
@@ -38,7 +61,7 @@ Editor keys: arrows, Home/End, ^Y/^V or PgUp/PgDn, ^O save, ^X exit, ^W find,
 | `boot/` | RP06 boot block |
 | `sys/machine/low.s` | vectors, MMU start-up, traps, context switch |
 | `sys/kern/` | processes, memory, system calls, buffer cache, filesystem |
-| `sys/dev/` | console, DZ11, RP06, terminal line discipline |
+| `sys/dev/` | KL11 (console), DZ11, RP06, device discovery, terminal line discipline |
 | `lib/`, `include/`, `cmd/` | C library, headers, programs |
 | `etc/` | `manifest` (what goes in the root filesystem), passwd, ttys, motd |
 | `tools/` | toolchain script, GCC patch, mkfs, mkdisk, fsck |

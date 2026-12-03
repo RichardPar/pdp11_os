@@ -11,7 +11,8 @@
 #define NINODE 80
 #define NBUF 200
 #define NTEXT 30
-#define NTTY 9		/* console + 8 DZ11 lines */
+#define NKL 4		/* console + 3 KL11s */
+#define NTTY 12		/* 0 console, 1-8 DZ11, 9-11 KL11 units 1-3 */
 #define NPIPE 16
 #define PIPSIZ 4096
 #define BLK 512
@@ -84,6 +85,8 @@ void pcopy(u32 dst, u32 src, u32 n);
 void pzero(u32 dst, u32 n);
 u16 memalloc(u16 clicks);
 void memfree(u16 click, u16 clicks);
+void meminfo(struct minfo *);
+extern u16 kclicks, topclick;
 u16 memavail(void);
 u32 upa(u16 va, u16 n);
 int copyin(void *k, u16 va, u16 n);
@@ -105,6 +108,7 @@ void exit(u16 status) __attribute__((noreturn));
 int wait(u16 ustatus);
 int exec(struct frame *, u16 path, u16 argv);
 int setbrk(u16);
+void procinfo(struct minfo *);
 void proc0(void);
 /* trap.c, syscall.c */
 void syscall(struct frame *);
@@ -115,8 +119,10 @@ struct buf *getblk(u32);
 struct buf *bread(u32);
 void brelse(struct buf *);
 void bflush(void);
+void binfo(struct minfo *);
 /* fs.c */
 void fsinit(void);
+void inodeinfo(struct minfo *);
 struct inode *iget(u16);
 struct inode *idup(struct inode *);
 void ilock(struct inode *);
@@ -134,13 +140,20 @@ u16 dirlookup(struct inode *, const char *, u32 *off);
 int dirlink(struct inode *, const char *, u16 ino);
 int dirempty(struct inode *);
 /* file.c */
+void fileinfo(struct minfo *);
 struct file *falloc(void);
 void fclose(struct file *);
 int fileread(struct file *, u16 va, u16 n);
 int filewrite(struct file *, u16 va, u16 n);
 int mkpipe(struct file **, struct file **);
-/* tty.c, dz.c, cons.c, rp.c */
-int ttyopen(int minor, struct file *);
+/* auto.c */
+int probe(volatile void *);	/* low.s: 1 if the address responds */
+extern u16 nofault;
+void floatint(u16 vec);
+u16 findvec(volatile u16 *csr, u16 on);
+int setvec(u16 vec, void (*fn)(int), int arg);
+/* tty.c, dz.c, kl.c, rp.c */
+int ttyopen(int minor, struct file *, int nowait);
 int ttyread(int minor, struct file *, u32 pa, u16 n);
 int ttywrite(int minor, struct file *, u32 pa, u16 n);
 int ttyctl(int minor, int set, u16 flags);
@@ -151,13 +164,14 @@ void ttyhup(int minor);
 void ttyrelease(struct proc *);
 void dzinit(void);
 void dzstart(int line);
-void dzrint(void);
-void dzxint(void);
+void dzrint(int);
+void dzxint(int);
 void dzpoll(void);
 void cninit(void);
-void cnstart(void);
-void cnrint(void);
-void cnxint(void);
+void klinit(void);
+void klstart(int unit);
+void klrint(int unit);
+void klxint(int unit);
 void cnputc(int);
 void rpinit(void);
 void rpstart(struct buf *);

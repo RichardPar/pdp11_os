@@ -12,10 +12,20 @@ struct rpregs {
 static struct buf *head, *tail;
 static int retries;
 
+/* Drive command that completes at once.  Registers must not be written
+ * while GO is still set. */
+static void rpcmd(u16 c)
+{
+	u16 n;
+	RP->cs1 = c;
+	for (n = 0; n < 60000u && RP->cs1 & 1; n++)
+		;
+}
+
 void rpinit(void)
 {
 	RP->cs2 = 040;		/* controller clear; unit 0 */
-	RP->cs1 = 021;		/* read-in preset: sets volume valid */
+	rpcmd(021);		/* read-in preset: sets volume valid */
 	RP->of = 010000;	/* 16-bit format */
 }
 
@@ -61,8 +71,8 @@ void rpintr(void)
 	if (RP->cs1 & 040000) {
 		u16 er = RP->er1, cs2 = RP->cs2;
 		RP->cs2 = 040;
-		RP->cs1 = 011;		/* drive clear */
-		RP->cs1 = 021;
+		rpcmd(011);		/* drive clear */
+		rpcmd(021);
 		RP->of = 010000;
 		if (++retries < 8) {
 			rpgo();

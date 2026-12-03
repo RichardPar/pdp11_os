@@ -15,6 +15,8 @@ FSFILES = $(foreach c,$(ETCBIN),/etc/$c:0755=$O/cmd/$c) \
           $(foreach c,$(PLAIN),/bin/$c:0755=$O/cmd/$c) /bin/mv:0755=$O/cmd/cp
 HDRS   := $(shell find include sys -name '*.h') $(wildcard $(CC))
 
+INI ?= sim/boot.ini
+
 all: $O/disk.img
 
 $O/cmd/cctest.o: COMMON += -w
@@ -65,7 +67,7 @@ fresh: all
 	cp --sparse=always $O/disk.img run/disk.img
 run: run/disk.img
 	@[ ! $O/disk.img -nt run/disk.img ] || echo "note: build is newer than run/disk.img; 'make fresh' installs it (erases run/disk.img)"
-	$(SIMH) sim/boot.ini
+	$(SIMH) $(INI)
 
 check-host:
 	python3 tests/test_mkdisk.py
@@ -74,6 +76,8 @@ $O/cctest.host: cmd/cctest.c
 	cc -DHOST -fwrapv -O1 -w -o $@ $<
 check: check-host all $O/cctest.host
 	python3 tests/login.py $(SIMH)
+	python3 tests/login.py $(SIMH) --kl
+	python3 tests/login.py $(SIMH) --both
 clean:
 	rm -rf $O
 

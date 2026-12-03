@@ -439,3 +439,11 @@ static struct inode *walk(const char *p, char *name, int *err)
 
 struct inode *namei(const char *p, int *err) { return walk(p, 0, err); }
 struct inode *nameiparent(const char *p, char *name, int *err) { return walk(p, name, err); }
+
+void inodeinfo(struct minfo *m)
+{
+	struct inode *ip;
+	m->ninode = NINODE;
+	for (ip = inode; ip < inode + NINODE; ip++)
+		m->inodes += ip->ref != 0;
+}

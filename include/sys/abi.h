@@ -6,6 +6,7 @@
 #define O_RDONLY 0
 #define O_WRONLY 1
 #define O_RDWR 2
+#define O_NDELAY 04	/* terminals: do not wait for carrier */
 #define O_APPEND 010
 #define O_CREAT 0100
 #define O_TRUNC 0200
@@ -41,9 +42,15 @@ struct dirent { u16 d_ino; char d_name[DIRSIZ]; };
 #define P_NEW 4
 struct pinfo {
 	u16 pid, ppid, pgrp, uid, state, tty;	/* tty: minor+1, 0 none */
-	u16 kbytes;
+	u16 kbytes, tkb, dkb, skb;	/* total; text (shared), data, stack */
 	u32 ticks;
 	char comm[DIRSIZ];
+};
+
+struct minfo {		/* sizes in KB */
+	u16 total, kernel, cache, free, largest;
+	u16 bufs, valid, dirty;
+	u16 procs, nproc, texts, ntext, files, nfile, inodes, ninode;
 };
 
 struct utmp { char name[8], line[8]; u32 time; };	/* slot = tty minor */

@@ -27,7 +27,7 @@ int setuid(unsigned), setgid(unsigned), umask(int);
 unsigned alarm(unsigned);
 int pause(void), sleep(unsigned), sync(void), halt(void);
 int gtty(int), stty(int, int);
-int getproc(int, struct pinfo *);
+int getproc(int, struct pinfo *), getmem(struct minfo *);
 
 /* library */
 void exit(int) __attribute__((noreturn));

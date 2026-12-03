@@ -158,7 +158,7 @@ static long s_open(u16 *a)
 	if (type == S_IFCHR) {
 		u16 dev = (u16)ip->d.addr[0];
 		if (dev >> 8 == 1)
-			err = ttyopen(dev & 0377, f);
+			err = ttyopen(dev & 0377, f, a[1] & O_NDELAY);
 		else if (dev >> 8 != 2)
 			err = -ENODEV;
 	}
@@ -631,12 +631,28 @@ static long s_getproc(u16 *a)
 		pi.pgrp = p->pgrp;
 		pi.uid = p->uid;
 		pi.tty = p->tty;
-		if (p->state != P_ZOMBIE)
+		if (p->state != P_ZOMBIE) {
 			pi.kbytes = (p->text->size + p->dsize + CLICKS(USTKSZ)) >> 4;
+			pi.tkb = (p->text->size + 15) >> 4;
+			pi.dkb = (p->dsize + 15) >> 4;
+			pi.skb = USTKSZ / 1024;
+		}
 		pi.ticks = p->ticks;
 		memcpy(pi.comm, p->comm, DIRSIZ);
 	}
 	return copyout(a[1], &pi, sizeof pi);
+}
+
+static long s_getmem(u16 *a)
+{
+	struct minfo m;
+	memset(&m, 0, sizeof m);
+	meminfo(&m);
+	binfo(&m);
+	procinfo(&m);
+	fileinfo(&m);
+	inodeinfo(&m);
+	return copyout(a[0], &m, sizeof m);
 }
 
 static long s_halt(u16 *a)
@@ -659,6 +675,7 @@ static long (*const sysent[NSYSCALL])(u16 *) = {
 	s_geteuid, s_getgid, s_setuid, s_setgid, s_alarm, s_pause, s_sleep,
 	s_sync, s_kill, s_dup, s_dup2, s_pipe, s_ssig, s_gtty, s_stty, s_umask,
 	s_mkdir, s_rmdir, s_setpgrp, s_getproc, s_halt,
+	s_getmem,
 };
 
 void syscall(struct frame *f)

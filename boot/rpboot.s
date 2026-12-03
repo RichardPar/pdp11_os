@@ -1,5 +1,5 @@
 /* RP06 boot block.  Loaded at 0 by the ROM: r0 = unit, r1 = RPCS1.
- * Linked at 0157000; moves itself there, then reads the kernel
+ * (r1 is set again here, not trusted.)  Linked at 0157000; moves itself there, then reads the kernel
  * (blocks 1..) to address 0 and jumps to it.  MMU is off. */
 	.text
 	.globl	start
@@ -13,6 +13,7 @@ start:
 	blo	1b
 	jmp	*$high
 high:
+	mov	$0176700, r1
 	mov	$010000, 032(r1)	/* RPOF: 16-bit format */
 	mov	kwc, 2(r1)		/* RPWC */
 	clr	4(r1)			/* RPBA */

@@ -43,4 +43,5 @@
 #define SYS_setpgrp 42
 #define SYS_getproc 43
 #define SYS_halt 44
-#define NSYSCALL 45
+#define SYS_getmem 45
+#define NSYSCALL 46

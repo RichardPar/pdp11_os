@@ -172,3 +172,11 @@ int filewrite(struct file *f, u16 va, u16 n)
 	iunlock(f->ip);
 	return r;
 }
+
+void fileinfo(struct minfo *m)
+{
+	struct file *f;
+	m->nfile = NFILE;
+	for (f = file; f < file + NFILE; f++)
+		m->files += f->ref != 0;
+}

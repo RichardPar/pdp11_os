@@ -175,3 +175,16 @@ void usegs(struct proc *p)
 	seg(UDSA, UDSD, p->dclick, p->dsize, 06, 7);
 	seg(UDSA + 7, UDSD + 7, p->sclick, 128, 06, 1);
 }
+
+void meminfo(struct minfo *m)
+{
+	u16 big = 0;
+	int i;
+	for (i = 0; i < nmap; i++)
+		if (map[i].size > big)
+			big = map[i].size;
+	m->total = topclick >> 4;
+	m->kernel = kclicks >> 4;
+	m->free = memavail() >> 4;
+	m->largest = big >> 4;
+}

@@ -15,7 +15,9 @@
 	.org	0240
 	.word	t240, 0340, t244, 0340, t250, 0340, t254, 0340
 	.org	0300
-	.word	t300, 0340, t304, 0340
+	.irp	n, 0300,0304,0310,0314,0320,0324,0330,0334,0340,0344,0350,0354,0360,0364,0370,0374
+	.word	t\n, 0340
+	.endr
 	.org	0400
 
 	.text
@@ -87,8 +89,9 @@ t240:	T 0240
 t244:	T 0244
 t250:	T 0250
 t254:	T 0254
-t300:	T 0300
-t304:	T 0304
+	.irp	n, 0300,0304,0310,0314,0320,0324,0330,0334,0340,0344,0350,0354,0360,0364,0370,0374
+t\n:	T \n
+	.endr
 tstray:	T 0
 
 /* Builds struct frame (kernel.h) and calls trap(&frame). */
@@ -147,6 +150,24 @@ _spl:
 	bic	$0177437, r0
 	mov	2(sp), r1
 	movb	r1, *$PS
+	rts	pc
+
+/* int probe(addr): does a word read of addr respond?  trap() resumes at
+ * nofault when a bus error hits the kernel. */
+	.data
+	.globl	_nofault
+	.even
+_nofault: .word	0
+	.text
+	.globl	_probe
+_probe:
+	mov	$1f, _nofault
+	mov	2(sp), r0
+	tst	(r0)
+	clr	_nofault
+	mov	$1, r0
+	rts	pc
+1:	clr	r0
 	rts	pc
 
 	.globl	_cpuwait, _cpuhalt

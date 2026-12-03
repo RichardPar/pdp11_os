@@ -11,7 +11,15 @@ subprocess.run(['cp', '--sparse=always', 'build/disk.img', disk], check=True)
 with socket.socket() as s:
     s.bind(('127.0.0.1', 0))
     port = s.getsockname()[1]
-ini = open('sim/boot.ini').read().replace('run/disk.img', disk).replace(':2311', f':{port}')
+with socket.socket() as s:
+    s.bind(('127.0.0.1', 0))
+    klport = s.getsockname()[1]
+kl, both = '--kl' in sys.argv, '--both' in sys.argv
+ini = open('sim/pdp2011.ini' if kl else 'sim/boot.ini').read().replace('run/disk.img', disk).replace(':2311', f':{port}')
+if both:                # add the KL11s to the DZ11 configuration
+    kls = open('sim/pdp2011.ini').read().split('set dz disabled\n')[1].split('boot')[0]
+    ini = ini.replace('boot rp0', kls + 'boot rp0')
+ini = ini.replace(':2312', f':{klport}')
 open(f'{tmp}/boot.ini', 'w').write(ini)
 sim = None
 passed = 0
@@ -64,7 +72,7 @@ class Console(Line):
         os.write(self.fd, s.encode())
 
 class Tel(Line):
-    def __init__(self, name):
+    def __init__(self, name, port=port):
         super().__init__(name)
         self.s = socket.create_connection(('127.0.0.1', port))
         self.s.setblocking(False)
@@ -117,6 +125,16 @@ def main():
     a.cmd('id', r'uid=10\(guest\) gid=10 euid=10')
     a.cmd('whoami', r'^guest\r*\n$')
     con.cmd('whoami', r'^root\r*\n$')
+    out = a.cmd('mem').replace('\r', '')
+    n = {k: int(v) for k, v in re.findall(r'(?m)^(\w+) +(\d+) KB', out)}
+    check('mem adds up', n['total'] == 4088 and n['kernel'] + n['cache'] + n['processes'] +
+          n['free'] == 4088 and re.search(r'processes +\d+ of 64', out), out)
+    a.cmd('ps -u root', r'(?s)^(?!.*guest).* 1 +0 root .*init')
+    a.cmd('ps -t tty0', r'(?s)^(?!.*init).*guest +tty0 .* sh.*guest +tty0 .* ps')
+    a.cmd('ps -l', r'PGRP.*TEXT.*DATA.*STACK')
+    pids = [int(x) for x in re.findall(r'(?m)^ *(\d+) ', a.cmd('ps').replace('\r', ''))]
+    check('ps sorts by pid', pids == sorted(pids) and len(pids) > 10, pids)
+    a.cmd('ps -u nosuch', 'no such user')
     a.cmd('pwd', r'^/home/guest')
     a.cmd('cat /etc/shadow', 'permission denied')
     a.cmd('echo hi > /etc/x', 'permission denied')
@@ -263,8 +281,67 @@ def main():
     r = subprocess.run([sys.executable, 'tools/fsck.py', disk], capture_output=True, text=True)
     check('fsck after halt: ' + r.stdout.strip().split('\n')[-1], r.returncode == 0, r.stdout + r.stderr)
 
+def serial():
+    """Extra KL11s, with or without a DZ11."""
+    global sim
+    con = sim = Console()
+    boot = con.expect(rb'(?s)mem 4088 KB.*?free').group(0).decode()
+    check('kl1-kl3 found at vectors 300, 310, 320',
+          all(f'kl{i}: ttyS{i}, vector {290 + 10 * i}' in boot for i in (1, 2, 3)), boot)
+    check('DZ11 ' + ('found, vector 330' if both else 'absent'),
+          ('dz: tty0-tty7, vector 330' in boot) if both else ('dz' not in boot), boot)
+    con.login('root', 'root')
+    con.expect(rb'# $')
+    ls = [Tel(f'S{i}', klport) for i in (1, 2, 3)]
+    for i, l in enumerate(ls):          # the first prompt went out unheard
+        l.send('\r')
+        l.expect(rb'line ttyS%d\r*\n\r*\nlogin: ' % (i + 1))
+        l.buf = b'login: '
+    if both:
+        dz = [Tel(f'dz{i}') for i in range(2)]
+        for i, l in enumerate(dz):
+            l.expect(rb'line tty%d\r*\n\r*\nlogin: ' % i)
+            l.buf = b'login: '
+        ls += dz
+    for l in ls:
+        l.login('guest', 'guest')
+    for l in ls:
+        l.expect(rb'\$ $')
+    check(f'{len(ls)} simultaneous serial logins', True)
+    out = con.cmd('who')
+    check('who names the lines', all(f'ttyS{i}' in out for i in (1, 2, 3)) and
+          out.count('guest') == len(ls), out)
+    out = con.cmd('ps')
+    check('ps names the lines; no process for absent ones',
+          all(f'ttyS{i}' in out for i in (1, 2, 3)) and out.count(' init') == (8 if both else 2), out)
+    for l in ls:
+        l.cmd('ls -l /bin > f$$; cat f$$ | wc; rm f$$', r'\d+ +\d+ +\d+')
+    for l in ls[-3:]:
+        l.send('stress\r')
+    for l in ls[-3:]:
+        l.expect(rb'stress: all passed', 180)
+        l.expect(rb'\$ $')
+    check('three concurrent stress runs', True)
+    ls[0].send('sleep 100\r')
+    time.sleep(0.5)
+    ls[0].send('\x03')
+    ls[0].expect(rb'\^C\r*\n\$ $', 10)
+    ls[1].send('exit\r')
+    ls[1].login('guest', 'guest')
+    ls[1].expect(rb'\$ $')
+    check('^C, logout and login again', True)
+    if kl:
+        con.cmd('echo x > /dev/tty0', 'no such device')
+    con.send('halt\r')
+    con.expect(rb'system halted')
+    time.sleep(0.5)
+    sim.p.kill()
+    sim.p.wait()
+    r = subprocess.run([sys.executable, 'tools/fsck.py', disk], capture_output=True, text=True)
+    check('fsck after halt', r.returncode == 0, r.stdout + r.stderr)
+
 try:
-    main()
+    serial() if kl or both else main()
     print(f'login test: all {passed} checks passed')
 except AssertionError as e:
     print('FAIL', e)
