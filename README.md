@@ -13,6 +13,41 @@ serial lines and on up to 3 extra KL11s.
                                # accounts and files; the old image is kept too
     make fresh                 # replace run/disk.img with the new build (ERASES it)
 
+## simh configurations
+
+| Command | Config | Machine |
+|---------|--------|---------|
+| `make run` | `sim/boot.ini` | RP06 root, DZ11 on `telnet localhost 2311` |
+| `make net` | `sim/net.ini` | as `run`, plus a DELUA on simh's NAT; `telnet localhost 2323` logs in |
+| `make rl02` | `sim/rl02.ini` | as `run`, plus RL02 packs `run/rl0.img`, `run/rl1.img` |
+| `make full` | `sim/full.ini` | everything: a second RP06 (`run/rp1.img`), two RL02s, two RK05s (`run/rk0.img`, `run/rk1.img`), the DZ11 and the DELUA |
+| `make run-rl` | `sim/rlboot.ini` | root on an RL02, no RP06 |
+| `make run INI=sim/pdp2011.ini` | `sim/pdp2011.ini` | KL11s instead of the DZ11, as on PDP2011 |
+
+`make full` and `make rl02` create blank packs the first time. `net` and
+`full` need a simh built with Ethernet support (see below). With `make full`,
+port 2325 on this machine also reaches port 5000 on the PDP-11.
+
+### Trying it out with `make full`
+
+Log in on the console as `root`, then:
+
+    sysinfo                         # CPU, FP11, memory, disks found, network
+    mkfs /dev/rp1                   # once: a filesystem on the second RP06
+    mount /dev/rp1 /mnt; df         # also /dev/rl0, /dev/rk0 ...
+    umount /mnt                     # before quitting simh
+    modload /lib/xu.mod && netd && telnetd
+    ifconfig                        # 10.0.2.15 on simh's NAT
+    ping 10.0.2.2                   # the NAT's gateway
+    host example.com                # by way of the NAT's DNS server
+    ntpdate pool.ntp.org            # sets the clock, if the host is online
+    nc -l 5000                      # then on the host: echo hi | nc localhost 2325
+
+and from another terminal on the host, `telnet localhost 2323` for a login
+over TCP/IP (as many at once as you like), or `telnet localhost 2311` for a
+DZ11 line. To start the network at every boot, add the `modload` line to
+`/etc/rc`.
+
 Initial accounts are in `etc/initial-passwords`: `root`/`root`, `guest`/`guest`.
 Change them with `passwd`. As root, `halt` shuts down cleanly; then type `quit`
 (or press Ctrl-E first) at the simh prompt. The simulator path is `SIMH` in
@@ -83,7 +118,7 @@ far, for the DEUNA/DELUA (17774510, vector 120). As root, or in `/etc/rc`:
 `/dev/eth0` carries raw Ethernet frames: one per `read` or `write`. Up to four
 programs may have it open; each gets its own copy of every frame received. One module can be loaded at a time.
 
-`make run INI=sim/net.ini` starts simh with the card. simh must have been built
+`make net` (or `make full`) starts simh with the card. simh must have been built
 with Ethernet support (its makefile does that if `libpcap-dev` is installed);
 `show version` says `no Ethernet` if not.
 
@@ -96,8 +131,9 @@ global kernel function. It is linked for one kernel and refused by any other;
 ## TCP/IP and telnet logins
 
 `/etc/net` holds this machine's address, netmask and gateway, one to a line,
-and optionally a DNS server; the defaults suit simh's NAT network. `make
-upgrade` keeps your copy. Then, as root or in `/etc/rc`:
+and optionally a DNS server; the defaults suit simh's NAT network, whose DNS
+server is 10.0.2.3. `make upgrade` keeps your copy: if it has no fourth line,
+add `10.0.2.3` for `host` and name lookups to work. Then, as root or in `/etc/rc`:
 
     modload /lib/xu.mod && netd && telnetd
     ping 10.0.2.2
@@ -123,8 +159,8 @@ network code compiles unchanged within the limits below.
 (`ttyp0` and up, from `/dev/ptmx`) and a login on it. There are as many as
 memory and the process table allow: a pty's queues are allocated when it is
 first used. Logging out closes the connection, and losing the connection
-hangs up the session. With `sim/net.ini`, simh forwards nothing: add
-`attach xu nat:tcp=2323:10.0.2.15:23` and use `telnet localhost 2323`.
+hangs up the session. `sim/net.ini` and `sim/full.ini` forward port 2323
+on the host to it: `telnet localhost 2323`.
 
 Limits: IPv4 only; `int` is 16 bits; a program has 64 KB of code and 56 KB
 of data; no threads, `MSG_PEEK` or close-on-exec; `printf` has no floating
@@ -139,6 +175,26 @@ point. Telnet sends passwords in clear.
     df                            # free space on the root and mounted disks
     more [file...]                # a screen at a time: Space, Return, q
     rm [-rf] file...              # -r never removes files on a disk mounted inside
+
+## Typing at the shell
+
+At a prompt the shell edits the line itself:
+
+| Keys | |
+|------|-|
+| Backspace or Delete (^H, ^?) | rub out the character before the cursor |
+| Del (`ESC [3~`) | delete the character under the cursor |
+| Left, Right (^B, ^F) | move along the line |
+| Home, End (^A, ^E) | start, end of the line |
+| Up, Down (^P, ^N) | the last 16 lines typed |
+| ^U, ^K | erase before, after the cursor |
+| ^C | start again; ^D on an empty line logs out |
+| Tab | complete a command (first word) or file name; lists the choices if there are several |
+| ^L | show the line again |
+
+On simh's own console, ^E stops the simulator: use End there. Programs the
+shell runs get the usual terminal: Backspace, ^U, ^C and ^\ work, but not
+the arrows.
 
 ## Shell variables
 
@@ -215,7 +271,9 @@ Editor keys: arrows, Home/End, ^Y/^V or PgUp/PgDn, ^O save, ^X exit, ^W find,
 `/etc/motd`, `/etc/issue`, `/etc/rc` and every file the build does not supply. Files the
 build does supply, such as `/bin/*`, are replaced, so your own changes to them are lost.
 `/etc/ttys` keeps your edits and gains new lines; comment a line out with `#`
-rather than deleting it. The previous image is kept as `run/disk-DATE-TIME.img`:
+rather than deleting it (its old `ttyp` lines are dropped: telnetd starts those
+logins now). An `/etc/net` never edited is replaced by the new one. Or start
+again with `make fresh`, which ERASES `run/disk.img` and its accounts. The previous image is kept as `run/disk-DATE-TIME.img`:
 copy it back over `run/disk.img` to undo, and delete it when you no longer need it.
 
 ## Layout
@@ -236,7 +294,7 @@ copy it back over `run/disk.img` to undo, and delete it when you no longer need 
 
 - Kernel: split I/D, 22-bit mapping. D pages 0-3 data, 4-5 copy windows,
   6 the current process's 4 KB kernel stack, 7 the I/O page.
-- Processes: shared read-only text (30 KB), up to 56 KB data, 8 KB stack; all
+- Processes: shared read-only text (64 KB), up to 56 KB data, 8 KB stack; all
   in memory, no swapping. Limit 64 processes. Not preemptive in the kernel.
 - Disk: block 0 boot, 1-255 kernel, 256 on filesystem (superblock, bitmap,
   inodes, data; 14-character names; 8 MB maximum file).

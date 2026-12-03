@@ -1236,20 +1236,346 @@ static void execute(char *s)
 	bad = leaving = 0;
 }
 
+/* ---- line editing at an interactive prompt ----
+ * The terminal is raw while a line is typed: Backspace/Delete, ^U, ^K, left
+ * and right (also ^B, ^F), Home/End (also ^A, ^E), up and down for history
+ * (also ^P, ^N), Tab to complete a command or file name, ^C to start
+ * again, ^D at the start of an empty line for end of file.  Only backspace is used to move left, so any terminal will do. */
+
+#define NHIST 16
+#define HLEN 128
+static char hist[NHIST][HLEN];	/* the last lines typed, oldest overwritten */
+static int nhist;
+
+static void out(const char *p, int n) { if (n > 0) write(2, p, n); }
+static void left(int n) { while (n-- > 0) write(2, "\b", 1); }
+
+/* Replace what is shown from the cursor on: b[at..len), where old chars
+ * were there before; leave the cursor at at. */
+static void redraw(const char *b, int at, int len, int old)
+{
+	int i;
+	out(b + at, len - at);
+	for (i = len; i < old; i++)
+		write(2, " ", 1);
+	left((old > len ? old : len) - at);
+}
+
+/* Put n characters in at the cursor and show them. */
+static void insert(char *b, int *len, int *at, int max, const char *t, int n)
+{
+	if (*len + n > max - 1)
+		n = max - 1 - *len;
+	if (n <= 0)
+		return;
+	memmove(b + *at + n, b + *at, *len - *at);
+	memcpy(b + *at, t, n);
+	*len += n;
+	out(b + *at, *len - *at);
+	*at += n;
+	left(*len - *at);
+}
+
+/* ---- Tab: complete the word before the cursor ---- */
+
+#define NCAND 64
+static char cand[NCAND][DIRSIZ + 1];
+static int ncand;
+
+static void addcand(const char *name, int n)
+{
+	int i;
+	for (i = 0; i < ncand; i++)
+		if (!strcmp(cand[i], name))
+			return;
+	if (ncand < NCAND) {
+		strncpy(cand[ncand], name, DIRSIZ);
+		cand[ncand++][DIRSIZ] = 0;
+	}
+	(void)n;
+}
+
+/* Names in directory d starting with the n characters of w. */
+static void fromdir(const char *d, const char *w, int n)
+{
+	struct dirent de;
+	char name[DIRSIZ + 1];
+	int fd = open(*d ? d : ".", O_RDONLY);
+	if (fd < 0)
+		return;
+	while (read(fd, &de, sizeof de) == sizeof de) {
+		if (!de.d_ino)
+			continue;
+		memcpy(name, de.d_name, DIRSIZ);
+		name[DIRSIZ] = 0;
+		if ((name[0] == '.' && (!n || w[0] != '.')) || !strcmp(name, ".") || !strcmp(name, ".."))
+			continue;
+		if (!strncmp(name, w, n))
+			addcand(name, n);
+	}
+	close(fd);
+}
+
+static int isdir(const char *dir, int dn, const char *name)
+{
+	char p[128];
+	struct stat st;
+	if (dn + strlen(name) + 2 > sizeof p)
+		return 0;
+	memcpy(p, dir, dn);
+	strcpy(p + dn, name);
+	return stat(*p ? p : ".", &st) == 0 && (st.st_mode & S_IFMT) == S_IFDIR;
+}
+
+/* Complete b[ws..at).  The first word of a command is a program from PATH
+ * or a builtin; any other, or one with a /, a file.  One match is filled
+ * in whole; several, as far as they agree, or listed if that is no further. */
+__attribute__((noinline)) static void complete(const char *pr, char *b, int *len, int *at, int max)
+{
+	static const char *const bi[] = { "break", "cd", "continue", "exec", "exit",
+		"export", "false", "read", "set", "shift", "true", "umask", "unset", "wait", 0 };
+	char dir[128];
+	const char *w, *d, *p;
+	int ws = *at, i, k, n, dn = 0, cmd, col;
+
+	while (ws > 0 && !strchr(" \t;|&()<>`'\"", b[ws - 1]))
+		ws--;
+	for (i = ws; i > 0 && b[i - 1] == ' '; i--)
+		;
+	cmd = i == 0 || strchr(";|&(`", b[i - 1]);
+	w = b + ws;
+	n = *at - ws;
+	ncand = 0;
+	for (i = n; i > 0 && w[i - 1] != '/'; i--)
+		;
+	if (i) {			/* a directory part: w[0..i) */
+		if (i >= (int)sizeof dir)
+			return;
+		memcpy(dir, w, i);
+		dir[dn = i] = 0;
+		fromdir(dir, w + i, n - i);
+		w += i;
+		n -= i;
+		cmd = 0;
+	} else if (cmd) {
+		for (k = 0; bi[k]; k++)
+			if (!strncmp(bi[k], w, n))
+				addcand(bi[k], n);
+		d = findvar("PATH", 4);
+		d = d ? d + 6 : "/bin";
+		for (;;) {
+			for (p = d; *d && *d != ':'; d++)
+				;
+			if (d - p < (int)sizeof dir) {
+				memcpy(dir, p, d - p);
+				dir[d - p] = 0;
+				fromdir(dir, w, n);
+			}
+			if (!*d++)
+				break;
+		}
+	} else
+		fromdir("", w, n);
+	dir[dn] = 0;
+	if (!ncand) {
+		write(2, "\a", 1);
+		return;
+	}
+	for (k = strlen(cand[0]); ; k--) {	/* how far they all agree */
+		for (i = 1; i < ncand && !strncmp(cand[i], cand[0], k); i++)
+			;
+		if (i == ncand)
+			break;
+	}
+	if (k > n) {
+		insert(b, len, at, max, cand[0] + n, k - n);
+		if (ncand > 1)
+			return;
+	}
+	if (ncand == 1) {
+		insert(b, len, at, max, !cmd && isdir(dir, dn, cand[0]) ? "/" : " ", 1);
+		return;
+	}
+	if (k > n)
+		return;
+	for (i = 1; i < ncand; i++)	/* in order: insertion sort */
+		for (k = i; k > 0 && strcmp(cand[k - 1], cand[k]) > 0; k--) {
+			memcpy(dir, cand[k], DIRSIZ + 1);
+			memcpy(cand[k], cand[k - 1], DIRSIZ + 1);
+			memcpy(cand[k - 1], dir, DIRSIZ + 1);
+		}
+	out("\r\n", 2);		/* list them, then the line again */
+	for (i = col = 0; i < ncand; i++) {
+		k = strlen(cand[i]);
+		if (col && col + k > 76) {
+			out("\r\n", 2);
+			col = 0;
+		}
+		out(cand[i], k);
+		out("                ", 16 - k % 16);
+		col += k + 16 - k % 16;
+	}
+	out("\r\n", 2);
+	out(pr, strlen(pr));
+	out(b, *len);
+	left(*len - *at);
+}
+
+/* The next key, or -1.  Not inlined: gcc (LRA) for the PDP-11 has put a
+ * byte whose address is taken in a stack word it also spills to. */
+__attribute__((noinline)) static int key(int fd)
+{
+	unsigned char c;
+	return read(fd, &c, 1) == 1 ? c : -1;
+}
+
+static int edline(int fd, const char *pr, char *b, int max)
+{
+	int f = gtty(fd), len = 0, at = 0, h = nhist, n, old, c, e0, e1;
+	char keep[HLEN];		/* the unfinished line, while in history */
+
+	keep[0] = 0;
+	stty(fd, (f & ~(T_ECHO | T_CRMOD)) | T_RAW);
+	for (;;) {
+		if ((c = key(fd)) < 0) {
+			len = -1;
+			break;
+		}
+		if (c == 033) {		/* ESC [ x, ESC O x, ESC [ n ~ */
+			if ((e0 = key(fd)) < 0 || (e0 != '[' && e0 != 'O') || (e1 = key(fd)) < 0)
+				continue;
+			c = e1;
+			if (c >= '0' && c <= '9') {
+				while ((e0 = key(fd)) >= 0 && e0 != '~')
+					;
+				c = c == '3' ? 4 : c == '1' || c == '7' ? 1 : c == '4' || c == '8' ? 5 : 0;
+			} else
+				c = c == 'A' ? 020 : c == 'B' ? 016 : c == 'C' ? 6 : c == 'D' ? 2 :
+				    c == 'H' ? 1 : c == 'F' ? 5 : 0;
+			if (c == 4 && at < len) {	/* Delete: the character here */
+				memmove(b + at, b + at + 1, len - at - 1);
+				len--;
+				redraw(b, at, len, len + 1);
+				continue;
+			}
+			if (c == 4)
+				continue;
+		}
+		switch (c) {
+		case '\r':
+		case '\n':
+			goto done;
+		case 3:			/* ^C */
+			out(b + at, len - at);
+			out("^C", 2);
+			len = 0;
+			intr = 1;
+			goto done;
+		case 4:			/* ^D */
+			if (len == 0) {
+				len = -1;
+				goto done;
+			}
+			continue;
+		case '\b':
+		case 0177:
+			if (!at)
+				continue;
+			memmove(b + at - 1, b + at, len - at);
+			left(1);
+			at--;
+			len--;
+			redraw(b, at, len, len + 1);
+			continue;
+		case 025:		/* ^U: all before the cursor */
+			left(at);
+			memmove(b, b + at, len - at);
+			old = len;
+			len -= at;
+			redraw(b, at = 0, len, old);
+			continue;
+		case 013:		/* ^K: all after it */
+			redraw(b, at, at, len);
+			len = at;
+			continue;
+		case 1:			/* ^A, Home */
+			left(at);
+			at = 0;
+			continue;
+		case 5:			/* ^E, End */
+			out(b + at, len - at);
+			at = len;
+			continue;
+		case 2:			/* ^B, left */
+			if (at)
+				left(1), at--;
+			continue;
+		case 6:			/* ^F, right */
+			if (at < len)
+				out(b + at++, 1);
+			continue;
+		case 020:		/* ^P, up: an older line */
+		case 016:		/* ^N, down: a newer one */
+			n = c == 020 ? h - 1 : h + 1;
+			if (n < 0 || n < nhist - NHIST || n > nhist)
+				continue;
+			if (h == nhist) {	/* leaving the line being typed */
+				n = len < HLEN - 1 ? len : HLEN - 1;
+				memcpy(keep, b, n);
+				keep[n] = 0;
+			}
+			h = c == 020 ? h - 1 : h + 1;
+			left(at);
+			old = len;
+			strcpy(b, h == nhist ? keep : hist[h % NHIST]);
+			len = at = strlen(b);
+			redraw(b, 0, len, old);
+			out(b, len);
+			continue;
+		case '\t':
+			complete(pr, b, &len, &at, max);
+			continue;
+		case 014:		/* ^L: show the line again */
+			out("\r\n", 2);
+			out(b, len);
+			left(len - at);
+			continue;
+		}
+		if (c < ' ')
+			continue;
+		{
+			static char ch;		/* not on the stack: see key() */
+			ch = c;
+			insert(b, &len, &at, max, &ch, 1);
+		}
+	}
+done:
+	out("\r\n", 2);
+	stty(fd, f);
+	if (len >= 0) {
+		b[len] = 0;
+		if (len && len < HLEN && !intr && (!nhist || strcmp(b, hist[(nhist - 1) % NHIST])))
+			strcpy(hist[nhist++ % NHIST], b);
+	}
+	return len;
+}
+
 static void source(int fd, int prompt)
 {
 	int old = tlen, n, more = 0;
 	char *s = text + old;
+	const char *pr;
 
 	for (;;) {
+		pr = more ? "> " : geteuid() ? "$ " : "# ";
 		if (prompt)
-			fdprintf(2, more ? "> " : geteuid() ? "$ " : "# ");
+			fdprintf(2, "%s", pr);
 		n = sizeof text - tlen;
 		if (n < 514) {
 			err("sh", "too much text in one construct");
 			break;
 		}
-		n = fdgetline(fd, text + tlen, 512);
+		n = prompt && gtty(fd) >= 0 ? edline(fd, pr, text + tlen, 512) : fdgetline(fd, text + tlen, 512);
 		if (prompt && intr) {		/* ^C: start again */
 			intr = 0;
 			tlen = old;

@@ -13,6 +13,9 @@ import mkfs
 BLK, FSBASE = 512, 256
 KEEP = {'/etc/passwd', '/etc/shadow', '/etc/motd', '/etc/issue', '/etc/rc', '/etc/net'}
 DROP = {'/etc/utmp'}
+# Settings files as an earlier build shipped them: if unedited, take the new.
+STOCK = {'/etc/net': b'# This machine: address, netmask, gateway.  These suit simh\'s NAT network.\n'
+                     b'10.0.2.15\n255.255.255.0\n10.0.2.2\n'}
 DIR, CHR = 0o040000, 0o020000
 
 class Image:
@@ -64,7 +67,7 @@ def merge(old, new):
     for p in [p for p in old if p.startswith('/dev/') or p in DROP]:
         del out[p]
     for p, e in new.items():
-        if p in old and p in KEEP:
+        if p in old and p in KEEP and old[p][5] != STOCK.get(p):
             continue
         if p in old and (old[p][1] ^ e[1]) & 0o170000:
             sys.exit(f'upgrade: {p} is a different kind of file in the new build; move it first')
@@ -73,6 +76,7 @@ def merge(old, new):
         out[p] = (None,) + e[1:]        # no hard links from the old tree
     if '/etc/ttys' in old:              # keep edits, add lines for new hardware
         o, n = (t['/etc/ttys'][5].decode('latin1').splitlines() for t in (old, new))
+        o = [l for l in o if not l.lstrip('#').startswith('ttyp')]    # telnetd starts their logins now
         o += [l for l in n if l and l not in o and '#' + l not in o]
         e = old['/etc/ttys']
         out['/etc/ttys'] = e[:5] + (('\n'.join(o) + '\n').encode('latin1'),)
@@ -149,7 +153,7 @@ def main(run, newimg):
     os.replace(tmp, run)
     kept = [p for p in tree if p in old and p not in new]
     print(f'{run} upgraded: {len(new)} files from the new build, {len(kept)} of your own kept')
-    print(f'kept settings: {" ".join(sorted(KEEP & old.keys()))}')
+    print(f'kept settings: {" ".join(sorted(p for p in KEEP & old.keys() if old[p][5] != STOCK.get(p)))}')
     print(f'previous image: {bak}')
 
 if __name__ == '__main__':

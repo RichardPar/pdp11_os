@@ -1,4 +1,6 @@
-# This machine: address, netmask, gateway.  These suit simh's NAT network.
+# This machine: address (or "dhcp"), netmask, gateway, DNS server.
+# These suit simh's NAT network.
 10.0.2.15
 255.255.255.0
 10.0.2.2
+10.0.2.3

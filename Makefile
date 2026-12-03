@@ -119,6 +119,18 @@ rl02: run/disk.img
 	@for i in 0 1; do [ -f run/rl$$i.img ] || truncate -s 10485760 run/rl$$i.img; done
 	$(SIMH) sim/rl02.ini
 
+# With the DELUA on simh's NAT network: telnet localhost 2323 logs in.
+net: run/disk.img
+	$(SIMH) sim/net.ini
+
+# Every device: a second RP06, two RL02s and two RK05s (blank packs made here
+# the first time), the DZ11 and the DELUA.
+full: run/disk.img
+	@[ -f run/rp1.img ] || truncate -s 174423040 run/rp1.img
+	@for i in 0 1; do [ -f run/rl$$i.img ] || truncate -s 10485760 run/rl$$i.img; done
+	@for i in 0 1; do [ -f run/rk$$i.img ] || truncate -s 2494464 run/rk$$i.img; done
+	$(SIMH) sim/full.ini
+
 # The system on an RL02 pack, run/rlroot.img: as run, fresh and upgrade.
 run/rlroot.img:
 	@$(MAKE) --no-print-directory fresh-rl
@@ -163,4 +175,4 @@ clean:
 	rm -rf $O
 
 .SECONDARY:
-.PHONY: all run-rl fresh-rl upgrade-rl rl02 run fresh upgrade check check-host check-cross clean
+.PHONY: all run-rl fresh-rl upgrade-rl rl02 net full run fresh upgrade check check-host check-cross clean

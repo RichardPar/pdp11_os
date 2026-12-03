@@ -144,6 +144,31 @@ def check(what, ok, detail=''):
     passed += 1
     print('ok  ', what)
 
+def editing(l, end=True):
+    """The shell's line editing and history, as keys typed on line l."""
+    def t(keys, pat):
+        l.buf = b''
+        l.send(keys)
+        l.expect(pat.encode(), 15)
+    t('echo hellx\x7fo\r', r'\nhello\r*\n[$#] $')
+    t('echo ac\x1b[Db\r', r'\nabc\r*\n[$#] $')
+    t('echo xqyz\x1b[D\x1b[D\x1b[D\x1b[3~\r', r'\nxyz\r*\n[$#] $')
+    t('echo one\r', r'\none\r*\n[$#] $')
+    t('echo two\r', r'\ntwo\r*\n[$#] $')
+    t('\x1b[A\x1b[A\r', r'\none\r*\n[$#] $')
+    t('\x1b[A\x1b[A\x1b[B\x1b[B\x1b[Becho down\r', r'\ndown\r*\n[$#] $')
+    t('junk\x15echo ok\r', r'\nok\r*\n[$#] $')
+    t('junk\x03', r'junk\^C\r\n[$#] $')
+    if end:                         # on simh's console, ^E stops simh
+        t('cho xz\x01e\x05\x1b[Dy\r', r'\nxyz\r*\n[$#] $')
+    t('ec\thi\r', r'echo hi\r*\nhi\r*\n[$#] $')                      # Tab completes
+    t('ls /et\tpas\t\r', r'ls /etc/passwd \r*\n/etc/passwd\r*\n[$#] $')
+    t('ex\t\x15', r'exec +exit +export +expr *\r*\n[$#] ex')            # or lists
+    t('\x15zzq\t\x15', r'zzq\x07')
+    t('cat\r', r'cat\r*\n')
+    t('typed to cat\x7f\x7fat\r\x04', r'\ntyped to cat\r*\n[$#] $')
+    check(f'{l.name}: line editing and history', True)
+
 def main():
     global sim
     con = sim = Console()
@@ -170,6 +195,7 @@ def main():
     a.cmd('id', r'uid=10\(guest\) gid=10 euid=10')
     a.cmd('whoami', r'^guest\r*\n$')
     con.cmd('whoami', r'^root\r*\n$')
+    editing(con, end=False)
     out = a.cmd('mem').replace('\r', '')
     n = {k: int(v) for k, v in re.findall(r'(?m)^(\w+) +(\d+) KB', out)}
     check('mem adds up', n['total'] == 4088 and n['kernel'] + n['cache'] + n['processes'] +
@@ -1211,6 +1237,7 @@ def telnat():
     a.expect(rb'# $')
     check('telnet login', True)
     a.cmd('echo one two', '^one two')
+    editing(a)
     a.cmd('who', r'root +ttyp')
     a.cmd('ps', r'ttyp\d')
     b = tel('telnet b')
