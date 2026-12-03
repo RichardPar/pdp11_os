@@ -8,6 +8,11 @@ _start:
 	mov	(sp), r0
 	mov	sp, r1
 	tst	(r1)+
+	mov	r0, r2			/* environ = argv + argc + 1 */
+	asl	r2
+	add	r1, r2
+	tst	(r2)+
+	mov	r2, _environ
 	mov	r1, -(sp)
 	mov	r0, -(sp)
 	jsr	pc, _main

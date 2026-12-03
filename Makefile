@@ -126,6 +126,7 @@ check: check-host all $O/cctest.host $O/big.img
 	python3 tests/login.py $(SIMH) --rlroot
 	python3 tests/login.py $(SIMH) --rlroot --upgrade
 	python3 tests/login.py $(SIMH) --rlboot3
+	python3 tests/login.py $(SIMH) --rl --tools
 clean:
 	rm -rf $O
 

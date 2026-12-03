@@ -64,6 +64,19 @@ becomes the root. When the root is an RL pack, an RP06 cannot be mounted.
     ps [-l] [-u user] [-t line]   # processes by pid; -l adds group and sizes
     mem                           # memory, disk cache and kernel tables
     who                           # who is logged in
+    df                            # free space on the root and mounted disks
+    more [file...]                # a screen at a time: Space, Return, q
+    rm [-rf] file...              # -r never removes files on a disk mounted inside
+
+## Shell variables
+
+`NAME=value` sets a variable, `$NAME` or `${NAME}` uses it, `export NAME` (or
+`export NAME=value`) passes it to programs, and `NAME=value command` sets it for
+one command. `env` prints the environment, `set` all variables; `unset` removes
+them. Values are not split into words. Login sets `HOME`, `USER`, `SHELL`,
+`PATH` and `TERM`, and the login shell then reads `~/.profile`; `. file` reads
+any other. `su` starts with a clean environment, so a user's `PATH` never
+reaches root. Scripts have no `$1` arguments, `if` or loops yet.
 
 ## Users and editing
 
@@ -117,7 +130,7 @@ copy it back over `run/disk.img` to undo, and delete it when you no longer need 
 - No FPU is needed: everything is built soft-float, and `make check` includes a
   run with the FPU removed. Keep it that way; any FPU support must be optional.
 - No swapping, or floating point in user programs (FPP registers are not
-  saved), job control or environment variables.
+  saved), or job control.
 - Delayed writes are flushed every 30 s; use `halt`, not a simulator kill.
   `tools/fsck.py run/disk.img` checks an image but does not repair it.
 - The clock restarts from the image's build time; set it with `date`.

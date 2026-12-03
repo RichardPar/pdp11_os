@@ -2,6 +2,19 @@
 
 int errno;
 
+/* ---- environment ---- */
+char **environ;				/* set by crt0 */
+int execv(const char *path, char *const *argv) { return execve(path, argv, environ); }
+char *getenv(const char *name)
+{
+	char **e;
+	unsigned n = strlen(name);
+	for (e = environ; *e; e++)
+		if (!strncmp(*e, name, n) && (*e)[n] == '=')
+			return *e + n + 1;
+	return NULL;
+}
+
 /* ---- strings ---- */
 unsigned strlen(const char *s) { const char *p = s; while (*p) p++; return p - s; }
 int strcmp(const char *a, const char *b)

@@ -113,6 +113,43 @@ int mntinfo(int dev, struct mnt *m)
 	return 0;
 }
 
+/* Space on the root or a mounted disk; counts the bitmap. */
+int dfinfo(int dev, struct dfree *d)
+{
+	struct fs *f = &fs[dev];
+	u16 w[32];
+	u32 b;
+	u16 o;
+	int i;
+	struct buf *bp;
+
+	memset(d, 0, sizeof *d);
+	if (dev != rootdev && !f->on)
+		return -ENXIO;
+	d->on[0] = '/';
+	if (dev != rootdev)
+		memcpy(d->on, f->name, sizeof d->on);
+	d->nblocks = f->nblocks;
+	for (b = f->bmap; b < f->itab; b++) {
+		bp = bread(dev, b);
+		if (badbuf(bp)) {
+			brelse(bp);
+			return -EIO;
+		}
+		for (o = 0; o < BLK; o += sizeof w) {
+			pcopy(kpa(w), CPA(bp->click) + o, sizeof w);
+			for (i = 0; i < 32; i++)
+				if (!w[i])
+					d->nfree += 16;
+				else		/* drop the lowest clear bit each time */
+					for (; w[i] != 0177777; w[i] |= w[i] + 1)
+						d->nfree++;
+		}
+		brelse(bp);
+	}
+	return 0;
+}
+
 /* Allocate a zeroed block; 0 if the disk is full. */
 static u32 balloc(int dev)
 {

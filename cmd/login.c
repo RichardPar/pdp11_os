@@ -12,6 +12,7 @@ int main(int argc, char **argv)
 	static const char *const names[] = { "console", "tty0", "tty1", "tty2", "tty3",
 		"tty4", "tty5", "tty6", "tty7", "ttyS1", "ttyS2", "ttyS3" };
 	char pw[64], dev[24], arg0[24], *av[2];
+	char home[48], user[24], shell[48], *ev[6];
 	struct passwd p;
 	struct stat st;
 	struct utmp u;
@@ -69,7 +70,16 @@ int main(int argc, char **argv)
 	arg0[21] = 0;
 	av[0] = arg0;
 	av[1] = NULL;
-	execv(p.shell, av);
+	strcat(strcpy(home, "HOME="), p.home);
+	strcat(strcpy(user, "USER="), p.name);
+	strcat(strcpy(shell, "SHELL="), p.shell);
+	ev[0] = home;
+	ev[1] = user;
+	ev[2] = shell;
+	ev[3] = "PATH=/bin";
+	ev[4] = "TERM=vt100";
+	ev[5] = NULL;
+	execve(p.shell, av, ev);
 	perror(p.shell);
 	return 1;
 }

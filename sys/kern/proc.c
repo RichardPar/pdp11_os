@@ -270,14 +270,35 @@ int fork(struct frame *f)
 	return pid;
 }
 
-int exec(struct frame *f, u16 upath, u16 uargv)
+/* Count a user string list (0: empty), adding its size to *strs. */
+static int countv(u16 uv, u16 *strs)
+{
+	u16 va;
+	int n, len;
+	if (!uv)
+		return 0;
+	for (n = 0;; n++) {
+		if (copyin(&va, uv + 2 * n, 2) < 0)
+			return -EFAULT;
+		if (!va)
+			return n;
+		if ((len = ustrlen(va, 2048)) < 0)
+			return -EFAULT;
+		*strs += len + 1;
+		if (*strs > 4096 || n >= 255)
+			return -E2BIG;
+	}
+}
+
+/* uenvp is 0 for the old call without an environment. */
+int exec(struct frame *f, u16 upath, u16 uargv, u16 uenvp)
 {
 	char path[128];
-	u16 hdr[8], argc, i, sp, va, need, strs, dsz, sclick = 0, dclick = 0;
+	u16 hdr[8], argc, i, sp, va, need, strs, uv, slot, dsz, sclick = 0, dclick = 0;
 	u32 sz, spa;
 	struct inode *ip;
 	struct text *t = 0;
-	int err, len;
+	int err, len, envc;
 
 	if ((err = ustr(path, upath, sizeof path)) < 0)
 		return err;
@@ -308,34 +329,27 @@ int exec(struct frame *f, u16 upath, u16 uargv)
 	if (hdr[2] > 30720 || readi(ip, CPA(dclick), 16 + (u32)hdr[1], hdr[2]) != (int)hdr[2])
 		goto bad;
 
-	/* Arguments: strings at the top, then argc, argv[], 0 below. */
-	err = -EFAULT;
+	/* Strings at the top; below them argc, argv[], 0, envp[], 0. */
 	strs = 0;
-	for (argc = 0;; argc++) {
-		if (copyin(&va, uargv + 2 * argc, 2) < 0)
-			goto bad;
-		if (!va)
-			break;
-		len = ustrlen(va, 2048);
-		if (len < 0)
-			goto bad;
-		strs += len + 1;
-		if (strs > 4096 || argc >= 255) {
-			err = -E2BIG;
-			goto bad;
-		}
-	}
+	if ((err = countv(uargv, &strs)) < 0)
+		goto bad;
+	argc = err;
+	if ((err = envc = countv(uenvp, &strs)) < 0)
+		goto bad;
 	strs = (strs + 1) & ~1;
-	need = strs + 2 * (argc + 2);
+	need = strs + 2 * (argc + envc + 3);
 	sp = 0 - need;
 	spa = CPA(sclick) + USTKSZ;
 	pcopy(spa - need, kpa(&argc), 2);
 	va = 0 - strs;
-	for (i = 0; i < argc; i++) {
+	err = -EFAULT;
+	for (i = 0; i < argc + envc; i++) {
 		u16 src;
-		if (copyin(&src, uargv + 2 * i, 2) < 0 || (len = ustrlen(src, 2048)) < 0)
+		uv = i < argc ? uargv + 2 * i : uenvp + 2 * (i - argc);
+		slot = 2 + 2 * i + (i < argc ? 0 : 2);
+		if (copyin(&src, uv, 2) < 0 || (len = ustrlen(src, 2048)) < 0)
 			goto bad;
-		pcopy(spa - need + 2 + 2 * i, kpa(&va), 2);
+		pcopy(spa - need + slot, kpa(&va), 2);
 		pcopy(spa - (u16)(0 - va), upa(src, len + 1), len + 1);
 		va += len + 1;
 	}
@@ -461,7 +475,7 @@ int wait(u16 ustatus)
 
 /* Process 1 starts as a hand-assembled stub that execs /etc/init. */
 static const u16 icode[] = {
-	0012700, 10,		/* mov $SYS_execv, r0 */
+	0012700, 10,		/* mov $SYS_exec, r0 */
 	0104400,		/* trap 0 */
 	0000777,		/* br . */
 };

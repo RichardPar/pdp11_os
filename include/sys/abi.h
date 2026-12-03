@@ -56,5 +56,7 @@ struct minfo {		/* sizes in KB */
 
 struct mnt { u32 nblocks; char on[32]; };	/* on is empty: not mounted */
 
+struct dfree { u32 nblocks, nfree; char on[32]; };	/* 512-byte blocks */
+
 struct utmp { char name[8], line[8]; u32 time; };	/* slot = tty minor */
 #endif

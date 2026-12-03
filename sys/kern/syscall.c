@@ -30,7 +30,8 @@ static int owner(struct inode *ip)
 static long s_exit(u16 *a) { exit((a[0] & 0377) << 8); }
 static long s_fork(u16 *a) { (void)a; return fork(FRAME); }
 static long s_wait(u16 *a) { return wait(a[0]); }
-static long s_execv(u16 *a) { return exec(FRAME, a[0], a[1]); }
+static long s_exec(u16 *a) { return exec(FRAME, a[0], a[1], 0); }
+static long s_execve(u16 *a) { return exec(FRAME, a[0], a[1], a[2]); }
 static long s_brk(u16 *a) { return setbrk(a[0]); }
 
 static long s_read(u16 *a)
@@ -729,6 +730,17 @@ static long s_getmnt(u16 *a)
 	return copyout(a[1], &m, sizeof m);
 }
 
+static long s_getdf(u16 *a)
+{
+	struct dfree d;
+	int err;
+	if (a[0] >= NDISK)
+		return -EINVAL;
+	if ((err = dfinfo(a[0], &d)))
+		return err;
+	return copyout(a[1], &d, sizeof d);
+}
+
 static long s_halt(u16 *a)
 {
 	(void)a;
@@ -745,12 +757,13 @@ static long s_halt(u16 *a)
 
 static long (*const sysent[NSYSCALL])(u16 *) = {
 	0, s_exit, s_fork, s_read, s_write, s_open, s_close, s_wait, s_link,
-	s_unlink, s_execv, s_chdir, s_time, s_stime, s_mknod, s_chmod, s_chown,
+	s_unlink, s_exec, s_chdir, s_time, s_stime, s_mknod, s_chmod, s_chown,
 	s_brk, s_stat, s_fstat, s_lseek, s_getpid, s_getppid, s_getuid,
 	s_geteuid, s_getgid, s_setuid, s_setgid, s_alarm, s_pause, s_sleep,
 	s_sync, s_kill, s_dup, s_dup2, s_pipe, s_ssig, s_gtty, s_stty, s_umask,
 	s_mkdir, s_rmdir, s_setpgrp, s_getproc, s_halt,
 	s_getmem, s_mount, s_umount, s_getmnt,
+	s_execve, s_getdf,
 };
 
 void syscall(struct frame *f)

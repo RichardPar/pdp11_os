@@ -11,7 +11,8 @@
 
 /* system calls */
 void _exit(int) __attribute__((noreturn));
-int fork(void), wait(int *), execv(const char *, char *const *);
+int fork(void), wait(int *);
+int execve(const char *, char *const *argv, char *const *envp);
 int read(int, void *, unsigned), write(int, const void *, unsigned);
 int open(const char *, int, ...), close(int), dup(int), dup2(int, int), pipe(int *);
 int link(const char *, const char *), unlink(const char *);
@@ -29,8 +30,12 @@ int pause(void), sleep(unsigned), sync(void), halt(void);
 int gtty(int), stty(int, int);
 int getproc(int, struct pinfo *), getmem(struct minfo *);
 int mount(const char *dev, const char *dir), umount(int unit), getmnt(int unit, struct mnt *);
+int getdf(int disk, struct dfree *);
 
 /* library */
+extern char **environ;
+int execv(const char *, char *const *);	/* passes environ */
+char *getenv(const char *);
 void exit(int) __attribute__((noreturn));
 void *memcpy(void *, const void *, unsigned), *memset(void *, int, unsigned);
 unsigned strlen(const char *);

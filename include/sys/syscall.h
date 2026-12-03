@@ -8,7 +8,7 @@
 #define SYS_wait 7
 #define SYS_link 8
 #define SYS_unlink 9
-#define SYS_execv 10
+#define SYS_exec 10		/* without an environment; old programs */
 #define SYS_chdir 11
 #define SYS_time 12
 #define SYS_stime 13
@@ -47,4 +47,6 @@
 #define SYS_mount 46
 #define SYS_umount 47
 #define SYS_getmnt 48
-#define NSYSCALL 49
+#define SYS_execve 49
+#define SYS_getdf 50
+#define NSYSCALL 51
