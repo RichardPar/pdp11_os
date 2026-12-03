@@ -47,10 +47,13 @@ int getline(int fd, char *, int max);	/* length, or -1 at EOF; strips \n */
 int copyfd(int from, int to);
 char *ctime(long);			/* UTC, no newline */
 char *basename(char *);
+int putline(int fd, const char *);	/* adds \n; -1 unless all written */
 
 struct passwd { char name[16], home[40], shell[40]; unsigned uid, gid; };
 int getpwnam(const char *, struct passwd *), getpwuid(unsigned, struct passwd *);
 void pwhash(char *out, const char *salt, const char *pw);
 int pwcheck(const char *user, const char *pw);		/* needs root */
+int pwedit(const char *path, int mode, const char *user, const char *line);
+int newpass(const char *user);				/* prompt and store */
 int getpass(const char *prompt, char *buf, int max);
 #endif

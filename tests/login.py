@@ -101,9 +101,10 @@ def main():
     check('console root login', True)
 
     ls = [Tel(f'line{i}') for i in range(4)]
-    for l in ls:
-        l.expect(rb'login: ')
+    for i, l in enumerate(ls):
+        l.expect(rb'4 MB +line tty%d\r*\n\r*\nlogin: ' % i)
         l.buf = b'login: '
+    check('/etc/issue shown with the line name', True)
     for l in ls:                        # interleaved on purpose
         l.login('guest', 'guest')
     for l in ls:
@@ -114,6 +115,8 @@ def main():
     check('who shows five sessions', out.count('guest') == 4 and 'root' in out, out)
 
     a.cmd('id', r'uid=10\(guest\) gid=10 euid=10')
+    a.cmd('whoami', r'^guest\r*\n$')
+    con.cmd('whoami', r'^root\r*\n$')
     a.cmd('pwd', r'^/home/guest')
     a.cmd('cat /etc/shadow', 'permission denied')
     a.cmd('echo hi > /etc/x', 'permission denied')
@@ -184,6 +187,73 @@ def main():
     c.expect(rb'# $')
     c.cmd('id', r'uid=0\(root\)')
     con.cmd('ls -l /etc/shadow', r'-rw------- +1 root')
+
+    # user manager
+    a.cmd('user add eve', 'only root')
+    a.cmd('user list', r'guest +10 /home/guest')
+    con.cmd('user add Bad:x', 'use 1 to 8')
+    con.cmd('user add guest', 'already exists')
+    con.cmd('user del root', 'cannot delete')
+    con.cmd('user del guest', 'is logged in')
+    con.send('user add alice Alice Example\r')
+    con.expect(rb'New password: ')
+    con.send('wonder1\r')
+    con.expect(rb'Again: ')
+    con.send('wonder1\r')
+    con.expect(rb'# $')
+    con.cmd('user list', r'alice +100 /home/alice +ok +Alice Example')
+    con.cmd('ls -l /etc', r'(?s)-rw-r--r-- +1 root +\d+ [^\n]* passwd\r*\n-rw------- +1 root +\d+ [^\n]* shadow\r*\n')
+    e = Tel('alice')
+    e.login('alice', 'wonder1')
+    e.expect(rb'\$ $')
+    e.cmd('id; pwd', r'(?s)uid=100\(alice\).*/home/alice')
+
+    # editor, as alice
+    def edit(line, f, keys):
+        line.send(f'edit {f}\r')
+        line.expect(rb'\^O save')
+        for k in keys:
+            line.send(k)
+            time.sleep(0.05)
+        line.expect(rb'\r\n\$ $', 20)
+    edit(e, 'note', ['hello\r', 'wrld\r', 'third\r', '\x1b[A', '\x1b[A', '\x1b[C', 'o',
+                     '\x0f', '\x18'])
+    e.cmd('cat note', r'^hello\r*\nworld\r*\nthird\r*\n$')
+    edit(e, 'note', ['\x0b', '\x1b[B', '\x15', '\x17third\r', 'X', '\x7f', '3', '\x18', 'y\r'])
+    e.cmd('cat note', r'^world\r*\nhello\r*\n3third\r*\n$')
+    edit(e, 'note', ['junk', '\x18', 'n\r'])
+    e.cmd('cat note', r'^world\r*\nhello')
+    for _ in range(3):
+        e.cmd('cat /bin/ls >> big')
+    e.cmd('wc big; cp /etc/motd m; cat m m m m m m m m m m m m > m2', r'big')
+    edit(e, 'm2', ['\x16', '\x16', 'END\r', '\x0f', '\x18'])
+    e.cmd('cat m2', r'\nEND\r*\n$')
+    e.send('edit /etc/passwd\r')
+    e.expect(rb'\^O save')
+    e.send('x\x0f')
+    e.expect(rb'NOT SAVED: permission denied')
+    pid = re.search(r'(\d+) +\d+ alice +tty\d +S[^\n]* edit', con.cmd('ps')).group(1)
+    con.cmd(f'kill {pid}')
+    e.expect(rb'\$ $')
+    e.cmd('echo sane', r'^sane')
+    check('terminal is restored after a killed editor', True)
+
+    e.cmd('mkdir d; mkdir d/e; echo x > d/e/f')
+    e.send('exit\r')
+    e.expect(rb'login: ')
+    e.buf = b'login: '
+    con.cmd('user lock alice', 'alice locked')
+    con.cmd('user list', r'alice +100 /home/alice +locked')
+    e.login('alice', 'wonder1')
+    e.expect(rb'Login incorrect')
+    con.cmd('user unlock alice', 'unlocked')
+    e.login('alice', 'wonder1')
+    e.expect(rb'\$ $')
+    check('lock and unlock', True)
+    e.send('exit\r')
+    e.expect(rb'login: ')
+    con.cmd('user del -r alice', 'deleted alice and /home/alice')
+    con.cmd('ls /home; grep alice /etc/passwd /etc/shadow; ls /etc', r'^guest\r*\n(?![^$]*alice)(?![^$]*\.(new|old))')
 
     con.send('halt\r')
     con.expect(rb'system halted')

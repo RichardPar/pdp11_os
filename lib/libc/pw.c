@@ -172,3 +172,80 @@ int getpass(const char *prompt, char *b, int max)
 	fprintf(1, "\n");
 	return n;
 }
+
+/* Replace user's line in path (append if absent; delete if line is NULL).
+ * path.new is both the lock and the new copy; path.old covers the moment
+ * when path does not exist (init recovers it after a crash). */
+int pwedit(const char *path, int mode, const char *user, const char *line)
+{
+	char l[200], new[32], old[32];
+	int in, out, i, bad = 0, n = strlen(user), m;
+
+	strcpy(new, path);
+	strcat(new, ".new");
+	strcpy(old, path);
+	strcat(old, ".old");
+	for (i = 1; i < NSIG; i++)	/* do not die half way */
+		signal(i, SIG_IGN);
+	m = umask(0);
+	out = open(new, O_WRONLY | O_CREAT | O_EXCL, mode);
+	umask(m);
+	if (out < 0)
+		return -1;
+	if ((in = open(path, O_RDONLY)) < 0)
+		bad = 1;
+	while (!bad && getline(in, l, sizeof l) >= 0)
+		if (strncmp(l, user, n) || l[n] != ':')
+			bad = putline(out, l) < 0;
+		else if (line) {
+			bad = putline(out, line) < 0;
+			line = NULL;
+		}
+	if (!bad && line)
+		bad = putline(out, line) < 0;
+	close(in);
+	close(out);
+	if (!bad) {
+		unlink(old);
+		bad = link(path, old) < 0 || unlink(path) < 0 || link(new, path) < 0;
+		if (bad)
+			link(old, path);	/* fails harmlessly if path is there */
+	}
+	unlink(new);
+	if (!bad)
+		unlink(old);
+	sync();
+	return bad ? -1 : 0;
+}
+
+int newpass(const char *user)
+{
+	char pw[64], pw2[64], line[100], salt[9];
+	int n, i;
+	u32 r;
+
+	if ((n = getpass("New password: ", pw, sizeof pw)) < 4 || n > 23) {
+		fprintf(2, "use 4 to 23 characters\n");
+		return -1;
+	}
+	if (getpass("Again: ", pw2, sizeof pw2) < 0 || strcmp(pw, pw2)) {
+		fprintf(2, "passwords do not match\n");
+		return -1;
+	}
+	r = time() * 69069UL + getpid();
+	for (i = 0; i < 8; i++) {
+		r = r * 69069UL + 1;
+		salt[i] = "0123456789abcdefghijklmnopqrstuv"[(int)(r >> 27)];
+	}
+	salt[8] = 0;
+	strcpy(line, user);
+	strcat(line, ":");
+	strcat(line, salt);
+	strcat(line, ":");
+	pwhash(line + strlen(line), salt, pw);
+	if (pwedit("/etc/shadow", 0600, user, line) < 0) {
+		fprintf(2, "password file busy or disk full, unchanged\n");
+		return -1;
+	}
+	return 0;
+}

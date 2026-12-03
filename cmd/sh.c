@@ -7,7 +7,7 @@
 
 static char line[512], pool[POOL], *tok[MAXARG + 1];
 static unsigned char quoted[MAXARG + 1];
-static int ntok, pp, status, interactive;
+static int ntok, pp, status, interactive, ttyflags;
 
 static void err(const char *a, const char *b)
 {
@@ -319,6 +319,8 @@ static void pipeline(int a, int b, int bg)
 	while ((i = wait(&st)) != pid)
 		if (i < 0 && errno != EINTR)
 			return;
+	if (interactive)		/* a killed program may leave raw mode */
+		stty(0, ttyflags);
 	report(pid, st);
 }
 
@@ -362,7 +364,7 @@ int main(int argc, char **argv)
 		dup2(fd, 15);		/* out of the way of children */
 		close(fd);
 		fd = 15;
-	} else if (gtty(0) >= 0) {
+	} else if ((ttyflags = gtty(0)) >= 0) {
 		interactive = 1;
 		signal(SIGINT, SIG_IGN);
 		signal(SIGQUIT, SIG_IGN);

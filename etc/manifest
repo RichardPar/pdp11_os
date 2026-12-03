@@ -20,3 +20,4 @@
 /etc/passwd 0644 0 0 f:etc/passwd
 /etc/ttys 0644 0 0 f:etc/ttys
 /etc/motd 0644 0 0 f:etc/motd
+/etc/issue 0644 0 0 f:etc/issue

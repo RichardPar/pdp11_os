@@ -16,6 +16,21 @@ Change them with `passwd`. As root, `halt` shuts down cleanly; then type `quit`
 (or press Ctrl-E first) at the simh prompt. The simulator path is `SIMH` in
 `config.mk`; override it in `config.local.mk`.
 
+## Users and editing
+
+    user list                     # accounts; root also sees their state
+    user add alice Alice Example  # root: creates the account, home and password
+    user lock alice               # root: refuse logins; `user unlock` undoes it
+    user del [-r] alice           # root: -r removes /home/alice too
+    passwd [name]                 # change a password
+    edit file                     # full-screen editor, 24x80 VT100, up to 40000 bytes
+
+`/etc/issue` is printed above each login prompt (`\l` becomes the line name) and
+`/etc/motd` after login.
+
+Editor keys: arrows, Home/End, ^Y/^V or PgUp/PgDn, ^O save, ^X exit, ^W find,
+^K cut line (repeat to collect several), ^U paste, ^L redraw. There is no undo.
+
 ## Layout
 
 | Path | Contents |
@@ -42,7 +57,7 @@ Change them with `passwd`. As root, `halt` shuts down cleanly; then type `quit`
 ## Limits
 
 - No swapping, mount, floating point in user programs (FPP registers are not
-  saved), job control, environment variables or editor.
+  saved), job control or environment variables.
 - Delayed writes are flushed every 30 s; use `halt`, not a simulator kill.
   `tools/fsck.py run/disk.img` checks an image but does not repair it.
 - The clock restarts from the image's build time; set it with `date`.

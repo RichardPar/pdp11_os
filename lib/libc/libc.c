@@ -207,6 +207,16 @@ int getline(int fd, char *b, int max)
 	b[n] = 0;
 	return r <= 0 && n == 0 ? -1 : n;
 }
+int putline(int fd, const char *s)
+{
+	char b[200];
+	int n = strlen(s);
+	if (n > (int)sizeof b - 1)
+		return -1;
+	memcpy(b, s, n);
+	b[n++] = '\n';
+	return write(fd, b, n) == n ? 0 : -1;
+}
 int copyfd(int from, int to)
 {
 	char b[512];

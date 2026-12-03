@@ -34,6 +34,19 @@ static void start(int i)
 	_exit(1);
 }
 
+/* Finish or undo a password file update cut short by a crash. */
+static void recover(char *path)
+{
+	char t[32];
+	strcpy(t, path);
+	strcat(t, ".old");
+	link(t, path);		/* fails harmlessly if path exists */
+	unlink(t);
+	strcpy(t, path);
+	strcat(t, ".new");
+	unlink(t);
+}
+
 static void logout(int i)
 {
 	struct utmp u;
@@ -55,6 +68,8 @@ int main(void)
 	int fd, i, p;
 
 	umask(022);
+	recover("/etc/passwd");
+	recover("/etc/shadow");
 	close(open("/etc/utmp", O_WRONLY | O_CREAT | O_TRUNC, 0644));
 	if (fork() == 0)
 		for (;;) {
