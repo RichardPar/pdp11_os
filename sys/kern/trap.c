@@ -32,6 +32,7 @@ void trap(struct frame *f)
 	case 0100: clock(f); break;
 	case 060: klrint(0); break;
 	case 064: klxint(0); break;
+	case 0120: modintr(); break;
 	case 0160: rlintr(); break;
 	case 0254: rpintr(); break;
 	case 034:

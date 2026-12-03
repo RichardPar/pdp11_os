@@ -49,4 +49,7 @@
 #define SYS_getmnt 48
 #define SYS_execve 49
 #define SYS_getdf 50
-#define NSYSCALL 51
+#define SYS_modload 51
+#define SYS_modunload 52
+#define SYS_getmod 53
+#define NSYSCALL 54

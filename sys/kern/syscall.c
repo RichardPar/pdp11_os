@@ -180,7 +180,10 @@ static long s_open(u16 *a)
 			err = ttyopen(dev & 0377, f, a[1] & O_NDELAY);
 		else if (dev >> 8 == 3)
 			err = diskopen(dev & 0377, acc);
-		else if (dev >> 8 != 2)
+		else if (dev >> 8 == 4) {
+			if (!(err = netopen()))
+				f->mode |= 010;
+		} else if (dev >> 8 != 2)
 			err = -ENODEV;
 	}
 	if (err || (fd = err = fdalloc(f)) < 0) {
@@ -743,6 +746,24 @@ static long s_getdf(u16 *a)
 	return copyout(a[1], &d, sizeof d);
 }
 
+static long s_modload(u16 *a)
+{
+	char path[128];
+	int err;
+	if (cur->euid)
+		return -EPERM;
+	if ((err = ustr(path, a[0], sizeof path)) < 0)
+		return err;
+	return modload(path);
+}
+static long s_modunload(u16 *a) { (void)a; return cur->euid ? -EPERM : modunload(); }
+static long s_getmod(u16 *a)
+{
+	struct modinfo m;
+	int err = modstat(&m);
+	return err ? err : copyout(a[0], &m, sizeof m);
+}
+
 static long s_halt(u16 *a)
 {
 	(void)a;
@@ -771,7 +792,7 @@ static long (*const sysent[NSYSCALL])(u16 *) = {
 	s_sync, s_kill, s_dup, s_dup2, s_pipe, s_ssig, s_gtty, s_stty, s_umask,
 	s_mkdir, s_rmdir, s_setpgrp, s_getproc, s_halt,
 	s_getmem, s_mount, s_umount, s_getmnt,
-	s_execve, s_getdf,
+	s_execve, s_getdf, s_modload, s_modunload, s_getmod,
 };
 
 void syscall(struct frame *f)

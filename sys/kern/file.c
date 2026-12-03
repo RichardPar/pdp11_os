@@ -37,6 +37,8 @@ void fclose(struct file *f)
 			p->used = 0;
 		}
 	}
+	if (f->mode & 010)
+		netclose();
 	if (ip) {
 		/* a pack may be removed once it is closed */
 		if (f->mode & 2 && (ip->d.mode & S_IFMT) == S_IFCHR && (u16)ip->d.addr[0] >> 8 == 3) {
@@ -146,6 +148,8 @@ int fileread(struct file *f, u16 va, u16 n)
 				f->off += r;
 			return r;
 		}
+		if (dev >> 8 == 4)
+			return netread(pa, n);
 		return dev >> 8 == 1 ? ttyread(dev & 0377, f, pa, n) : 0;
 	}
 	ilock(f->ip);
@@ -178,6 +182,8 @@ int filewrite(struct file *f, u16 va, u16 n)
 				f->off += r;
 			return r;
 		}
+		if (dev >> 8 == 4)
+			return netwrite(pa, n);
 		return dev >> 8 == 1 ? ttywrite(dev & 0377, f, pa, n) : (int)n;
 	}
 	ilock(f->ip);

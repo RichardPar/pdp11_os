@@ -60,6 +60,29 @@ their RP06 counterparts. The pack can be in any drive: the disk booted from
 becomes the root. When the root is an RL pack, an RP06 cannot be mounted.
 `build/rlroot.img` is a plain 10 MB pack image.
 
+## Network driver module
+
+Network drivers are loadable modules, not part of the kernel. There is one so
+far, for the DEUNA/DELUA (17774510, vector 120). As root, or in `/etc/rc`:
+
+    modload /lib/xu.mod           # lsmod shows it, modunload removes it
+    ether                         # station address and counters
+    ether listen                  # show frames as they arrive
+    ether send 02:00:00:00:00:01 hello
+
+`/dev/eth0` carries raw Ethernet frames: one per `read` or `write`, one opener
+at a time. There is no TCP/IP yet. One module can be loaded at a time.
+
+`make run INI=sim/net.ini` starts simh with the card. simh must have been built
+with Ethernet support (its makefile does that if `libpcap-dev` is installed);
+`show version` says `no Ethernet` if not.
+
+To write another driver, add `sys/mod/NAME.c` defining `const struct module
+module` (see `sys/kern/kernel.h` and `xu.c`); it is installed as
+`/lib/NAME.mod`. Vector 120 is the only one passed to modules so far. A module may call any
+global kernel function. It is linked for one kernel and refused by any other;
+`make upgrade` installs both together. Limits: 8 KB text, 3 KB data.
+
 ## Looking at the system
 
     ps [-l] [-u user] [-t line]   # processes by pid; -l adds group and sizes
@@ -155,6 +178,7 @@ copy it back over `run/disk.img` to undo, and delete it when you no longer need 
 | `sys/machine/low.s` | vectors, MMU start-up, traps, context switch |
 | `sys/kern/` | processes, memory, system calls, buffer cache, filesystem |
 | `sys/dev/` | KL11 (console), DZ11, RP06, RL11, device discovery, terminal line discipline |
+| `sys/mod/` | loadable modules: DEUNA/DELUA Ethernet |
 | `lib/`, `include/`, `cmd/` | C library, headers, programs |
 | `etc/` | `manifest` (what goes in the root filesystem), passwd, ttys, motd |
 | `tools/` | toolchain script, GCC patch, mkfs, mkdisk, fsck |
@@ -179,7 +203,8 @@ copy it back over `run/disk.img` to undo, and delete it when you no longer need 
 - Delayed writes are flushed every 30 s; use `halt`, not a simulator kill, or
   the last files written may be lost.
 - The clock restarts from the image's build time; set it with `date`.
-- Kernel text must stay under 64 KB and its data under 32 KB.
+- Kernel text must stay under 56 KB and its data under 29 KB; the rest is the
+  module's.
 - Booting: the ROM reads block 0, which reads the loader (blocks 1-14). The
   loader moves itself to 192 KB, reads the kernel (block 16 on) to 0, checks
   it against the checksum in block 15 and starts it. If it stops with

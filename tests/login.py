@@ -41,6 +41,21 @@ attach rl1 {tmp}/rl1.img
 attach rl2 {tmp}/rl2.img
 set rl2 locked
 boot rp0''')
+if '--net' in sys.argv:       # a DELUA, joined to a UDP socket here if simh has Ethernet
+    open(f'{tmp}/v.ini', 'w').write('show version\nquit\n')
+    v = subprocess.run([simh, f'{tmp}/v.ini'], capture_output=True, text=True, stdin=subprocess.DEVNULL).stdout
+    wire = 'no Ethernet' not in v
+    xu = 'set xu enabled\nset xu mac=08:00:2B:01:02:03\n'
+    if wire:
+        net = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        net.bind(('127.0.0.1', 0))
+        net.settimeout(20)
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as u:
+            u.bind(('127.0.0.1', 0))
+            xuport = u.getsockname()[1]
+        xu += f'attach xu udp:{xuport}:127.0.0.1:{net.getsockname()[1]}\n'
+    nonet = ini
+    ini = re.sub(r'(?m)^boot ', xu + 'boot ', ini)
 open(f'{tmp}/boot.ini', 'w').write(ini)
 sim = None
 passed = 0
@@ -979,8 +994,99 @@ def fscktest():
     halt(con)
     check('unrepairable pack unchanged', open(rl0, 'rb').read() == before)
 
+def nettest():
+    """Loadable modules and the Ethernet driver."""
+    global sim
+    def up():
+        global sim
+        con = sim = Console()
+        con.login('root', 'root')
+        con.expect(rb'# $')
+        return con
+    def halt(con):
+        con.send('halt\r')
+        con.expect(rb'system halted')
+        time.sleep(0.5)
+        con.p.kill()
+        con.p.wait()
+    con = up()
+    if '--big' in sys.argv:         # /lib/xu.mod belongs to the other kernel
+        con.cmd('modload /lib/xu.mod; lsmod', r'^modload: /lib/xu.mod: not a module for this kernel\r*\n$')
+        return halt(con)
+    con.cmd('lsmod; ether; echo x > /dev/eth0', r'^ether: no driver loaded(?s:.*)no such device')
+    con.cmd('modunload', 'no module loaded')
+    con.cmd('modload /none; modload /etc/passwd; modload /bin/ls; modload /etc',
+            r'no such file(?s:.*)passwd: not a module(?s:.*)ls: not a module(?s:.*)etc: not a module')
+    con.cmd('mem > /tmp/m1; for i in 1 2 3 4 5; do modload /lib/xu.mod; modunload; done; mem > /tmp/m2; lsmod', '^$')
+    con.cmd('grep -i free /tmp/m1 > /tmp/f1; grep -i free /tmp/m2 > /tmp/f2; cat /tmp/f1 /tmp/f2 | sort -u | wc', r'^ +1 ')
+    con.cmd('modload /lib/xu.mod; modload /lib/xu.mod; lsmod', r'^modload: /lib/xu.mod: a module is already loaded\r*\nxu: text \d+, data \d+\r*\n$')
+    con.cmd('ether', r'^xu: 08:00:2b:01:02:03, 0 received, 0 sent, 0 errors')
+    g = Tel('guest')
+    g.login('guest', 'guest')
+    g.expect(rb'\$ $')
+    g.cmd('modunload; ether listen', r'not permitted(?s:.*)permission denied')
+    con.send('ether listen\r')
+    time.sleep(1)
+    r = Tel('root2')
+    r.login('root', 'root')
+    r.expect(rb'# $')
+    r.cmd('modunload; ether listen 1; lsmod', r'modunload: busy(?s:.*)/dev/eth0: busy(?s:.*)in use')
+    con.send('\x03')
+    con.expect(rb'# $')
+    r.cmd('modunload; modload /lib/xu.mod; lsmod', r'^xu: text \d+, data \d+\r*\n$')
+    me, peer = bytes.fromhex('08002b010203'), bytes.fromhex('020000000001')
+    if not wire:
+        print('skip  frames on the wire: this simh has no Ethernet support')
+    else:
+        net.setblocking(False)
+        try:
+            while True:
+                net.recv(2000)
+        except BlockingIOError:
+            pass
+        net.settimeout(20)
+        def recv():
+            while True:             # simh sends station announcements too
+                f = net.recv(2000)
+                if f[12:14] == b'\x88\xb5':
+                    return f
+        for n in (1, 2, 3, 4, 5):
+            con.cmd(f'ether send 02:00:00:00:00:01 hello{n}', '^$')
+            f = recv()
+            check(f'frame {n} sent', f[:60] == (peer + me + b'\x88\xb5' + b'hello%d' % n).ljust(60, b'\0'), f)
+        def send(dst, text, size=60):
+            net.sendto((dst + peer + b'\x88\xb5' + text).ljust(size, b'\0'), ('127.0.0.1', xuport))
+        con.send('ether listen 43\r')
+        time.sleep(1)
+        send(bytes.fromhex('020000000099'), b'not for us')
+        send(b'\xff' * 6, b'broadcast')
+        send(me, b'largest', 1514)
+        for i in range(41):         # five times round the ring
+            send(me, b'number %d.' % i)
+            time.sleep(0.02)
+        out = con.expect(rb'(?s)(.*?)\n# $').group(1).decode()
+        check('wanted frames only, in order', 'not for us' not in out and 'broadcast' in out and
+              'len 1514: largest' in out and re.findall(r'number (\d+)\.', out) == [str(i) for i in range(41)], out)
+        con.send('ether listen 30 | sort -u | wc\r')
+        time.sleep(1)
+        for i in range(30):         # a burst, more than the ring holds
+            send(me, b'burst %02d' % i, 1000)
+        con.expect(rb'\n +30 ')
+        con.expect(rb'# $')
+        con.cmd('ether', r'73 received, 5 sent, 0 errors')
+    # halting with the device open must stop it
+    r.send('ether listen\r')
+    time.sleep(1)
+    halt(con)
+    rc, out = hostfsck(disk)
+    check('fsck', rc == 0, out)
+    open(f'{tmp}/boot.ini', 'w').write(nonet)
+    con = up()
+    con.cmd('modload /lib/xu.mod; lsmod; echo ok', r'^modload: /lib/xu.mod: its hardware is not fitted\r*\nok')
+    halt(con)
+
 try:
-    fscktest() if '--fsck' in sys.argv else texttools() if '--text' in sys.argv else script() if '--script' in sys.argv else tools() if '--tools' in sys.argv else rlboot3() if '--rlboot3' in sys.argv else badboot() if '--badboot' in sys.argv else rl() if '--rl' in sys.argv else upgrade() if '--upgrade' in sys.argv else serial() if kl or both else main()
+    nettest() if '--net' in sys.argv else fscktest() if '--fsck' in sys.argv else texttools() if '--text' in sys.argv else script() if '--script' in sys.argv else tools() if '--tools' in sys.argv else rlboot3() if '--rlboot3' in sys.argv else badboot() if '--badboot' in sys.argv else rl() if '--rl' in sys.argv else upgrade() if '--upgrade' in sys.argv else serial() if kl or both else main()
     print(f'login test: all {passed} checks passed')
 except AssertionError as e:
     print('FAIL', e)

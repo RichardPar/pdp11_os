@@ -1,4 +1,4 @@
 /* Linked after low.o in the test kernel: pushes the C code to high addresses
- * and the kernel far beyond 56 KB. */
+ * and the kernel far beyond 56 KB in all. */
 	.text
-	.space	24576
+	.space	22528

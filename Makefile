@@ -12,7 +12,10 @@ SUID   := passwd su
 PLAIN  := $(filter-out $(ETCBIN) $(SUID),$(CMDS))
 FSFILES = $(foreach c,$(ETCBIN),/etc/$c:0755=$O/cmd/$c) \
           $(foreach c,$(SUID),/bin/$c:04755=$O/cmd/$c) \
-          $(foreach c,$(PLAIN),/bin/$c:0755=$O/cmd/$c) /bin/mv:0755=$O/cmd/cp /bin/tail:0755=$O/cmd/head '/bin/[:0755=$O/cmd/test'
+          $(foreach c,$(PLAIN),/bin/$c:0755=$O/cmd/$c) /bin/mv:0755=$O/cmd/cp /bin/tail:0755=$O/cmd/head '/bin/[:0755=$O/cmd/test' \
+          /bin/modunload:0755=$O/cmd/modload /bin/lsmod:0755=$O/cmd/modload \
+          $(foreach m,$(MODS),/lib/$m.mod:0644=$O/$m.mod)
+MODS   := $(basename $(notdir $(wildcard sys/mod/*.c)))
 HDRS   := $(shell find include sys -name '*.h') $(wildcard $(CC))
 
 INI ?= sim/boot.ini
@@ -33,6 +36,10 @@ $O/%.o: %.c $(HDRS) config.mk | check-cross
 
 $O/unix: $(KOBJ)
 	$(LD) -z -Ttext 0 -e start -o $@ $(KOBJ) $(LIBGCC)
+# A module is linked against the finished kernel.  0xe000: I page 7.
+$O/%.mod: $O/sys/mod/%.o $O/unix tools/mkmod.py
+	$(LD) -z -R $O/unix -Ttext 0xe000 -Tdata 0x7400 -e _module -o $O/$*.mod.out $< $(LIBGCC)
+	python3 tools/mkmod.py $O/unix $O/$*.mod.out $@
 $O/bootblk: $O/boot/rpboot.o
 	$(LD) -N -Ttext 0 -e start -o $@ $<
 $O/rlbootblk: $O/boot/rlboot.o
@@ -57,11 +64,11 @@ $O/libc.a: $(LIBOBJ)
 $O/cmd/%: $O/cmd/%.o $O/lib/crt/crt0.o $O/libc.a
 	$(LD) -z -Ttext 0 -e _start -s -o $@ $O/lib/crt/crt0.o $< $O/libc.a $(LIBGCC)
 
-$O/root.fs: $(CMDS:%=$O/cmd/%) tools/mkfs.py $(wildcard etc/*)
+$O/root.fs: $(CMDS:%=$O/cmd/%) $(MODS:%=$O/%.mod) tools/mkfs.py $(wildcard etc/*)
 	python3 tools/mkfs.py $@ etc/manifest etc/initial-passwords $(FSFILES)
 $O/disk.img: $O/unix $O/bootblk $O/loader $O/root.fs tools/mkdisk.py
 	python3 tools/mkdisk.py $O/bootblk $O/loader $O/unix $O/root.fs $@
-$O/rlroot.fs: $(CMDS:%=$O/cmd/%) tools/mkfs.py $(wildcard etc/*)
+$O/rlroot.fs: $(CMDS:%=$O/cmd/%) $(MODS:%=$O/%.mod) tools/mkfs.py $(wildcard etc/*)
 	python3 tools/mkfs.py --rl02 $@ etc/manifest etc/initial-passwords $(FSFILES)
 # The same system on a bootable RL02 pack
 $O/rlroot.img: $O/unix $O/rlbootblk $O/loader $O/rlroot.fs tools/mkdisk.py
@@ -130,6 +137,8 @@ check: check-host all $O/cctest.host $O/big.img
 	python3 tests/login.py $(SIMH) --script
 	python3 tests/login.py $(SIMH) --text
 	python3 tests/login.py $(SIMH) --rl --fsck
+	python3 tests/login.py $(SIMH) --net
+	python3 tests/login.py $(SIMH) --net --big
 clean:
 	rm -rf $O
 

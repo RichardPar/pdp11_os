@@ -43,7 +43,7 @@ struct text { struct inode *ip; u16 click, size, ref; };
 struct pipe { u16 click, rd, count; u8 readers, writers, used; };
 
 struct file {
-	u8 ref, mode, gen;	/* mode: 1 read 2 write 4 append */
+	u8 ref, mode, gen;	/* mode: 1 read 2 write 4 append 010 network */
 	struct inode *ip;
 	struct pipe *pipe;
 	u32 off;
@@ -206,6 +206,24 @@ void rlintr(void);
 void rlwait(void);
 int rlopen(int unit, int write);
 u32 rlsize(int unit);
+/* mod.c */
+struct module {
+	const char *name;
+	int (*start)(void);	/* find the hardware */
+	void (*stop)(void), (*intr)(void);
+	int (*open)(void);
+	void (*close)(void);
+	int (*read)(u32 pa, u16 n), (*write)(u32 pa, u16 n);
+	void (*info)(struct modinfo *);
+};
+int modload(const char *path);
+int modunload(void);
+int modstat(struct modinfo *);
+void modintr(void);
+int netopen(void);
+void netclose(void);
+int netread(u32 pa, u16 n);
+int netwrite(u32 pa, u16 n);
 /* printf.c */
 void printf(const char *, ...);
 void panic(const char *) __attribute__((noreturn));

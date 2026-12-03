@@ -9,10 +9,10 @@ BLK = 512
 RP06_BLOCKS = 815 * 19 * 22
 RL02_BLOCKS = 20480
 FSBASE = 256
-KTEXT_MAX = 65536 - 64          # kernel I space
+KTEXT_MAX = 57344               # kernel I pages 0-6; 7 is for a module
 LOAD_MAX = 14 * BLK
 HDR, MAGIC = 15, 0x4b31         # must match boot/load.c
-KDATA_MAX = 32768               # kernel D pages 0-3
+KDATA_MAX = 0x7400              # kernel D pages 0-3, less 3 KB for a module
 
 def load(path, magic):
     d = open(path, 'rb').read()

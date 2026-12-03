@@ -54,6 +54,13 @@ struct minfo {		/* sizes in KB */
 	u16 procs, nproc, texts, ntext, files, nfile, inodes, ninode;
 };
 
+struct modinfo {		/* the loaded network driver */
+	char name[DIRSIZ];
+	u16 text, data, open;
+	u8 mac[6];
+	u32 rx, tx, err;	/* frames */
+};
+
 struct mnt { u32 nblocks; char on[32]; };	/* on is empty: not mounted */
 
 struct dfree { u32 nblocks, nfree; char on[32]; };	/* 512-byte blocks */
