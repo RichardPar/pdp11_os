@@ -9,13 +9,14 @@
 
 static struct fs {
 	u32 magic, nblocks, ninodes, bmap, itab, data, time;	/* from disk */
+	u32 state;		/* too: 0 clean, 1 in use, 2 needs fsck */
 	u32 rotor;
 	struct inode *on;	/* directory it is mounted on */
 	u16 last;		/* last inode allocated */
 	u8 busy;		/* mounted, or being mounted or unmounted */
 	char name[32];
 } fs[NDISK];
-#define SBSIZE 28
+#define SBSIZE 32
 static struct inode inode[NINODE];
 
 /* Copy part of a block to or from kernel memory. */
@@ -33,6 +34,14 @@ static void bput(int dev, u32 blk, u16 off, const void *k, u16 n)
 	brelse(b);
 }
 
+/* Record on the disk whether it is in use.  0 if that was written. */
+static int mark(int dev, u32 state)
+{
+	fs[dev].state = state;
+	bput(dev, 0, SBSIZE - 4, &fs[dev].state, 4);
+	return bflush(dev);
+}
+
 void fsinit(void)
 {
 	struct fs *f = &fs[rootdev];
@@ -47,9 +56,38 @@ void fsinit(void)
 	if (now < f->time)
 		now = f->time;	/* no TOY clock: start from image time */
 	printf("root: %lu blocks, %lu inodes\n", f->nblocks, f->ninodes);
+	mark(rootdev, f->state ? 2 : 1);	/* init runs fsck if 2 */
 }
 
 int fsbusy(int dev) { return fs[dev].busy; }
+
+/* Raw devices: minor 0-3 are the RL drives, 255 the root disk. */
+int diskno(u16 minor) { return minor == 255 ? rootdev : (int)minor + 1; }
+u32 disksize(int dev) { return dev ? rlsize(dev - 1) : fs[0].nblocks + FSBASE; }
+
+/* The root disk may be written directly at boot, while only init and fsck
+ * exist.  fsreload then picks up what was changed. */
+int fixable(int dev) { return dev == rootdev && !cur->euid && nlive() <= 2; }
+
+void fsreload(void)
+{
+	struct inode *ip;
+	bflush(rootdev);
+	for (ip = inode; ip < inode + NINODE; ip++)
+		if (ip->ref && ip->dev == rootdev && ip->valid && !ip->lock)
+			bget(rootdev, fs[rootdev].itab + ip->ino / IPB, ip->ino % IPB * 64, &ip->d, 64);
+	bget(rootdev, 0, SBSIZE - 4, &fs[rootdev].state, 4);
+}
+
+/* At halt, with nothing else running: write everything, then mark clean the
+ * disks that were not waiting for fsck. */
+void fsclean(void)
+{
+	int d;
+	for (d = 0; d < NDISK; d++)
+		if ((d == rootdev || fs[d].on) && !bflush(d) && fs[d].state == 1)
+			mark(d, 0);
+}
 
 /* Mount RL disk dev on a directory, taking over the caller's reference. */
 int fsmount(int dev, struct inode *on, const char *name)
@@ -71,6 +109,12 @@ int fsmount(int dev, struct inode *on, const char *name)
 	    f->itab != 1 + ((f->nblocks + 4095) >> 12) || f->ninodes < 8 ||
 	    f->ninodes > 65528 || f->data != f->itab + f->ninodes / IPB ||
 	    f->data >= f->nblocks)
+		goto bad;
+	err = -EUCLEAN;
+	if (f->state)
+		goto bad;
+	err = -EIO;
+	if (mark(dev, 1))
 		goto bad;
 	f->rotor = f->data;
 	f->last = 1;
@@ -96,7 +140,7 @@ int fsumount(int dev)
 			return -EBUSY;
 	on->mnt = 0;
 	f->on = 0;
-	err = bflush(dev) ? -EIO : 0;
+	err = bflush(dev) || mark(dev, 0) ? -EIO : 0;
 	binval(dev);
 	f->busy = 0;
 	iput(on);

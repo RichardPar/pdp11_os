@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Boot a copy of build/disk.img in simh; log in on the console and several
 DZ11 lines at once; exercise the system; halt; check the filesystem."""
-import os, pty, re, shutil, socket, subprocess, sys, tempfile, time
+import os, pty, re, shutil, socket, struct, subprocess, sys, tempfile, time
 
 simh = os.path.abspath(sys.argv[1])
 verbose = '-v' in sys.argv
@@ -772,8 +772,215 @@ def script():
     r = subprocess.run([sys.executable, 'tools/fsck.py', disk], capture_output=True, text=True)
     check('fsck', r.returncode == 0, r.stdout + r.stderr)
 
+def texttools():
+    """head tail sort uniq find tr cut grep."""
+    global sim
+    con = sim = Console()
+    con.login('root', 'root')
+    con.expect(rb'# $')
+    def sh(c, out, t=40):
+        con.send(c + '\r')
+        con.expect(re.escape(c.encode()) + rb'\r*\n', t)
+        got = con.expect(rb'(?s)(.*?)# $', t).group(1).decode().replace('\r', '')
+        check(f'console: {c}', got == out, got[-400:])
+    sh('cd /tmp; for i in 1 2 3 4 5 6 7 8 9 10 11 12; do echo l$i; done > f', '')
+    sh('head -2 f; head f | wc; tail -n 2 f; tail -n1 < f', 'l1\nl2\n     10      10      31 \nl11\nl12\nl12\n')
+    sh('cat f | tail -3; tail -99 f | wc; head -0 f; tail -0 f', 'l10\nl11\nl12\n     12      12      39 \n')
+    sh('echo a > g; head -1 f g', '==> f <==\nl1\n==> g <==\na\n')
+    sh('head -1 /bin/ls > x; chmod 755 x; ./x; echo $?', './x: cannot execute binary file\n126\n')
+    sh('head /none; echo $?', '/none: no such file or directory\n1\n')
+    sh('sort -r f | head -2; sort -n /dev/null', 'l9\nl8\n')
+    sh('for i in 10 9 -3 70000 9; do echo $i; done > n; sort -n n | tr "\\n" " "; sort -nru n | tr "\\n" " "; sort n | head -1; echo', '-3 9 9 10 70000 70000 10 9 -3 -3\n\n')
+    sh('echo b 2 > k; echo a 10 >> k; echo c 1 >> k; sort -n -k2 k; sort k', 'c 1\nb 2\na 10\na 10\nb 2\nc 1\n')
+    sh('sort n | uniq -c | tr -s " " | cut -d " " -f 2,3 | grep " 9"; sort n | uniq -d; sort n | uniq -u | wc', '2 9\n9\n      3       3      12 \n')
+    sh('echo a:b:c:d | cut -d: -f2-3; echo abcdef | cut -c 1,3-4,6-; echo nodelim | cut -d: -f2', 'b:c\nacdf\nnodelim\n')
+    sh('echo Hello | tr a-z A-Z; echo hello | tr -d l; echo aabbb | tr -s ab; echo a b | tr " " "\\n"', 'HELLO\nheo\nab\na\nb\n')
+    sh('mkdir d; mkdir d/e; echo > d/e/x.c; echo > d/y.c; find d -name "*.c" | sort; find d -type d', 'd/e/x.c\nd/y.c\nd\nd/e\n')
+    sh('find / -name passwd; find /none; echo $?', '/bin/passwd\n/etc/passwd\n/none: no such file or directory\n1\n')
+    for pat, out in (('^l1$', 'l1'), ('l[2-3]', 'l2 l3'), ('^.1*2$', 'l2 l12'), ('[^l1-9]', 'l10'), ('1*0$', 'l10'), ('L12', '')):
+        sh(f"grep '{pat}' f | tr '\\n' ' '; echo", ''.join(x + ' ' for x in out.split()) + '\n')
+    sh("grep -i L12 f; grep -n l12 f; grep -c l1 f; grep -vc l1 f; grep -l l1 f g; grep -q zz f; echo $?", 'l12\n12:l12\n4\n8\nf\n1\n')
+    sh("echo 'a.b*c' | grep 'a\\.b\\*c'; echo axb | grep 'a\\.b'; echo $?; grep '[a' f; echo $?", 'a.b*c\n1\ngrep: missing ]\n2\n')
+    # more than memory: sorted runs in /tmp, then a merge
+    sh('i=0; while [ $i -lt 40 ]; do cat /etc/passwd f n k; i=$(expr $i + 1); done > p; cat p p p p p p > big; sort big > s; cat big | wc | cut -c 1-24 > w1; cat s | wc | cut -c 1-24 > w2; cat w1 w2 | uniq | wc | cut -c 1-7', '      1\n', 300)
+    sh('sort -u big > u1; cat /etc/passwd f n k | sort -u > u2; sort u1 u2 | uniq -u | wc | cut -c 1-7; ls /tmp | grep "^so"', '      0\n', 200)
+    con.send('halt\r')
+    con.expect(rb'system halted')
+    time.sleep(0.5)
+    sim.p.kill()
+    sim.p.wait()
+    r = subprocess.run([sys.executable, 'tools/fsck.py', disk], capture_output=True, text=True)
+    check('fsck', r.returncode == 0, r.stdout + r.stderr)
+
+class Disk:
+    """An image opened on the host, to damage it."""
+    def __init__(self, path):
+        self.path = path
+        self.f = open(path, 'r+b')
+        self.sb = self.longs(self.rd(0)[:32])
+        self.itab, self.data = self.sb[4], self.sb[5]
+    def rd(self, b):
+        self.f.seek((256 + b) * 512)
+        return bytearray(self.f.read(512).ljust(512, b'\0'))
+    def wr(self, b, d):
+        self.f.seek((256 + b) * 512)
+        self.f.write(d)
+        self.f.flush()
+    @staticmethod
+    def longs(d):
+        w = struct.unpack(f'<{len(d) // 2}H', d)
+        return [w[i] << 16 | w[i + 1] for i in range(0, len(w), 2)]
+    def put(self, b, off, fmt, v):      # H: word, L: long
+        d = self.rd(b)
+        d[off:off + (2 if fmt == 'H' else 4)] = struct.pack('<H', v) if fmt == 'H' else struct.pack('<HH', v >> 16, v & 0xffff)
+        self.wr(b, d)
+    def ino(self, n):
+        return self.rd(self.itab + n // 8)[n % 8 * 64:][:64]
+    def addr(self, n):
+        return self.longs(self.ino(n)[16:64])
+    def iput(self, n, off, fmt, v):
+        self.put(self.itab + n // 8, n % 8 * 64 + off, fmt, v)
+    def lookup(self, path):
+        """inode, and the block and offset of its directory entry"""
+        n, at = 1, None
+        for c in path.strip('/').split('/'):
+            for b in [x for x in self.addr(n)[:9] if x]:
+                d = self.rd(b)
+                for o in range(0, 512, 16):
+                    i, name = struct.unpack_from('<H14s', d, o)
+                    if i and name.rstrip(b'\0').decode('latin1') == c:
+                        m, at = i, (b, o)
+            n = m
+        return n, at
+    def bit(self, blk, v):
+        d = self.rd(1 + blk // 4096)
+        i = blk % 4096
+        d[i // 8] = d[i // 8] & ~(1 << i % 8) | v << i % 8
+        self.wr(1 + blk // 4096, d)
+    def state(self):
+        return self.longs(self.rd(0)[:32])[7]
+
+def hostfsck(path):
+    r = subprocess.run([sys.executable, 'tools/fsck.py', path], capture_output=True, text=True)
+    return r.returncode, r.stdout + r.stderr
+
+def damage(d, p):
+    """Break what files() made below p in a dozen ways."""
+    ino = lambda n: d.lookup(p + n)[0]
+    at = lambda n: d.lookup(p + n)[1]
+    big, a, b, c = ino('big'), ino('a'), ino('b'), ino('c')
+    used = d.addr(a)[0]
+    d.bit(used, 0)                              # in use but marked free
+    d.bit(d.sb[1] - 50, 1)                      # free but marked in use
+    d.iput(b, 16, 'L', used)                    # a block in two files
+    d.iput(c, 16, 'L', 0x7fffffff)              # an impossible block
+    d.iput(ino('links'), 2, 'H', 9)             # wrong link count
+    d.iput(ino('type'), 0, 'H', 0o070644)       # unknown type
+    d.put(d.addr(ino('sub'))[0], 16, 'H', 2)    # wrong ..
+    blk, o = at('orphan')
+    d.put(blk, o, 'H', 0)                       # a file without a name
+    blk, o = at('tree')
+    d.put(blk, o, 'H', 0)                       # a directory without a name
+    blk, o = at('gone')
+    d.put(blk, o, 'H', d.sb[2] - 1)             # a name without a file
+    blk, o = at('dir2')
+    d.put(blk, o, 'H', ino('sub'))              # two names for a directory
+    d.wr(d.addr(big)[9], bytes([0o377]) * 512)  # garbage for a block list
+
+FILES = ('a b c links type orphan gone', 'sub tree tree/in dir2')
+
+def files(con, p):
+    con.cmd(f'for i in {FILES[1]}; do mkdir {p}$i; done; for i in {FILES[0]}; do echo text $i > {p}$i; done', '^$')
+    con.cmd(f'echo deep > {p}tree/in/f; cat /bin/fsck > {p}big; cat /bin/sh > {p}keep; sync', '^$')
+
+def fscktest():
+    """The clean mark, and repair of damaged disks."""
+    global sim
+    rl0 = f'{tmp}/rl0.img'
+    def up():
+        global sim
+        con = sim = Console()
+        con.boot = con.expect(rb'(?s)root: .*?login: ', 120).group(0).decode()
+        con.buf = b'login: '
+        con.login('root', 'root')
+        con.expect(rb'# $')
+        return con
+    def halt(con):
+        con.send('halt\r')
+        con.expect(rb'system halted')
+        kill(con)
+    def kill(con):
+        time.sleep(0.5)
+        con.p.kill()
+        con.p.wait()
+    con = up()
+    check('first boot is clean', 'checking' not in con.boot, con.boot)
+    con.cmd('fsck /dev/root', r'no problems')
+    con.cmd('fsck -y /dev/root; echo $?', r'in use(?s:.*)2')
+    con.cmd('echo x > /dev/root', 'busy')
+    con.cmd('fsck /dev/null', 'not a disk')
+    con.cmd('mkdir /x; mkfs /dev/rl0; mount /dev/rl0 /mnt', '20204')
+    files(con, '/x/')
+    files(con, '/mnt/')
+    con.cmd('fsck -y /dev/rl0', 'in use')
+    check('disks marked in use', (Disk(disk).state(), Disk(rl0).state()) == (1, 1))
+    t = Tel('busy line')
+    t.login('guest', 'guest')
+    t.expect(rb'\$ $')
+    t.send('i=0; while true; do echo $i > f$i; i=$(expr $i + 1); done\r')
+    time.sleep(2)
+    halt(con)
+    for d in (disk, rl0):
+        rc, out = hostfsck(d)
+        check('clean halt while files were being written', rc == 0 and Disk(d).state() == 0, out)
+    con = up()
+    check('boot after halt is clean', 'checking' not in con.boot, con.boot)
+    con.cmd('mount /dev/rl0 /mnt; ls /mnt', 'orphan')
+    # stopped without halt
+    con.send('for i in 1 2 3 4 5 6 7 8 9; do cp /bin/sh /x/t$i; done\r')
+    time.sleep(1.2)
+    kill(con)
+    con = up()
+    check('checked at boot after a crash', 'not shut down cleanly' in con.boot and re.search('repaired|no problems', con.boot), con.boot)
+    con.cmd('mount /dev/rl0 /mnt', 'not unmounted cleanly')
+    con.cmd('fsck -p /dev/rl0 && mount /dev/rl0 /mnt; umount /mnt; fsck -p /dev/rl0; fsck /dev/rl0', r'no problems(?s:.*)no problems')
+    halt(con)
+    rc, out = hostfsck(disk)
+    check('host check after crash repair', rc == 0 and Disk(disk).state() == 0, out)
+    # damage
+    for path, p in ((disk, '/x/'), (rl0, '/')):
+        d = Disk(path)
+        damage(d, p)
+        d.put(0, 28, 'L', 1)
+    con = up()
+    check('boot repairs the root disk', re.search(r'\d+ problems repaired', con.boot), con.boot)
+    con.cmd('fsck /dev/root', 'no problems')
+    con.cmd('fsck /dev/rl0; echo =$?', r'problems; nothing changed(?s:.*)=1')
+    con.cmd('mount /dev/rl0 /mnt', 'not unmounted cleanly')
+    con.cmd('fsck -y /dev/rl0; echo =$?', r'problems repaired(?s:.*)=0')
+    con.cmd('fsck -y /dev/rl0', r'no problems')
+    con.cmd('mount /dev/rl0 /mnt', '^$')
+    for p, l in (('/x/', '/lost+found'), ('/mnt/', '/mnt/lost+found')):
+        con.cmd(f'cat {p}a {p}links', r'^text a\r*\ntext links')
+        con.cmd(f'ls {p}', r'^(?!(?s:.*)gone)(?!(?s:.*)type)(?!(?s:.*)orphan)')
+        con.cmd(f'wc < {p}keep > /tmp/1; wc < /bin/sh > /tmp/2; cat /tmp/1 /tmp/2 | uniq | wc', r'^ +1 ')
+        con.cmd(f'cd {p}sub; pwd; cd /; find {l} -type f | while read f; do cat $f; done', rf'^{p}sub\r*\n(?=(?s:.*)deep)(?=(?s:.*)text orphan)')
+        con.cmd(f'echo new > {p}new; rm -r {p}sub; cat {p}new', '^new')
+    halt(con)
+    for d in (disk, rl0):
+        rc, out = hostfsck(d)
+        check('host check after repair', rc == 0 and Disk(d).state() == 0, out)
+    # a disk that cannot be repaired is left alone
+    d = Disk(rl0)
+    d.put(0, 16, 'L', 99)
+    before = open(rl0, 'rb').read()
+    con = up()
+    con.cmd('fsck -y /dev/rl0; echo =$?', r'cannot repair(?s:.*)=2')
+    halt(con)
+    check('unrepairable pack unchanged', open(rl0, 'rb').read() == before)
+
 try:
-    script() if '--script' in sys.argv else tools() if '--tools' in sys.argv else rlboot3() if '--rlboot3' in sys.argv else badboot() if '--badboot' in sys.argv else rl() if '--rl' in sys.argv else upgrade() if '--upgrade' in sys.argv else serial() if kl or both else main()
+    fscktest() if '--fsck' in sys.argv else texttools() if '--text' in sys.argv else script() if '--script' in sys.argv else tools() if '--tools' in sys.argv else rlboot3() if '--rlboot3' in sys.argv else badboot() if '--badboot' in sys.argv else rl() if '--rl' in sys.argv else upgrade() if '--upgrade' in sys.argv else serial() if kl or both else main()
     print(f'login test: all {passed} checks passed')
 except AssertionError as e:
     print('FAIL', e)

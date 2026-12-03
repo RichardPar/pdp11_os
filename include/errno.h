@@ -30,5 +30,6 @@ extern int errno;
 #define ENOSPC 28
 #define EROFS 30
 #define EPIPE 32
+#define EUCLEAN 35	/* not unmounted cleanly */
 #define ENOTEMPTY 39
 #endif

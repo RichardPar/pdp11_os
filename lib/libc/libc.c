@@ -199,7 +199,7 @@ const char *strerror(int e)
 		{ ENOTTY, "not a terminal" }, { ETXTBSY, "program is running" },
 		{ EFBIG, "file too large" }, { ENOSPC, "disk full" },
 		{ ENXIO, "drive not ready" }, { EXDEV, "different disk" },
-		{ EROFS, "write protected" }, { EPIPE, "broken pipe" }, { ENOTEMPTY, "directory not empty" },
+		{ EROFS, "write protected" }, { EPIPE, "broken pipe" }, { EUCLEAN, "not unmounted cleanly; run fsck -y on it" }, { ENOTEMPTY, "directory not empty" },
 	};
 	unsigned i;
 	for (i = 0; i < sizeof t / sizeof t[0]; i++)

@@ -5,14 +5,14 @@ O := build
 KSRC_C := $(wildcard sys/kern/*.c sys/dev/*.c)
 KOBJ   := $O/sys/machine/low.o $O/lib/libc/mem.o $(KSRC_C:%.c=$O/%.o)	# low.o first
 LIBGCC  = $(shell $(CC) $(CPUFLAGS) -print-libgcc-file-name)
-LIBOBJ := $(patsubst %,$O/lib/libc/%.o,libc pw sys stubs mem)
+LIBOBJ := $(patsubst %,$O/lib/libc/%.o,libc pw sys stubs mem rd)
 CMDS   := $(basename $(notdir $(wildcard cmd/*.c)))
 ETCBIN := init getty
 SUID   := passwd su
 PLAIN  := $(filter-out $(ETCBIN) $(SUID),$(CMDS))
 FSFILES = $(foreach c,$(ETCBIN),/etc/$c:0755=$O/cmd/$c) \
           $(foreach c,$(SUID),/bin/$c:04755=$O/cmd/$c) \
-          $(foreach c,$(PLAIN),/bin/$c:0755=$O/cmd/$c) /bin/mv:0755=$O/cmd/cp '/bin/[:0755=$O/cmd/test'
+          $(foreach c,$(PLAIN),/bin/$c:0755=$O/cmd/$c) /bin/mv:0755=$O/cmd/cp /bin/tail:0755=$O/cmd/head '/bin/[:0755=$O/cmd/test'
 HDRS   := $(shell find include sys -name '*.h') $(wildcard $(CC))
 
 INI ?= sim/boot.ini
@@ -128,6 +128,8 @@ check: check-host all $O/cctest.host $O/big.img
 	python3 tests/login.py $(SIMH) --rlboot3
 	python3 tests/login.py $(SIMH) --rl --tools
 	python3 tests/login.py $(SIMH) --script
+	python3 tests/login.py $(SIMH) --text
+	python3 tests/login.py $(SIMH) --rl --fsck
 clean:
 	rm -rf $O
 

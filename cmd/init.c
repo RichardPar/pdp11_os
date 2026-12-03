@@ -60,14 +60,10 @@ static int exists(const char *name)
 	return 1;
 }
 
-/* Run /etc/rc on the console, as a session of its own so that ^C works. */
-static void rc(void)
+/* Run a program on the console, as a session of its own so that ^C works. */
+static void run(const char *path, char **av)
 {
-	static char *av[] = { "sh", "/etc/rc", NULL };
 	int p, fd;
-	if ((fd = open("/etc/rc", O_RDONLY)) < 0)
-		return;
-	close(fd);
 	if ((p = fork()) == 0) {
 		setpgrp();
 		if ((fd = open("/dev/console", O_RDWR)) < 0)
@@ -77,7 +73,7 @@ static void rc(void)
 		dup2(fd, 2);
 		if (fd > 2)
 			close(fd);
-		execv("/bin/sh", av);
+		execv(path, av);
 		_exit(1);
 	}
 	if (p > 0)
@@ -103,9 +99,12 @@ static void logout(int i)
 
 int main(void)
 {
+	static char *ck[] = { "fsck", "-p", "/dev/root", NULL };
+	static char *rc[] = { "sh", "/etc/rc", NULL };
 	int fd, i, p;
 
 	umask(022);
+	run("/bin/fsck", ck);	/* first: needs only init and itself running */
 	recover("/etc/passwd");
 	recover("/etc/shadow");
 	close(open("/etc/utmp", O_WRONLY | O_CREAT | O_TRUNC, 0644));
@@ -114,7 +113,10 @@ int main(void)
 			sleep(30);
 			sync();
 		}
-	rc();
+	if ((fd = open("/etc/rc", O_RDONLY)) >= 0) {
+		close(fd);
+		run("/bin/sh", rc);
+	}
 	if ((fd = open("/etc/ttys", O_RDONLY)) >= 0) {
 		while (n < MAX && getline(fd, dev[n], sizeof dev[n]) >= 0)
 			if (dev[n][0] && dev[n][0] != '#' && exists(dev[n]))

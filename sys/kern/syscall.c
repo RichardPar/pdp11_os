@@ -117,6 +117,8 @@ out:
 static int diskopen(int u, int write)
 {
 	int err;
+	if (u == 255)		/* the root disk */
+		return write && !fixable(rootdev) ? -EBUSY : 0;
 	if (u >= NRL)
 		return -ENODEV;
 	if (fsbusy(u + 1))
@@ -492,7 +494,7 @@ static long s_lseek(u16 *a)
 		off += f->off;
 	else if (a[3] == 2)
 		off += (f->ip->d.mode & S_IFMT) == S_IFCHR ?
-			rlsize((u16)f->ip->d.addr[0] & 0377) << 9 : f->ip->d.size;
+			disksize(diskno((u16)f->ip->d.addr[0] & 0377)) << 9 : f->ip->d.size;
 	else if (a[3])
 		return -EINVAL;
 	if (off < 0)
@@ -746,6 +748,12 @@ static long s_halt(u16 *a)
 	(void)a;
 	if (cur->euid)
 		return -EPERM;
+	if (halting)
+		return -EBUSY;
+	if (quiesce())
+		fsclean();
+	else
+		printf("\nhalt: a process will not stop; the disk will be checked at boot\n");
 	bflush(-1);
 	rpwait();
 	rlwait();

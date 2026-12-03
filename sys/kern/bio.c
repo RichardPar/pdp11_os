@@ -138,14 +138,14 @@ void binval(int dev)
 	}
 }
 
-/* Read or write an RL pack by byte offset, through the cache. */
+/* Read or write a disk by byte offset, through the cache. */
 int rawio(int dev, u32 pa, u32 off, u16 n, int write)
 {
-	u32 size = rlsize(dev - 1) << 9, blk;
+	u32 size = disksize(dev) << 9, blk;
 	u16 done = 0, o, k;
 	struct buf *b;
 
-	if (write && fsbusy(dev))
+	if (write && fsbusy(dev) && !fixable(dev))
 		return -EBUSY;
 	if (off >= size)
 		return write ? -ENOSPC : 0;

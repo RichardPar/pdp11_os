@@ -115,6 +115,9 @@ int exec(struct frame *, u16 path, u16 argv, u16 envp);
 int setbrk(u16);
 void procinfo(struct minfo *);
 void proc0(void);
+int nlive(void);
+int quiesce(void);
+extern u8 halting;
 /* trap.c, syscall.c */
 void syscall(struct frame *);
 void clock(struct frame *);
@@ -133,6 +136,11 @@ extern u8 rootdev;	/* disk booted from */
 void fsinit(void);
 void inodeinfo(struct minfo *);
 int fsbusy(int dev);
+int diskno(u16 minor);
+u32 disksize(int dev);
+int fixable(int dev);
+void fsreload(void);
+void fsclean(void);
 int fsmount(int dev, struct inode *on, const char *name);
 int fsumount(int dev);
 int mntinfo(int dev, struct mnt *);

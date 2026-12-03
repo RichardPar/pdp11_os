@@ -50,6 +50,9 @@ int fprintf(int fd, const char *, ...) __attribute__((format(printf, 2, 3)));
 const char *strerror(int);
 void perror(const char *);
 int getline(int fd, char *, int max);	/* length, or -1 at EOF; strips \n */
+struct rd { int fd, n, i; char b[512]; };	/* buffered input */
+int rdopen(struct rd *, const char *), rdline(struct rd *, char *, int max);
+void rdclose(struct rd *);
 int copyfd(int from, int to);
 char *ctime(long);			/* UTC, no newline */
 char *basename(char *);

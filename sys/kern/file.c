@@ -39,9 +39,13 @@ void fclose(struct file *f)
 	}
 	if (ip) {
 		/* a pack may be removed once it is closed */
-		if (f->mode & 2 && (ip->d.mode & S_IFMT) == S_IFCHR &&
-		    (u16)ip->d.addr[0] >> 8 == 3 && !fsbusy(((u16)ip->d.addr[0] & 0377) + 1))
-			bflush(((u16)ip->d.addr[0] & 0377) + 1);
+		if (f->mode & 2 && (ip->d.mode & S_IFMT) == S_IFCHR && (u16)ip->d.addr[0] >> 8 == 3) {
+			int d = diskno((u16)ip->d.addr[0] & 0377);
+			if (d < NDISK && !fsbusy(d))
+				bflush(d);
+			else if (d < NDISK && fixable(d))
+				fsreload();
+		}
 		iput(ip);
 	}
 }
@@ -138,7 +142,7 @@ int fileread(struct file *f, u16 va, u16 n)
 	if ((f->ip->d.mode & S_IFMT) == S_IFCHR) {
 		dev = (u16)f->ip->d.addr[0];
 		if (dev >> 8 == 3) {
-			if ((r = rawio((dev & 0377) + 1, pa, f->off, n, 0)) > 0)
+			if ((r = rawio(diskno(dev & 0377), pa, f->off, n, 0)) > 0)
 				f->off += r;
 			return r;
 		}
@@ -170,7 +174,7 @@ int filewrite(struct file *f, u16 va, u16 n)
 	if ((f->ip->d.mode & S_IFMT) == S_IFCHR) {
 		dev = (u16)f->ip->d.addr[0];
 		if (dev >> 8 == 3) {
-			if ((r = rawio((dev & 0377) + 1, pa, f->off, n, 1)) > 0)
+			if ((r = rawio(diskno(dev & 0377), pa, f->off, n, 1)) > 0)
 				f->off += r;
 			return r;
 		}

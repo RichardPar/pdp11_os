@@ -8,6 +8,8 @@ struct proc proc[NPROC], *cur;
 static struct text text[NTEXT];
 static u16 schedsp, schedseg, lastpid;
 u8 resched;
+u8 halting;
+static struct proc *only;	/* at halt: the one process still run */
 
 /* ---- scheduling ---- */
 
@@ -30,7 +32,7 @@ void scheduler(void)
 		for (i = 0; i < NPROC; i++) {
 			if (++rr >= NPROC)
 				rr = 0;
-			if (proc[rr].state == P_RUN)
+			if (proc[rr].state == P_RUN && (!only || only == &proc[rr]))
 				break;
 		}
 		if (i == NPROC) {
@@ -141,6 +143,42 @@ void dosig(struct frame *f)
 	}
 }
 
+int nlive(void)
+{
+	struct proc *p;
+	int n = 0;
+	for (p = proc; p < proc + NPROC; p++)
+		n += p->state != P_FREE && p->state != P_ZOMBIE;
+	return n;
+}
+
+/* Before halting: kill everything but init, and stop init between system
+ * calls.  A process whose last sleep was interruptible is not in the middle
+ * of changing a disk.  0 if something is still busy after 10 seconds. */
+int quiesce(void)
+{
+	struct proc *p;
+	int t, busy;
+
+	halting = 1;		/* no more forks */
+	for (t = 0; t < 10; t++) {
+		busy = 0;
+		for (p = proc; p < proc + NPROC; p++)
+			if (p != cur && p->state != P_FREE && p->state != P_ZOMBIE) {
+				if (p->pid != 1)
+					psignal(p, SIGKILL);
+				if (p->pid != 1 || !p->intr)
+					busy = 1;
+			}
+		if (!busy) {
+			only = cur;
+			return 1;
+		}
+		sleep(&now, 0);
+	}
+	return 0;
+}
+
 /* ---- text segments ---- */
 
 static void textfree(struct text *t)
@@ -230,7 +268,7 @@ static void kstart(struct proc *p, struct frame *f)
 
 int fork(struct frame *f)
 {
-	struct proc *p = palloc();
+	struct proc *p = halting ? 0 : palloc();
 	struct frame cf;
 	u16 pid, kstk;
 	int i;

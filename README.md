@@ -47,7 +47,8 @@ The kernel finds an RL11 at 17774400 (vector 160) with up to four drives,
     umount /mnt                   # ALWAYS before removing the pack
 
 A pack changed while mounted is refused, never overwritten; unmount and mount
-again. There is no bad-sector handling. Packs can be checked with `tools/fsck.py` on the host.
+again. There is no bad-sector handling. A pack that was not unmounted cleanly is
+refused until `fsck -p /dev/rl0` (or `fsck -y`) has checked and repaired it.
 Tested in simh only. PDP2011 always reports its drives as ready and never
 reports a changed pack, so there the protection above does not work.
 
@@ -77,6 +78,30 @@ them. Unquoted values are split into words; write `"$x"` to keep one whole. Logi
 `PATH` and `TERM`, and the login shell then reads `~/.profile`; `. file` reads
 any other. `su` starts with a clean environment, so a user's `PATH` never
 reaches root.
+
+## Text tools
+
+`grep [-vinclq]` (patterns `. [a-z] [^a-z] * ^ $ \c`), `sort [-rnu] [-k field]`,
+`uniq [-cdu]`, `head`/`tail [-n N]`, `cut -c|-f list [-d c]`, `tr [-ds]`, `wc` and
+`find [path] [-name pattern] [-type f|d|c]`. `sort` uses `/tmp` for input beyond
+24 KB, to about 240 KB; `tail` sees the last 30,000 bytes. Lines over 999
+characters are split, except by `head`, `tail` and `tr`.
+
+## Checking disks
+
+    fsck /dev/rl0        # report only; /dev/root is the system's own disk
+    fsck -y /dev/rl0     # repair (the pack must not be mounted)
+    fsck -p /dev/rl0     # repair only if it was not unmounted cleanly
+
+The superblock records whether a disk was shut down cleanly. If the root disk
+was not, `init` repairs it at boot, before anything else runs; that is the only
+time it can be repaired. Files and directories that lost their names go to
+`/lost+found` as `#inode`. A block claimed by two files stays with the first. A
+damaged superblock or root directory cannot be repaired. Checking a disk in use
+can report deleted files that are still open.
+
+`halt` kills every other process and then marks the disks clean.
+`tools/fsck.py run/disk.img` is an independent check on the host, read only.
 
 ## Shell scripts
 
@@ -151,8 +176,8 @@ copy it back over `run/disk.img` to undo, and delete it when you no longer need 
   run with the FPU removed. Keep it that way; any FPU support must be optional.
 - No swapping, or floating point in user programs (FPP registers are not
   saved), or job control.
-- Delayed writes are flushed every 30 s; use `halt`, not a simulator kill.
-  `tools/fsck.py run/disk.img` checks an image but does not repair it.
+- Delayed writes are flushed every 30 s; use `halt`, not a simulator kill, or
+  the last files written may be lost.
 - The clock restarts from the image's build time; set it with `date`.
 - Kernel text must stay under 64 KB and its data under 32 KB.
 - Booting: the ROM reads block 0, which reads the loader (blocks 1-14). The

@@ -352,7 +352,8 @@ static int lex(char **sp)
 				q = q ? 0 : *s, any |= 1;
 				continue;
 			}
-			if (*s == '\\' && q != '\'' && s[1] && s[1] != '\n') {
+			if (*s == '\\' && q != '\'' && s[1] && s[1] != '\n' &&
+			    (!q || strchr("$`\"\\", s[1]))) {
 				w[wn++] = *++s | 0200;
 				continue;
 			}
@@ -418,8 +419,18 @@ big:
 
 static int isop(int i, const char *s) { return i < ntok && !quoted[i] && !strcmp(tok[i], s); }
 
+static int hasnul(const char *b, int n)	/* a null byte? */
+{
+	while (n--)
+		if (!*b++)
+			return 1;
+	return 0;
+}
+
 static void run(char **av)
 {
+	char b[64];
+	int n;
 	static char *shav[MAXARG + 2];
 	char path[120], *p, *d;
 	int i, e = ENOENT;
@@ -450,6 +461,15 @@ static void run(char **av)
 			e = errno;
 	} while (e != ENOEXEC && *d++);
 	errno = e;
+	if (errno == ENOEXEC && (e = open(path, O_RDONLY)) >= 0) {
+		n = read(e, b, sizeof b);	/* never run a binary as a script */
+		close(e);
+		if (n > 0 && hasnul(b, n)) {
+			err(av[0], "cannot execute binary file");
+			_exit(126);
+		}
+		errno = ENOEXEC;
+	}
 	if (errno == ENOEXEC) {		/* a script */
 		shav[0] = "sh";
 		shav[1] = path;
