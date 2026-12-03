@@ -7,22 +7,28 @@ def aout(magic, text, data=b'', bss=0):
     return struct.pack('<8H', magic, len(text), len(data), bss, 0, 0, 0, 0) + text + data
 
 with tempfile.TemporaryDirectory() as d:
-    def run(boot, kern):
-        for n, c in (('b', boot), ('k', kern), ('f', b'F' * 512)):
+    def run(boot, kern, ld=aout(0o407, b'L' * 700)):
+        for n, c in (('b', boot), ('l', ld), ('k', kern), ('f', b'F' * 512)):
             with open(f'{d}/{n}', 'wb') as f:
                 f.write(c)
-        return subprocess.run([sys.executable, TOOL] + [f'{d}/{x}' for x in 'bkfi'],
+        return subprocess.run([sys.executable, TOOL] + [f'{d}/{x}' for x in 'blkfi'],
                               capture_output=True).returncode
     good = aout(0o407, b'B' * 512)
     assert run(good, aout(0o411, b'K' * 600, b'D' * 100, 50)) == 0
     assert os.path.getsize(f'{d}/i') == 815 * 19 * 22 * 512
     with open(f'{d}/i', 'rb') as f:
         img = f.read(257 * 512)
-    assert img[:510] == b'B' * 510
-    assert struct.unpack_from('<H', img, 510)[0] == 65536 - 370
-    assert img[512:1252] == b'K' * 600 + bytes(40) + b'D' * 100
+    assert img[:512] == b'B' * 512
+    assert img[512:1212] == b'L' * 700
+    k = b'K' * 600 + bytes(40) + b'D' * 100
+    ksum = sum(struct.unpack('<370H', k)) & 0xffff
+    assert struct.unpack_from('<3H', img, 15 * 512) == (0x4b31, 2, ksum)
+    assert img[16 * 512:18 * 512] == k.ljust(1024, b'\0')
     assert img[256 * 512:] == b'F' * 512
     assert run(aout(0o407, b'B' * 500), aout(0o411, b'K')) != 0    # short boot block
     assert run(good, aout(0o407, b'K')) != 0                       # wrong magic
     assert run(good, aout(0o411, b'K', bss=40000)) != 0            # data too big
+    assert run(good, aout(0o411, b'K'), aout(0o407, b'L' * 7170)) != 0    # loader too big
+    assert run(good, aout(0o411, b'K' * 65500)) != 0               # text too big
+    assert run(good, aout(0o411, b'K' * 65000, b'D' * 32000)) == 0 # 97000 bytes is fine
 print('mkdisk: ok')

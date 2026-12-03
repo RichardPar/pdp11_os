@@ -33,9 +33,15 @@ $O/%.o: %.c $(HDRS) config.mk | check-cross
 
 $O/unix: $(KOBJ)
 	$(LD) -z -Ttext 0 -e start -o $@ $(KOBJ) $(LIBGCC)
-# 0xde00 = 0157000 (ld -Ttext is always hex)
 $O/bootblk: $O/boot/rpboot.o
-	$(LD) -N -Ttext 0xde00 -e start -o $@ $<
+	$(LD) -N -Ttext 0 -e start -o $@ $<
+# The loader shares I and D space.  0xc000 = 0140000 (ld -Ttext is always hex)
+$O/boot/load_c.o: boot/load.c config.mk | check-cross
+	@mkdir -p $(@D)
+	$(CC) $(filter-out -msplit,$(COMMON)) -m45 -c -o $@ $<
+$O/loader: $O/boot/load.o $O/boot/load_c.o
+	$(LD) -N -Ttext 0xc000 -e start -o $@ $^ \
+	  $(shell $(CC) -m45 -msoft-float -print-libgcc-file-name)
 
 $O/lib/libc/stubs.s: include/sys/syscall.h
 	@mkdir -p $(@D)
@@ -51,8 +57,14 @@ $O/cmd/%: $O/cmd/%.o $O/lib/crt/crt0.o $O/libc.a
 
 $O/root.fs: $(CMDS:%=$O/cmd/%) tools/mkfs.py $(wildcard etc/*)
 	python3 tools/mkfs.py $@ etc/manifest etc/initial-passwords $(FSFILES)
-$O/disk.img: $O/unix $O/bootblk $O/root.fs tools/mkdisk.py
-	python3 tools/mkdisk.py $O/bootblk $O/unix $O/root.fs $@
+$O/disk.img: $O/unix $O/bootblk $O/loader $O/root.fs tools/mkdisk.py
+	python3 tools/mkdisk.py $O/bootblk $O/loader $O/unix $O/root.fs $@
+# The same system with an oversized kernel, to test the loader.
+$O/unix.big: $(KOBJ) $O/tests/pad.o
+	$(LD) -z -Ttext 0 -e start -o $@ $(firstword $(KOBJ)) $O/tests/pad.o \
+	  $(wordlist 2,99,$(KOBJ)) $(LIBGCC)
+$O/big.img: $O/unix.big $O/bootblk $O/loader $O/root.fs tools/mkdisk.py
+	python3 tools/mkdisk.py $O/bootblk $O/loader $O/unix.big $O/root.fs $@
 
 check-cross:
 	@command -v $(CC) >/dev/null || { \
@@ -83,12 +95,15 @@ check-host:
 $O/cctest.host: cmd/cctest.c
 	@mkdir -p $(@D)
 	cc -DHOST -fwrapv -O1 -w -o $@ $<
-check: check-host all $O/cctest.host
+check: check-host all $O/cctest.host $O/big.img
 	python3 tests/login.py $(SIMH)
 	python3 tests/login.py $(SIMH) --kl
 	python3 tests/login.py $(SIMH) --both
 	python3 tests/login.py $(SIMH) --upgrade
 	python3 tests/login.py $(SIMH) --rl
+	python3 tests/login.py $(SIMH) --big
+	python3 tests/login.py $(SIMH) --badboot
+	python3 tests/login.py $(SIMH) --nofpu
 clean:
 	rm -rf $O
 

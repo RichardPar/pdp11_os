@@ -26,6 +26,7 @@
 	.globl	start, _etext, _edata, _end, _kmain, _trap
 start:
 	mov	$0340, *$PS
+	clr	*$0177572		/* MMU off: the loader left it on */
 	mov	$_etext, r5
 	add	$077, r5
 	ash	$-6, r5

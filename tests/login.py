@@ -7,7 +7,7 @@ simh = os.path.abspath(sys.argv[1])
 verbose = '-v' in sys.argv
 tmp = tempfile.mkdtemp(prefix='pdp11os-')
 disk = f'{tmp}/disk.img'
-subprocess.run(['cp', '--sparse=always', 'build/disk.img', disk], check=True)
+subprocess.run(['cp', '--sparse=always', 'build/big.img' if '--big' in sys.argv else 'build/disk.img', disk], check=True)
 with socket.socket() as s:
     s.bind(('127.0.0.1', 0))
     port = s.getsockname()[1]
@@ -20,6 +20,8 @@ if both:                # add the KL11s to the DZ11 configuration
     kls = open('sim/pdp2011.ini').read().split('set dz disabled\n')[1].split('boot')[0]
     ini = ini.replace('boot rp0', kls + 'boot rp0')
 ini = ini.replace(':2312', f':{klport}')
+if '--nofpu' in sys.argv:     # not every machine has an FP11
+    ini = ini.replace('set cpu idle', 'set cpu idle\nset cpu nofpp')
 if '--rl' in sys.argv:
     for n, size in ((0, 10485760), (1, 5242880), (2, 10485760), (9, 10485760)):
         with open(f'{tmp}/rl{n}.img', 'wb') as f:
@@ -489,8 +491,24 @@ def rl():
         r = subprocess.run([sys.executable, 'tools/fsck.py', f'{tmp}/{f}'], capture_output=True, text=True)
         check(f'fsck {f} after halt', r.returncode == 0, r.stdout + r.stderr)
 
+def badboot():
+    """The loader must refuse a damaged or missing kernel."""
+    global sim
+    for what, off, msg in (('damaged kernel', 100 * 512 + 7, rb'bad kernel checksum'),
+                           ('missing kernel', 15 * 512, rb'no kernel')):
+        with open(disk, 'r+b') as f:
+            f.seek(off)
+            c = f.read(1)
+            f.seek(off)
+            f.write(bytes([c[0] ^ 1]))
+        sim = Console()
+        sim.expect(rb'boot[.]*: ' + msg)
+        check(f'{what} refused', b'pdp11_os' not in sim.buf)
+        sim.p.kill()
+        sim.p.wait()
+
 try:
-    rl() if '--rl' in sys.argv else upgrade() if '--upgrade' in sys.argv else serial() if kl or both else main()
+    badboot() if '--badboot' in sys.argv else rl() if '--rl' in sys.argv else upgrade() if '--upgrade' in sys.argv else serial() if kl or both else main()
     print(f'login test: all {passed} checks passed')
 except AssertionError as e:
     print('FAIL', e)

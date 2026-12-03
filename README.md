@@ -86,7 +86,7 @@ copy it back over `run/disk.img` to undo, and delete it when you no longer need 
 
 | Path | Contents |
 |---|---|
-| `boot/` | RP06 boot block |
+| `boot/` | RP06 boot block and second-stage loader |
 | `sys/machine/low.s` | vectors, MMU start-up, traps, context switch |
 | `sys/kern/` | processes, memory, system calls, buffer cache, filesystem |
 | `sys/dev/` | KL11 (console), DZ11, RP06, RL11, device discovery, terminal line discipline |
@@ -107,12 +107,19 @@ copy it back over `run/disk.img` to undo, and delete it when you no longer need 
 
 ## Limits
 
-- No swapping, mount, floating point in user programs (FPP registers are not
+- No FPU is needed: everything is built soft-float, and `make check` includes a
+  run with the FPU removed. Keep it that way; any FPU support must be optional.
+- No swapping, or floating point in user programs (FPP registers are not
   saved), job control or environment variables.
 - Delayed writes are flushed every 30 s; use `halt`, not a simulator kill.
   `tools/fsck.py run/disk.img` checks an image but does not repair it.
 - The clock restarts from the image's build time; set it with `date`.
-- The kernel image must stay under 56 KB, and its data under 32 KB.
+- Kernel text must stay under 64 KB and its data under 32 KB.
+- Booting: the ROM reads block 0, which reads the loader (blocks 1-14). The
+  loader moves itself to 192 KB, reads the kernel (block 16 on) to 0, checks
+  it against the checksum in block 15 and starts it. If it stops with
+  `boot: disk error`, `boot: no kernel` or `boot...: bad kernel checksum`,
+  `make upgrade` reinstalls all of these.
 
 ## GCC patch
 
