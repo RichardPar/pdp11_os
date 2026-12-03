@@ -73,6 +73,11 @@ run: run/disk.img
 	@[ ! $O/disk.img -nt run/disk.img ] || echo "note: build is newer than run/disk.img; 'make upgrade' installs it"
 	$(SIMH) $(INI)
 
+# Boot with RL02 packs in drives 0 and 1, creating blank ones if needed.
+rl02: run/disk.img
+	@for i in 0 1; do [ -f run/rl$$i.img ] || truncate -s 10485760 run/rl$$i.img; done
+	$(SIMH) sim/rl02.ini
+
 check-host:
 	python3 tests/test_mkdisk.py
 $O/cctest.host: cmd/cctest.c
@@ -83,8 +88,9 @@ check: check-host all $O/cctest.host
 	python3 tests/login.py $(SIMH) --kl
 	python3 tests/login.py $(SIMH) --both
 	python3 tests/login.py $(SIMH) --upgrade
+	python3 tests/login.py $(SIMH) --rl
 clean:
 	rm -rf $O
 
 .SECONDARY:
-.PHONY: all run fresh upgrade check check-host check-cross clean
+.PHONY: all rl02 run fresh upgrade check check-host check-cross clean

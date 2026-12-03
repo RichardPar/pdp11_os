@@ -28,6 +28,7 @@ unsigned alarm(unsigned);
 int pause(void), sleep(unsigned), sync(void), halt(void);
 int gtty(int), stty(int, int);
 int getproc(int, struct pinfo *), getmem(struct minfo *);
+int mount(const char *dev, const char *dir), umount(int unit), getmnt(int unit, struct mnt *);
 
 /* library */
 void exit(int) __attribute__((noreturn));

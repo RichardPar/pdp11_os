@@ -35,6 +35,23 @@ itself set `have_kl11 => 4`. That has not been tried on real hardware yet.
 KL11s have no modem control, so a dropped connection does **not** log you out:
 type `exit` first.
 
+## RL01/RL02 packs
+
+The kernel finds an RL11 at 17774400 (vector 160) with up to four drives,
+`/dev/rl0`-`/dev/rl3`. `make rl02` boots with blank packs `run/rl0.img` and
+`run/rl1.img` in drives 0 and 1. As root:
+
+    mkfs /dev/rl0                 # first time only; -f to erase an old filesystem
+    mount /dev/rl0 /mnt           # give the directory's full path
+    mount                         # what is mounted
+    umount /mnt                   # ALWAYS before removing the pack
+
+A pack changed while mounted is refused, never overwritten; unmount and mount
+again. There is no bad-sector handling, and no booting from RL yet, though the
+layout leaves room for it. Packs can be checked with `tools/fsck.py` on the host.
+Tested in simh only. PDP2011 always reports its drives as ready and never
+reports a changed pack, so there the protection above does not work.
+
 ## Looking at the system
 
     ps [-l] [-u user] [-t line]   # processes by pid; -l adds group and sizes
@@ -72,7 +89,7 @@ copy it back over `run/disk.img` to undo, and delete it when you no longer need 
 | `boot/` | RP06 boot block |
 | `sys/machine/low.s` | vectors, MMU start-up, traps, context switch |
 | `sys/kern/` | processes, memory, system calls, buffer cache, filesystem |
-| `sys/dev/` | KL11 (console), DZ11, RP06, device discovery, terminal line discipline |
+| `sys/dev/` | KL11 (console), DZ11, RP06, RL11, device discovery, terminal line discipline |
 | `lib/`, `include/`, `cmd/` | C library, headers, programs |
 | `etc/` | `manifest` (what goes in the root filesystem), passwd, ttys, motd |
 | `tools/` | toolchain script, GCC patch, mkfs, mkdisk, fsck |

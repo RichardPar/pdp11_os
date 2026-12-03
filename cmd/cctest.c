@@ -69,4 +69,23 @@ static void NI t5(void)
 	DO(x1, s16, s8); DO(x2, u16, u8); DO(x3, s16, u16); DO(x4, u32, u16); DO(x5, u32, s16);
 	DO(x6, u32, u32); DO(x7, u8, u8); DO(x8, u16, u16); DOS(rot, u32, 16);
 }
-int main(void) { t1(); t2(); t3(); t4(); t5(); return 0; }
+/* long loads whose destination holds the address */
+static u32 tab[N];
+struct ll { u32 v; struct ll *n; };
+static struct ll lls[N];
+static u32 NI ld(s16 i) { return tab[i]; }
+static u32 NI ld2(struct ll *p) { return p->n->v; }
+static void NI t6(void)
+{
+	s16 i, j;
+	for (i = 0; i < N; i++) {
+		tab[i] = lls[i].v = V[i] + i;
+		lls[i].n = &lls[N - 1 - i];
+	}
+	h = 0;
+	for (i = 0; i < N; i++)
+		for (j = 0; j < 2; j++)
+			mix(j ? ld(i) : ld2(&lls[i]));
+	PRT("load", h);
+}
+int main(void) { t1(); t2(); t3(); t4(); t5(); t6(); return 0; }

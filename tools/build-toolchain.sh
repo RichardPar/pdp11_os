@@ -23,11 +23,18 @@ for p in "binutils binutils-$BINUTILS" "gcc/gcc-$GCC gcc-$GCC"; do
 	gpgv --keyring ./gnu-keyring.gpg "$2.tar.xz.sig" "$2.tar.xz"
 	[ -d "../src/$2" ] || tar xf "$2.tar.xz" -C ../src
 done
-# GCC miscompiles long comparisons, 32-bit multiply and some right shifts.
+# GCC miscompiles long comparisons, 32-bit multiply, some right shifts and
+# long loads through their own destination.  A tree with an older version of
+# the patch is replaced.
 PATCH=$TOP/tools/patches/gcc-$GCC-pdp11-codegen.patch
-if [ ! -f "$WORK/src/gcc-$GCC/.codegen-patched" ]; then
+STAMP=$WORK/src/gcc-$GCC/.codegen-patched
+if ! cmp -s "$PATCH" "$STAMP"; then
+	if [ -f "$STAMP" ]; then
+		rm -rf "$WORK/src/gcc-$GCC"
+		tar xf "$WORK/dl/gcc-$GCC.tar.xz" -C "$WORK/src"
+	fi
 	patch -d "$WORK/src/gcc-$GCC" -p1 < "$PATCH"
-	touch "$WORK/src/gcc-$GCC/.codegen-patched"
+	cp "$PATCH" "$STAMP"
 fi
 # GMP/MPFR/MPC in-tree; this GCC script checks its own checksums.
 (cd "$WORK/src/gcc-$GCC" && ./contrib/download_prerequisites)

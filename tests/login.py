@@ -20,6 +20,19 @@ if both:                # add the KL11s to the DZ11 configuration
     kls = open('sim/pdp2011.ini').read().split('set dz disabled\n')[1].split('boot')[0]
     ini = ini.replace('boot rp0', kls + 'boot rp0')
 ini = ini.replace(':2312', f':{klport}')
+if '--rl' in sys.argv:
+    for n, size in ((0, 10485760), (1, 5242880), (2, 10485760), (9, 10485760)):
+        with open(f'{tmp}/rl{n}.img', 'wb') as f:
+            f.truncate(size)
+    ini = ini.replace('boot rp0', f'''set rl enabled
+set rl0 rl02
+set rl1 rl01
+set rl2 rl02
+attach rl0 {tmp}/rl0.img
+attach rl1 {tmp}/rl1.img
+attach rl2 {tmp}/rl2.img
+set rl2 locked
+boot rp0''')
 open(f'{tmp}/boot.ini', 'w').write(ini)
 sim = None
 passed = 0
@@ -399,8 +412,85 @@ def upgrade():
     r = subprocess.run([sys.executable, 'tools/fsck.py', disk], capture_output=True, text=True)
     check('fsck after halt', r.returncode == 0, r.stdout + r.stderr)
 
+def rl():
+    """RL01 and RL02 packs."""
+    global sim
+    con = sim = Console()
+    boot = con.expect(rb'(?s)mem 4088 KB.*?free').group(0).decode()
+    check('drives found', 'rl0: RL02' in boot and 'rl1: RL01' in boot and 'rl3' not in boot, boot)
+    con.login('root', 'root')
+    con.expect(rb'# $')
+    con.cmd('mount /dev/rl0 /mnt', 'no filesystem')
+    con.cmd('mkfs /dev/rl0', r'20204 blocks')
+    con.cmd('mkfs /dev/rl0', r'already has')
+    con.cmd('mkfs /dev/rl1', r'9964 blocks')
+    con.cmd('mkfs /dev/rl2', r'write protected')
+    con.cmd('mkfs /dev/rl3', r'drive not ready')
+    con.cmd('mkdir /mnt1', '^$')
+    con.cmd('mount /dev/rl0 /mnt', '^$')
+    con.cmd('mount /dev/rl1 /mnt1', '^$')
+    con.cmd('mount /dev/rl0 /mnt1', 'busy')
+    con.cmd('mount', r'rl0 on /mnt, 20204.*\r*\n.*rl1 on /mnt1, 9964')
+    con.cmd('mkfs -f /dev/rl0', 'busy')
+    con.cmd('rmdir /mnt', 'busy')
+    con.cmd('mkdir /mnt/a; mkdir /mnt/a/b; cd /mnt/a/b; pwd', r'^/mnt/a/b')
+    con.cmd('cd ../../..; pwd', r'^/\r*\n')
+    con.cmd('cd /mnt; pwd; cd ..; pwd', r'^/mnt\r*\n/\r*\n')
+    con.cmd('ln /bin/ls /mnt/ls', 'different disk')
+    con.cmd('cp /bin/ls /mnt/ls; /mnt/ls /mnt', r'a\b')
+    con.cmd('echo moved > /root/f; chown guest /root/f; chmod 640 /root/f; mv /root/f /mnt/f', '^$')
+    con.cmd('ls -l /mnt/f; cat /mnt/f', r'-rw-r----- .*guest(?s:.*)moved')
+    con.cmd('ls /root/f', 'no such')
+    con.cmd('cd /mnt; umount /mnt; cd /', 'busy')
+    con.cmd('cat /bin/* > /tmp/x; cat /tmp/x /tmp/x /tmp/x > /mnt/big', '^$')
+    con.cmd('cp /mnt/big /mnt1/big', '^$')
+    con.cmd('mkdir /mnt1/w; cd /mnt1/w; stress; cd /', 'all passed', 180)
+    # both packs and the RP06 at once, from three processes
+    con.cmd('cp /mnt/big /mnt1/c & cp /mnt1/big /mnt/c & cat /mnt/big > /tmp/y; sleep 20', None, 120)
+    sums = [con.cmd(f'wc {f}').split()[:3] for f in ('/tmp/y', '/mnt/big', '/mnt1/big', '/mnt/c', '/mnt1/c')]
+    check('copies agree', all(s == sums[0] for s in sums) and int(sums[0][2]) > 200000, sums)
+    con.cmd('cat /mnt/big > /tmp/z; rm /mnt1/c', '^$')
+    con.cmd('umount /mnt; umount /dev/rl1; mount; ls /mnt', '^$')
+    con.cmd('mount /dev/rl0 /mnt; wc /mnt/big; cat /mnt/f', rf'{sums[0][2]}(?s:.*)moved')
+    con.cmd('umount /mnt', '^$')
+    img = open(f'{tmp}/rl0.img', 'rb').read()
+    check('file contents on the pack', b'moved' in img and img[20460 * 512:] == bytes(20 * 512))
+    for n in (0, 1):
+        r = subprocess.run([sys.executable, 'tools/fsck.py', f'{tmp}/rl{n}.img'], capture_output=True, text=True)
+        check(f'fsck rl{n}', r.returncode == 0, r.stdout + r.stderr)
+    # fill the small pack
+    con.cmd('mount /dev/rl1 /mnt1; cd /mnt1', '^$')
+    out = con.cmd('cat big big big big big big big big > full; cat big big big big big big big big > full2; '
+                  'cat big big big big big big big big > full3', None, 180)
+    check('a full pack says so', 'disk full' in out, out[-300:])
+    con.cmd('rm full full2 full3; cd /; umount /mnt1', '^$')
+    r = subprocess.run([sys.executable, 'tools/fsck.py', f'{tmp}/rl1.img'], capture_output=True, text=True)
+    check('fsck rl1 after filling it', r.returncode == 0, r.stdout + r.stderr)
+    # swap the pack under a mounted filesystem: the new one must not be written
+    con.cmd('sync; mount /dev/rl0 /mnt; cat /mnt/f; echo dirty > /mnt/d', 'moved')
+    os.kill(sim.p.pid, 2)               # to the simh prompt
+    con.expect(rb'sim> $')
+    con.send(f'detach rl0\rattach rl0 {tmp}/rl9.img\rcontinue\r')
+    time.sleep(2)
+    con.buf = b''
+    con.send('\r')
+    con.expect(rb'# $')
+    out = con.cmd('umount /mnt')
+    check('changed pack reported', 'I/O error' in out and 'hard error' in out, out[-400:])
+    with open(f'{tmp}/rl9.img', 'rb') as f:
+        check('changed pack not written', not any(f.read()))
+    con.cmd('mkfs /dev/rl0; mount /dev/rl0 /mnt; echo ok > /mnt/n; cat /mnt/n', r'20204(?s:.*)ok')
+    con.send('halt\r')             # with the pack still mounted
+    con.expect(rb'system halted')
+    time.sleep(0.5)
+    sim.p.kill()
+    sim.p.wait()
+    for f in ('disk.img', 'rl9.img', 'rl0.img'):
+        r = subprocess.run([sys.executable, 'tools/fsck.py', f'{tmp}/{f}'], capture_output=True, text=True)
+        check(f'fsck {f} after halt', r.returncode == 0, r.stdout + r.stderr)
+
 try:
-    upgrade() if '--upgrade' in sys.argv else serial() if kl or both else main()
+    rl() if '--rl' in sys.argv else upgrade() if '--upgrade' in sys.argv else serial() if kl or both else main()
     print(f'login test: all {passed} checks passed')
 except AssertionError as e:
     print('FAIL', e)

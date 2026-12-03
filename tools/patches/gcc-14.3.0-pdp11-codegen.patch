@@ -1,3 +1,43 @@
+--- a/gcc/config/pdp11/pdp11.cc
++++ b/gcc/config/pdp11/pdp11.cc
+@@ -525,7 +525,24 @@
+      (If it matters to the caller, constraints need to be used to
+      ensure this case doesn't occur).  */
+   if (order == either)
+-    order = (useorder == either) ? big : useorder;
++    {
++      order = (useorder == either) ? big : useorder;
++
++      /* Loading registers through one of themselves: that register must
++	 be loaded last.  */
++      if (opcount == 2 && words > 1
++	  && REG_P (operands[0]) && MEM_P (operands[1])
++	  && GET_RTX_CLASS (GET_CODE (XEXP (operands[1], 0))) != RTX_AUTOINC
++	  && reg_overlap_mentioned_p (operands[0], XEXP (operands[1], 0)))
++	{
++	  rtx first = gen_rtx_REG (HImode, REGNO (operands[0]));
++	  rtx last = gen_rtx_REG (HImode, REGNO (operands[0]) + words - 1);
++	  if (reg_overlap_mentioned_p (first, XEXP (operands[1], 0)))
++	    order = little;
++	  else
++	    gcc_assert (reg_overlap_mentioned_p (last, XEXP (operands[1], 0)));
++	}
++    }
+   else
+     gcc_assert (useorder == either || useorder == order);
+ 
+@@ -2126,8 +2143,9 @@
+ 	len += 2;  /* second operand extra word.  */
+     }
+ 
+-  /* Deduct one word because there is no branch at the end.  */
+-  return len - 2;
++  /* Deduct one word because there is no branch at the end; add four for
++     the condition code fixup after the low words.  */
++  return len - 2 + 8;
+ }
+ 
+ /* Prepend to CLOBBERS hard registers that are automatically clobbered
 --- a/gcc/config/pdp11/pdp11.md
 +++ b/gcc/config/pdp11/pdp11.md
 @@ -144,6 +144,8 @@
@@ -225,17 +265,3 @@
     (set_attr "base_cost" "20")])
  
  ;;- divide
---- a/gcc/config/pdp11/pdp11.cc
-+++ b/gcc/config/pdp11/pdp11.cc
-@@ -2126,8 +2126,9 @@
- 	len += 2;  /* second operand extra word.  */
-     }
- 
--  /* Deduct one word because there is no branch at the end.  */
--  return len - 2;
-+  /* Deduct one word because there is no branch at the end; add four for
-+     the condition code fixup after the low words.  */
-+  return len - 2 + 8;
- }
- 
- /* Prepend to CLOBBERS hard registers that are automatically clobbered

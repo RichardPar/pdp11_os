@@ -17,30 +17,33 @@ static void bio(struct buf *b, int write)
 {
 	u16 s = spl(0340);
 	b->flags = (b->flags & ~(B_WRITE | B_ERR)) | B_IO | (write ? B_WRITE : 0);
-	rpstart(b);
+	if (b->dev)
+		rlstart(b);
+	else
+		rpstart(b);
 	while (b->flags & B_IO)
 		sleep(b, 0);
 	spl(s);
 	if (b->flags & B_ERR)
-		printf("rp0: hard error, block %lu %s\n", b->blk, write ? "write" : "read");
+		printf("%s%d: hard error, block %lu %s\n", b->dev ? "rl" : "rp",
+		       b->dev ? b->dev - 1 : 0, b->blk + FSBASE, write ? "write" : "read");
 	else if (write)
 		b->flags &= ~B_DIRTY;
 }
 
-struct buf *getblk(u32 blk)
+struct buf *getblk(int dev, u32 blk)
 {
 	static int hand;
 	struct buf *b, **pp;
-	int i, h = (u16)blk & (NHASH - 1);
+	int i, h = ((u16)blk + dev) & (NHASH - 1);
 again:
 	for (b = hash[h]; b; b = b->hash)
-		if (b->blk == blk) {
+		if (b->blk == blk && b->dev == dev) {
 			if (b->flags & B_BUSY) {
 				sleep(b, 0);
 				goto again;
 			}
-			b->flags |= B_BUSY;
-			b->ref = 1;
+			b->flags |= B_BUSY | B_REF;
 			return b;
 		}
 	for (i = 0; i < 2 * NBUF; i++) {
@@ -49,8 +52,8 @@ again:
 		b = &buf[hand];
 		if (b->flags & B_BUSY)
 			continue;
-		if (b->ref) {
-			b->ref = 0;
+		if (b->flags & B_REF) {
+			b->flags &= ~B_REF;
 			continue;
 		}
 		if (b->flags & B_DIRTY) {
@@ -61,14 +64,14 @@ again:
 			brelse(b);
 			goto again;	/* we slept; the block may exist now */
 		}
-		for (pp = &hash[(u16)b->blk & (NHASH - 1)]; *pp; pp = &(*pp)->hash)
+		for (pp = &hash[((u16)b->blk + b->dev) & (NHASH - 1)]; *pp; pp = &(*pp)->hash)
 			if (*pp == b) {
 				*pp = b->hash;
 				break;
 			}
 		b->blk = blk;
-		b->flags = B_BUSY;
-		b->ref = 1;
+		b->dev = dev;
+		b->flags = B_BUSY | B_REF;
 		b->hash = hash[h];
 		hash[h] = b;
 		return b;
@@ -77,36 +80,101 @@ again:
 	goto again;
 }
 
-struct buf *bread(u32 blk)
+/* After a failed read the buffer is zeroed and badbuf() is true; changes to
+ * it are not written back.  The next bread tries again. */
+struct buf *bread(int dev, u32 blk)
 {
-	struct buf *b = getblk(blk);
+	struct buf *b = getblk(dev, blk);
 	if (!(b->flags & B_VALID)) {
 		bio(b, 0);
-		if (b->flags & B_ERR) {
+		if (b->flags & B_ERR)
 			pzero(CPA(b->click), BLK);
-			b->flags &= ~B_ERR;	/* retried on next bread */
-		} else
+		else
 			b->flags |= B_VALID;
 	}
 	return b;
 }
 
+int badbuf(struct buf *b) { return (b->flags & (B_ERR | B_VALID)) == B_ERR; }
+
 void brelse(struct buf *b)
 {
+	if (badbuf(b))
+		b->flags &= ~B_DIRTY;
 	b->flags &= ~B_BUSY;
 	wakeup(b);
 	wakeup(buf);
 }
 
-void bflush(void)
+/* Write back one disk, or all (dev -1).  Returns the number of failures. */
+int bflush(int dev)
 {
 	struct buf *b;
-	for (b = buf; b < buf + NBUF; b++)
-		if ((b->flags & (B_DIRTY | B_BUSY)) == B_DIRTY) {
+	int bad = 0;
+	for (b = buf; b < buf + NBUF; b++) {
+		if (dev >= 0)
+			while (b->dev == dev && b->flags & B_BUSY)
+				sleep(b, 0);
+		if ((dev < 0 || b->dev == dev) && (b->flags & (B_DIRTY | B_BUSY)) == B_DIRTY) {
 			b->flags |= B_BUSY;
 			bio(b, 1);
+			if (b->flags & B_DIRTY)
+				bad++;
 			brelse(b);
 		}
+	}
+	return bad;
+}
+
+/* Forget everything cached from a disk. */
+void binval(int dev)
+{
+	struct buf *b;
+	for (b = buf; b < buf + NBUF; b++) {
+		while (b->dev == dev && b->flags & B_BUSY)
+			sleep(b, 0);
+		if (b->dev == dev)
+			b->flags = 0;
+	}
+}
+
+/* Read or write an RL pack by byte offset, through the cache. */
+int rawio(int dev, u32 pa, u32 off, u16 n, int write)
+{
+	u32 size = rlsize(dev - 1) << 9, blk;
+	u16 done = 0, o, k;
+	struct buf *b;
+
+	if (write && fsbusy(dev))
+		return -EBUSY;
+	if (off >= size)
+		return write ? -ENOSPC : 0;
+	if (n > size - off)
+		n = (u16)(size - off);
+	while (done < n) {
+		o = (u16)off & (BLK - 1);
+		k = BLK - o;
+		if (k > n - done)
+			k = n - done;
+		blk = (off >> 9) - FSBASE;
+		b = write && k == BLK ? getblk(dev, blk) : bread(dev, blk);
+		if (write && k == BLK)
+			b->flags = (b->flags & ~B_ERR) | B_VALID;
+		if (badbuf(b)) {
+			brelse(b);
+			return done ? (int)done : -EIO;
+		}
+		if (write) {
+			pcopy(CPA(b->click) + o, pa, k);
+			b->flags |= B_DIRTY;
+		} else
+			pcopy(pa, CPA(b->click) + o, k);
+		brelse(b);
+		done += k;
+		off += k;
+		pa += k;
+	}
+	return done;
 }
 
 void binfo(struct minfo *m)

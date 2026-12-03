@@ -37,8 +37,13 @@ void fclose(struct file *f)
 			p->used = 0;
 		}
 	}
-	if (ip)
+	if (ip) {
+		/* a pack may be removed once it is closed */
+		if (f->mode & 2 && (ip->d.mode & S_IFMT) == S_IFCHR &&
+		    (u16)ip->d.addr[0] >> 8 == 3 && !fsbusy(((u16)ip->d.addr[0] & 0377) + 1))
+			bflush(((u16)ip->d.addr[0] & 0377) + 1);
 		iput(ip);
+	}
 }
 
 int mkpipe(struct file **r, struct file **w)
@@ -132,6 +137,11 @@ int fileread(struct file *f, u16 va, u16 n)
 		return piperead(f->pipe, pa, n);
 	if ((f->ip->d.mode & S_IFMT) == S_IFCHR) {
 		dev = (u16)f->ip->d.addr[0];
+		if (dev >> 8 == 3) {
+			if ((r = rawio((dev & 0377) + 1, pa, f->off, n, 0)) > 0)
+				f->off += r;
+			return r;
+		}
 		return dev >> 8 == 1 ? ttyread(dev & 0377, f, pa, n) : 0;
 	}
 	ilock(f->ip);
@@ -159,6 +169,11 @@ int filewrite(struct file *f, u16 va, u16 n)
 		return pipewrite(f->pipe, pa, n);
 	if ((f->ip->d.mode & S_IFMT) == S_IFCHR) {
 		dev = (u16)f->ip->d.addr[0];
+		if (dev >> 8 == 3) {
+			if ((r = rawio((dev & 0377) + 1, pa, f->off, n, 1)) > 0)
+				f->off += r;
+			return r;
+		}
 		return dev >> 8 == 1 ? ttywrite(dev & 0377, f, pa, n) : (int)n;
 	}
 	ilock(f->ip);

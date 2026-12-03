@@ -3,6 +3,7 @@
 /bin 0755 0 0 d
 /dev 0755 0 0 d
 /etc 0755 0 0 d
+/mnt 0755 0 0 d
 /tmp 1777 0 0 d
 /home 0755 0 0 d
 /root 0700 0 0 d
@@ -19,6 +20,10 @@
 /dev/ttyS1 0600 0 0 c:1,9
 /dev/ttyS2 0600 0 0 c:1,10
 /dev/ttyS3 0600 0 0 c:1,11
+/dev/rl0 0600 0 0 c:3,0
+/dev/rl1 0600 0 0 c:3,1
+/dev/rl2 0600 0 0 c:3,2
+/dev/rl3 0600 0 0 c:3,3
 /dev/null 0666 0 0 c:2,0
 /etc/passwd 0644 0 0 f:etc/passwd
 /etc/ttys 0644 0 0 f:etc/ttys

@@ -18,6 +18,7 @@ void kmain(u16 tclicks)
 	printf("mem %lu KB\n", (u32)top >> 4);
 	binit();
 	rpinit();
+	rlinit();
 	klinit();
 	dzinit();
 	proc0();

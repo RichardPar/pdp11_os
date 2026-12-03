@@ -44,4 +44,7 @@
 #define SYS_getproc 43
 #define SYS_halt 44
 #define SYS_getmem 45
-#define NSYSCALL 46
+#define SYS_mount 46
+#define SYS_umount 47
+#define SYS_getmnt 48
+#define NSYSCALL 49

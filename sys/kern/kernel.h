@@ -12,6 +12,8 @@
 #define NBUF 200
 #define NTEXT 30
 #define NKL 4		/* console + 3 KL11s */
+#define NRL 4		/* RL11 drives */
+#define NDISK (1 + NRL)	/* disk devices: 0 rp0, 1-4 rl0-rl3 */
 #define NTTY 12		/* 0 console, 1-8 DZ11, 9-11 KL11 units 1-3 */
 #define NPIPE 16
 #define PIPSIZ 4096
@@ -33,7 +35,8 @@ struct dinode {		/* 64 bytes on disk */
 	u32 size, mtime;
 	u32 addr[12];	/* 9 direct, indirect, double, spare; addr[0] = rdev */
 };
-struct inode { u16 ino, ref; u8 lock, valid, text; struct dinode d; };
+struct inode { u16 ino, ref; u8 lock, valid, text, dev, mnt;	/* mnt: disk mounted here */
+	 struct dinode d; };
 
 struct text { struct inode *ip; u16 click, size, ref; };
 
@@ -65,13 +68,15 @@ extern u32 now;
 extern volatile u16 ticks;
 extern u8 resched;
 
-struct buf { u32 blk; u16 click; u8 flags, ref; struct buf *hash, *qnext; };
+/* blk counts from FSBASE; earlier blocks of a disk wrap below zero. */
+struct buf { u32 blk; u16 click; u8 flags, dev; struct buf *hash, *qnext; };
 #define B_BUSY 1
 #define B_VALID 2
 #define B_DIRTY 4
 #define B_WRITE 8	/* I/O in progress is a write */
 #define B_IO 020
 #define B_ERR 040
+#define B_REF 0100	/* used recently */
 
 /* low.s */
 u16 spl(u16);
@@ -115,22 +120,30 @@ void syscall(struct frame *);
 void clock(struct frame *);
 /* bio.c */
 void binit(void);
-struct buf *getblk(u32);
-struct buf *bread(u32);
+struct buf *getblk(int dev, u32);
+struct buf *bread(int dev, u32);
+int badbuf(struct buf *);
+int bflush(int dev);
+void binval(int dev);
+int rawio(int dev, u32 pa, u32 off, u16 n, int write);
 void brelse(struct buf *);
-void bflush(void);
 void binfo(struct minfo *);
 /* fs.c */
 void fsinit(void);
 void inodeinfo(struct minfo *);
-struct inode *iget(u16);
+int fsbusy(int dev);
+int fsmount(int dev, struct inode *on, const char *name);
+int fsumount(int dev);
+int mntinfo(int dev, struct mnt *);
+struct inode *cross(struct inode *);
+struct inode *iget(int dev, u16);
 struct inode *idup(struct inode *);
 void ilock(struct inode *);
 void iunlock(struct inode *);
 void iput(struct inode *);
 void iupdate(struct inode *);
 void itrunc(struct inode *);
-struct inode *ialloc(void);
+struct inode *ialloc(int dev);
 int readi(struct inode *, u32 pa, u32 off, u16 n);
 int writei(struct inode *, u32 pa, u32 off, u16 n);
 int access(struct inode *, int mode);
@@ -177,6 +190,12 @@ void rpinit(void);
 void rpstart(struct buf *);
 void rpintr(void);
 void rpwait(void);
+void rlinit(void);
+void rlstart(struct buf *);
+void rlintr(void);
+void rlwait(void);
+int rlopen(int unit, int write);
+u32 rlsize(int unit);
 /* printf.c */
 void printf(const char *, ...);
 void panic(const char *) __attribute__((noreturn));

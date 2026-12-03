@@ -7,22 +7,27 @@
 #define NIND (BLK / 4)
 #define IPB (BLK / 64)
 
-static struct {
-	u32 magic, nblocks, ninodes, bmap, itab, data, time;
-} sb;
+static struct fs {
+	u32 magic, nblocks, ninodes, bmap, itab, data, time;	/* from disk */
+	u32 rotor;
+	struct inode *on;	/* directory it is mounted on */
+	u16 last;		/* last inode allocated */
+	u8 busy;		/* mounted, or being mounted or unmounted */
+	char name[32];
+} fs[NDISK];
+#define SBSIZE 28
 static struct inode inode[NINODE];
-static u32 rotor;
 
 /* Copy part of a block to or from kernel memory. */
-static void bget(u32 blk, u16 off, void *k, u16 n)
+static void bget(int dev, u32 blk, u16 off, void *k, u16 n)
 {
-	struct buf *b = bread(blk);
+	struct buf *b = bread(dev, blk);
 	pcopy(kpa(k), CPA(b->click) + off, n);
 	brelse(b);
 }
-static void bput(u32 blk, u16 off, const void *k, u16 n)
+static void bput(int dev, u32 blk, u16 off, const void *k, u16 n)
 {
-	struct buf *b = bread(blk);
+	struct buf *b = bread(dev, blk);
 	pcopy(CPA(b->click) + off, kpa(k), n);
 	b->flags |= B_DIRTY;
 	brelse(b);
@@ -30,27 +35,99 @@ static void bput(u32 blk, u16 off, const void *k, u16 n)
 
 void fsinit(void)
 {
-	bget(0, 0, &sb, sizeof sb);
-	if (sb.magic != MAGIC)
+	struct fs *f = fs;
+	bget(0, 0, 0, f, SBSIZE);
+	if (f->magic != MAGIC)
 		panic("bad root filesystem");
-	rotor = sb.data;
-	if (now < sb.time)
-		now = sb.time;	/* no TOY clock: start from image time */
-	printf("root: %lu blocks, %lu inodes\n", sb.nblocks, sb.ninodes);
+	f->rotor = f->data;
+	f->last = 1;
+	f->busy = 1;
+	if (now < f->time)
+		now = f->time;	/* no TOY clock: start from image time */
+	printf("root: %lu blocks, %lu inodes\n", f->nblocks, f->ninodes);
+}
+
+int fsbusy(int dev) { return fs[dev].busy; }
+
+/* Mount RL disk dev on a directory, taking over the caller's reference. */
+int fsmount(int dev, struct inode *on, const char *name)
+{
+	struct fs *f = &fs[dev];
+	int err;
+
+	if (f->busy || on->ref != 1 || on->mnt || on->ino == 1)
+		return -EBUSY;
+	f->busy = 1;
+	on->mnt = dev;		/* keeps others from mounting here */
+	bflush(dev);		/* before rlopen accepts a changed pack */
+	if ((err = rlopen(dev - 1, 1)))
+		goto bad;
+	binval(dev);
+	bget(dev, 0, 0, f, SBSIZE);
+	err = -EINVAL;
+	if (f->magic != MAGIC || f->nblocks > rlsize(dev - 1) - FSBASE || f->bmap != 1 ||
+	    f->itab != 1 + ((f->nblocks + 4095) >> 12) || f->ninodes < 8 ||
+	    f->ninodes > 65528 || f->data != f->itab + f->ninodes / IPB ||
+	    f->data >= f->nblocks)
+		goto bad;
+	f->rotor = f->data;
+	f->last = 1;
+	memcpy(f->name, name, sizeof f->name);
+	f->on = on;
+	return 0;
+bad:
+	on->mnt = 0;
+	f->busy = 0;
+	return err;
+}
+
+int fsumount(int dev)
+{
+	struct fs *f = &fs[dev];
+	struct inode *ip, *on = f->on;
+	int err;
+
+	if (!on)
+		return -EINVAL;
+	for (ip = inode; ip < inode + NINODE; ip++)
+		if (ip->ref && ip->dev == dev)
+			return -EBUSY;
+	on->mnt = 0;
+	f->on = 0;
+	err = bflush(dev) ? -EIO : 0;
+	binval(dev);
+	f->busy = 0;
+	iput(on);
+	return err;
+}
+
+int mntinfo(int dev, struct mnt *m)
+{
+	memset(m, 0, sizeof *m);
+	if (fs[dev].on) {
+		m->nblocks = fs[dev].nblocks;
+		memcpy(m->on, fs[dev].name, sizeof m->on);
+	}
+	return 0;
 }
 
 /* Allocate a zeroed block; 0 if the disk is full. */
-static u32 balloc(void)
+static u32 balloc(int dev)
 {
+	struct fs *f = &fs[dev];
 	u8 m[64];
-	u32 blk = rotor & ~511UL, left = sb.nblocks + 1024;
+	u32 blk = f->rotor & ~511UL, left = f->nblocks + 1024;
 	struct buf *b;
 	int i, j;
 
 	while (left >= 512) {
-		if (blk >= sb.nblocks)
+		if (blk >= f->nblocks)
 			blk = 0;
-		b = bread(sb.bmap + (blk >> 12));
+		b = bread(dev, f->bmap + (blk >> 12));
+		if (badbuf(b)) {
+			brelse(b);
+			return 0;
+		}
 		pcopy(kpa(m), CPA(b->click) + ((u16)(blk >> 3) & 511), 64);
 		for (i = 0; i < 64; i++)
 			if (m[i] != 0377) {
@@ -61,10 +138,10 @@ static u32 balloc(void)
 				b->flags |= B_DIRTY;
 				brelse(b);
 				blk += i * 8 + j;
-				rotor = blk;
-				b = getblk(blk);
+				f->rotor = blk;
+				b = getblk(dev, blk);
 				pzero(CPA(b->click), BLK);
-				b->flags |= B_VALID | B_DIRTY;
+				b->flags = (b->flags & ~B_ERR) | B_VALID | B_DIRTY;
 				brelse(b);
 				return blk;
 			}
@@ -75,16 +152,17 @@ static u32 balloc(void)
 	return 0;
 }
 
-static void bfree(u32 blk)
+static void bfree(int dev, u32 blk)
 {
+	struct fs *f = &fs[dev];
 	u8 m;
 	struct buf *b;
 
-	if (blk < sb.data || blk >= sb.nblocks) {
+	if (blk < f->data || blk >= f->nblocks) {
 		printf("fs: bad free %lu\n", blk);
 		return;
 	}
-	b = bread(sb.bmap + (blk >> 12));
+	b = bread(dev, f->bmap + (blk >> 12));
 	pcopy(kpa(&m), CPA(b->click) + ((u16)(blk >> 3) & 511), 1);
 	m &= ~(1 << ((u16)blk & 7));
 	pcopy(CPA(b->click) + ((u16)(blk >> 3) & 511), kpa(&m), 1);
@@ -94,11 +172,11 @@ static void bfree(u32 blk)
 
 /* ---- in-core inodes ---- */
 
-struct inode *iget(u16 ino)
+struct inode *iget(int dev, u16 ino)
 {
 	struct inode *ip, *f = 0;
 	for (ip = inode; ip < inode + NINODE; ip++) {
-		if (ip->ref && ip->ino == ino) {
+		if (ip->ref && ip->ino == ino && ip->dev == dev) {
 			ip->ref++;
 			return ip;
 		}
@@ -107,8 +185,9 @@ struct inode *iget(u16 ino)
 	}
 	if (f) {
 		f->ino = ino;
+		f->dev = dev;
 		f->ref = 1;
-		f->lock = f->valid = f->text = 0;
+		f->lock = f->valid = f->text = f->mnt = 0;
 	}
 	return f;
 }
@@ -119,7 +198,7 @@ struct inode *idup(struct inode *ip)
 	return ip;
 }
 
-static u32 iblk(u16 ino) { return sb.itab + ino / IPB; }
+static u32 iblk(int dev, u16 ino) { return fs[dev].itab + ino / IPB; }
 
 void ilock(struct inode *ip)
 {
@@ -127,7 +206,7 @@ void ilock(struct inode *ip)
 		sleep(ip, 0);
 	ip->lock = 1;
 	if (!ip->valid) {
-		bget(iblk(ip->ino), ip->ino % IPB * 64, &ip->d, 64);
+		bget(ip->dev, iblk(ip->dev, ip->ino), ip->ino % IPB * 64, &ip->d, 64);
 		ip->valid = 1;
 	}
 }
@@ -140,7 +219,7 @@ void iunlock(struct inode *ip)
 
 void iupdate(struct inode *ip)
 {
-	bput(iblk(ip->ino), ip->ino % IPB * 64, &ip->d, 64);
+	bput(ip->dev, iblk(ip->dev, ip->ino), ip->ino % IPB * 64, &ip->d, 64);
 }
 
 void iput(struct inode *ip)
@@ -160,28 +239,32 @@ void iput(struct inode *ip)
 }
 
 /* Claim a free inode.  Returned referenced, unlocked, nlink 0. */
-struct inode *ialloc(void)
+struct inode *ialloc(int dev)
 {
-	static u16 last = 1;
-	u16 i, ino = last, m;
+	struct fs *f = &fs[dev];
+	u16 i, ino = f->last, m;
 	struct inode *ip;
 	struct buf *b;
 
-	for (i = 0; i < (u16)sb.ninodes; i++) {
-		if (++ino >= (u16)sb.ninodes)
+	for (i = 0; i < (u16)f->ninodes; i++) {
+		if (++ino >= (u16)f->ninodes)
 			ino = 2;
-		b = bread(iblk(ino));
+		b = bread(dev, iblk(dev, ino));
+		if (badbuf(b)) {
+			brelse(b);
+			return 0;
+		}
 		pcopy(kpa(&m), CPA(b->click) + ino % IPB * 64, 2);
 		if (!m) {
 			m = S_IFREG;
 			pcopy(CPA(b->click) + ino % IPB * 64, kpa(&m), 2);
 			b->flags |= B_DIRTY;
 			brelse(b);
-			last = ino;
-			if ((ip = iget(ino)))
+			f->last = ino;
+			if ((ip = iget(dev, ino)))
 				return ip;
 			m = 0;
-			bput(iblk(ino), ino % IPB * 64, &m, 2);
+			bput(dev, iblk(dev, ino), ino % IPB * 64, &m, 2);
 			return 0;
 		}
 		brelse(b);
@@ -191,19 +274,19 @@ struct inode *ialloc(void)
 
 /* ---- block mapping ---- */
 
-static u32 indir(u32 blk, u16 i, int alloc)
+static u32 indir(int dev, u32 blk, u16 i, int alloc)
 {
 	u32 a;
-	bget(blk, i * 4, &a, 4);
-	if (!a && alloc && (a = balloc()))
-		bput(blk, i * 4, &a, 4);
+	bget(dev, blk, i * 4, &a, 4);
+	if (!a && alloc && (a = balloc(dev)))
+		bput(dev, blk, i * 4, &a, 4);
 	return a;
 }
 
 static u32 slot(struct inode *ip, int i, int alloc)
 {
 	if (!ip->d.addr[i] && alloc)
-		ip->d.addr[i] = balloc();
+		ip->d.addr[i] = balloc(ip->dev);
 	return ip->d.addr[i];
 }
 
@@ -215,29 +298,29 @@ static u32 bmap(struct inode *ip, u32 n, int alloc)
 		return slot(ip, (int)n, alloc);
 	n -= NDIRECT;
 	if (n < NIND)
-		return (b = slot(ip, NDIRECT, alloc)) ? indir(b, (u16)n, alloc) : 0;
+		return (b = slot(ip, NDIRECT, alloc)) ? indir(ip->dev, b, (u16)n, alloc) : 0;
 	n -= NIND;
 	if (n >= (u32)NIND * NIND)
 		return 0;
-	if (!(b = slot(ip, NDIRECT + 1, alloc)) || !(b = indir(b, (u16)(n >> 7), alloc)))
+	if (!(b = slot(ip, NDIRECT + 1, alloc)) || !(b = indir(ip->dev, b, (u16)(n >> 7), alloc)))
 		return 0;
-	return indir(b, (u16)n & 127, alloc);
+	return indir(ip->dev, b, (u16)n & 127, alloc);
 }
 
-static void freeind(u32 blk, int depth)
+static void freeind(int dev, u32 blk, int depth)
 {
 	u32 a;
 	u16 i;
 	if (!blk)
 		return;
 	for (i = 0; i < NIND; i++) {
-		bget(blk, i * 4, &a, 4);
+		bget(dev, blk, i * 4, &a, 4);
 		if (a && depth)
-			freeind(a, depth - 1);
+			freeind(dev, a, depth - 1);
 		else if (a)
-			bfree(a);
+			bfree(dev, a);
 	}
-	bfree(blk);
+	bfree(dev, blk);
 }
 
 void itrunc(struct inode *ip)
@@ -251,9 +334,9 @@ void itrunc(struct inode *ip)
 	iupdate(ip);		/* drop references before freeing blocks */
 	for (i = 0; i < NDIRECT; i++)
 		if (old[i])
-			bfree(old[i]);
-	freeind(old[NDIRECT], 0);
-	freeind(old[NDIRECT + 1], 1);
+			bfree(ip->dev, old[i]);
+	freeind(ip->dev, old[NDIRECT], 0);
+	freeind(ip->dev, old[NDIRECT + 1], 1);
 }
 
 int readi(struct inode *ip, u32 pa, u32 off, u16 n)
@@ -272,7 +355,11 @@ int readi(struct inode *ip, u32 pa, u32 off, u16 n)
 		if (k > n - done)
 			k = n - done;
 		if ((blk = bmap(ip, off >> 9, 0))) {
-			b = bread(blk);
+			b = bread(ip->dev, blk);
+			if (badbuf(b)) {
+				brelse(b);
+				return done ? (int)done : -EIO;
+			}
 			pcopy(pa, CPA(b->click) + o, k);
 			brelse(b);
 		} else
@@ -289,6 +376,7 @@ int writei(struct inode *ip, u32 pa, u32 off, u16 n)
 	u16 done = 0, o, k;
 	u32 blk;
 	struct buf *b;
+	int err = -ENOSPC;
 
 	while (done < n) {
 		o = (u16)off & (BLK - 1);
@@ -297,7 +385,12 @@ int writei(struct inode *ip, u32 pa, u32 off, u16 n)
 			k = n - done;
 		if (!(blk = bmap(ip, off >> 9, 1)))
 			break;
-		b = bread(blk);
+		b = bread(ip->dev, blk);
+		if (badbuf(b)) {
+			brelse(b);
+			err = -EIO;
+			break;
+		}
 		pcopy(CPA(b->click) + o, pa, k);
 		b->flags |= B_DIRTY;
 		brelse(b);
@@ -309,7 +402,7 @@ int writei(struct inode *ip, u32 pa, u32 off, u16 n)
 	}
 	ip->d.mtime = now;
 	iupdate(ip);
-	return done || !n ? (int)done : -ENOSPC;
+	return done || !n ? (int)done : err;
 }
 
 /* mode: 4 read, 2 write, 1 execute/search.  0 if allowed. */
@@ -380,6 +473,17 @@ int dirempty(struct inode *dp)
 	return 1;
 }
 
+/* From a directory with a disk mounted on it to the root of that disk. */
+struct inode *cross(struct inode *ip)
+{
+	struct inode *r;
+	if (!ip->mnt || !fs[ip->mnt].on)
+		return ip;
+	r = iget(ip->mnt, 1);
+	iput(ip);
+	return r;
+}
+
 /* Walk a path.  With name set, stop at the parent and return the last
  * component there.  Result is referenced but not locked. */
 static struct inode *walk(const char *p, char *name, int *err)
@@ -392,7 +496,7 @@ static struct inode *walk(const char *p, char *name, int *err)
 	*err = -ENOENT;
 	if (!*p)
 		return 0;
-	ip = *p == '/' ? iget(1) : idup(cur->cwd);
+	ip = *p == '/' ? iget(0, 1) : idup(cur->cwd);
 	if (!ip) {
 		*err = -ENFILE;
 		return 0;
@@ -415,6 +519,11 @@ static struct inode *walk(const char *p, char *name, int *err)
 		c[i] = 0;
 		while (*p == '/')
 			p++;
+		if (ip->dev && ip->ino == 1 && c[0] == '.' && c[1] == '.' && !c[2]) {
+			np = idup(fs[ip->dev].on);	/* up out of a mounted disk */
+			iput(ip);
+			ip = np;
+		}
 		ilock(ip);
 		np = 0;
 		if ((ip->d.mode & S_IFMT) != S_IFDIR)
@@ -427,7 +536,7 @@ static struct inode *walk(const char *p, char *name, int *err)
 			return ip;
 		} else if (!(ino = dirlookup(ip, c, 0)))
 			*err = -ENOENT;
-		else if (!(np = iget(ino)))
+		else if (!(np = iget(ip->dev, ino)) || !(np = cross(np)))
 			*err = -ENFILE;
 		iunlock(ip);
 		iput(ip);

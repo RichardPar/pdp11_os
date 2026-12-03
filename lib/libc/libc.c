@@ -185,7 +185,8 @@ const char *strerror(int e)
 		{ ENFILE, "system file table full" }, { EMFILE, "too many open files" },
 		{ ENOTTY, "not a terminal" }, { ETXTBSY, "program is running" },
 		{ EFBIG, "file too large" }, { ENOSPC, "disk full" },
-		{ EPIPE, "broken pipe" }, { ENOTEMPTY, "directory not empty" },
+		{ ENXIO, "drive not ready" }, { EXDEV, "different disk" },
+		{ EROFS, "write protected" }, { EPIPE, "broken pipe" }, { ENOTEMPTY, "directory not empty" },
 	};
 	unsigned i;
 	for (i = 0; i < sizeof t / sizeof t[0]; i++)

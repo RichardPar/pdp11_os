@@ -23,6 +23,7 @@
 struct stat {
 	u16 st_ino, st_mode, st_nlink, st_uid, st_gid, st_rdev;
 	u32 st_size, st_mtime;
+	u16 st_dev;	/* disk: 0 root, 1-4 rl0-rl3 */
 };
 
 #define DIRSIZ 14
@@ -52,6 +53,8 @@ struct minfo {		/* sizes in KB */
 	u16 bufs, valid, dirty;
 	u16 procs, nproc, texts, ntext, files, nfile, inodes, ninode;
 };
+
+struct mnt { u32 nblocks; char on[32]; };	/* on is empty: not mounted */
 
 struct utmp { char name[8], line[8]; u32 time; };	/* slot = tty minor */
 #endif

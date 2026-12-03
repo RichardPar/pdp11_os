@@ -21,12 +21,18 @@ static int one(char *from, char *to, int mv)
 		strcat(path, basename(from));
 		to = path;
 	}
-	if (stat(to, &b) == 0 && a.st_ino == b.st_ino) {
+	if (stat(to, &b) == 0 && a.st_ino == b.st_ino && a.st_dev == b.st_dev) {
 		fprintf(2, "%s: same file\n", to);
 		return 1;
 	}
 	if (mv) {
-		if ((unlink(to) < 0 && errno != ENOENT) || link(from, to) < 0) {
+		if (unlink(to) < 0 && errno != ENOENT) {
+			perror(to);
+			return 1;
+		}
+		if (link(from, to) < 0) {
+			if (errno == EXDEV)
+				goto copy;
 			perror(to);
 			return 1;
 		}
@@ -37,16 +43,28 @@ static int one(char *from, char *to, int mv)
 		}
 		return 0;
 	}
+copy:
 	if ((in = open(from, O_RDONLY)) < 0) {
 		perror(from);
 		return 1;
 	}
 	if ((out = open(to, O_WRONLY | O_CREAT | O_TRUNC, a.st_mode & 0777)) < 0 || copyfd(in, out) < 0) {
 		perror(to);
+		if (mv)
+			unlink(to);
 		return 1;
 	}
 	close(in);
 	close(out);
+	if (mv) {		/* to another disk */
+		chown(to, a.st_uid, a.st_gid);
+		chmod(to, a.st_mode & 07777);
+		if (unlink(from) < 0) {
+			perror(from);
+			unlink(to);
+			return 1;
+		}
+	}
 	return 0;
 }
 int main(int argc, char **argv)

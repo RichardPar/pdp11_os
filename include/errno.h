@@ -8,6 +8,7 @@ extern int errno;
 #define EIO 5
 #define E2BIG 7
 #define ENOEXEC 8
+#define ENXIO 6
 #define EBADF 9
 #define ECHILD 10
 #define EAGAIN 11
@@ -16,6 +17,7 @@ extern int errno;
 #define EFAULT 14
 #define EBUSY 16
 #define EEXIST 17
+#define EXDEV 18
 #define ENODEV 19
 #define ENOTDIR 20
 #define EISDIR 21
@@ -26,6 +28,7 @@ extern int errno;
 #define ETXTBSY 26
 #define EFBIG 27
 #define ENOSPC 28
+#define EROFS 30
 #define EPIPE 32
 #define ENOTEMPTY 39
 #endif

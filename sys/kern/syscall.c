@@ -61,7 +61,7 @@ static struct inode *create(const char *path, u16 mode, u16 rdev, int excl, int 
 			*err = -EEXIST;
 			return 0;
 		}
-		if (!(ip = iget(ino))) {
+		if (!(ip = iget(dp->dev, ino)) || !(ip = cross(ip))) {
 			*err = -ENFILE;
 			return 0;
 		}
@@ -75,7 +75,7 @@ static struct inode *create(const char *path, u16 mode, u16 rdev, int excl, int 
 	if ((*err = access(dp, 2)))
 		goto out;
 	*err = -ENOSPC;
-	if (!(ip = ialloc()))
+	if (!(ip = ialloc(dp->dev)))
 		goto out;
 	ilock(ip);
 	ip->d.mode = mode;
@@ -110,6 +110,22 @@ out:
 	iunlock(dp);
 	iput(dp);
 	return ip;
+}
+
+/* Open an RL pack itself.  Discards what was cached from an earlier pack. */
+static int diskopen(int u, int write)
+{
+	int err;
+	if (u >= NRL)
+		return -ENODEV;
+	if (fsbusy(u + 1))
+		return write ? -EBUSY : 0;
+	bflush(u + 1);		/* before rlopen accepts a changed pack */
+	if ((err = rlopen(u, write)))
+		return err;
+	if (!fsbusy(u + 1))
+		binval(u + 1);
+	return 0;
 }
 
 static long s_open(u16 *a)
@@ -159,6 +175,8 @@ static long s_open(u16 *a)
 		u16 dev = (u16)ip->d.addr[0];
 		if (dev >> 8 == 1)
 			err = ttyopen(dev & 0377, f, a[1] & O_NDELAY);
+		else if (dev >> 8 == 3)
+			err = diskopen(dev & 0377, acc);
 		else if (dev >> 8 != 2)
 			err = -ENODEV;
 	}
@@ -252,6 +270,8 @@ static long s_link(u16 *a)
 		ilock(dp);
 		if (!dp->d.nlink)
 			err = -ENOENT;
+		else if (dp->dev != ip->dev)
+			err = -EXDEV;
 		else if (!(err = access(dp, 2)))
 			err = dirlookup(dp, name, 0) ? -EEXIST : dirlink(dp, name, ip->ino);
 		iunlock(dp);
@@ -290,11 +310,13 @@ static int remove(u16 upath, int dir)
 	if (!(ino = dirlookup(dp, name, &off)))
 		goto out;
 	err = -ENFILE;
-	if (!(ip = iget(ino)))
+	if (!(ip = iget(dp->dev, ino)))
 		goto out;
 	ilock(ip);
 	err = 0;
-	if (dp->d.mode & S_ISVTX && !owner(dp) && !owner(ip))
+	if (ip->mnt)
+		err = -EBUSY;
+	else if (dp->d.mode & S_ISVTX && !owner(dp) && !owner(ip))
 		err = -EPERM;
 	else if (dir && (ip->d.mode & S_IFMT) != S_IFDIR)
 		err = -ENOTDIR;
@@ -423,6 +445,7 @@ static int statout(struct inode *ip, u16 va)
 	struct stat st;
 	memset(&st, 0, sizeof st);
 	ilock(ip);
+	st.st_dev = ip->dev;
 	st.st_ino = ip->ino;
 	st.st_mode = ip->d.mode;
 	st.st_nlink = ip->d.nlink;
@@ -462,12 +485,13 @@ static long s_lseek(u16 *a)
 	long off = (long)((u32)a[1] << 16 | a[2]);
 	if (!f)
 		return -EBADF;
-	if (!f->ip || (f->ip->d.mode & S_IFMT) == S_IFCHR)
+	if (!f->ip || ((f->ip->d.mode & S_IFMT) == S_IFCHR && (u16)f->ip->d.addr[0] >> 8 != 3))
 		return -EINVAL;
 	if (a[3] == 1)
 		off += f->off;
 	else if (a[3] == 2)
-		off += f->ip->d.size;
+		off += (f->ip->d.mode & S_IFMT) == S_IFCHR ?
+			rlsize((u16)f->ip->d.addr[0] & 0377) << 9 : f->ip->d.size;
 	else if (a[3])
 		return -EINVAL;
 	if (off < 0)
@@ -558,7 +582,7 @@ static long s_sleep(u16 *a)
 	spl(s);
 	return r ? -EINTR : 0;
 }
-static long s_sync(u16 *a) { (void)a; bflush(); return 0; }
+static long s_sync(u16 *a) { (void)a; bflush(-1); return 0; }
 
 static long s_kill(u16 *a)
 {
@@ -655,13 +679,64 @@ static long s_getmem(u16 *a)
 	return copyout(a[0], &m, sizeof m);
 }
 
+static long s_mount(u16 *a)
+{
+	char path[128], name[32];
+	struct inode *ip;
+	u16 rdev;
+	int err;
+
+	if (cur->euid)
+		return -EPERM;
+	if ((err = ustr(path, a[0], sizeof path)) < 0)
+		return err;
+	if (!(ip = namei(path, &err)))
+		return err;
+	ilock(ip);
+	rdev = (ip->d.mode & S_IFMT) == S_IFCHR ? (u16)ip->d.addr[0] : 0;
+	iunlock(ip);
+	iput(ip);
+	if (rdev >> 8 != 3 || (rdev & 0377) >= NRL)
+		return -ENODEV;
+	memset(name, 0, sizeof name);
+	if ((err = ustr(name, a[1], sizeof name)) < 0)
+		return err;
+	if (name[0] != '/')
+		return -EINVAL;
+	if (!(ip = namei(name, &err)))
+		return err;
+	ilock(ip);
+	err = (ip->d.mode & S_IFMT) != S_IFDIR ? -ENOTDIR : 0;
+	iunlock(ip);
+	if (!err)
+		err = fsmount((rdev & 0377) + 1, ip, name);
+	if (err)
+		iput(ip);
+	return err;
+}
+static long s_umount(u16 *a)
+{
+	if (cur->euid)
+		return -EPERM;
+	return a[0] < NRL ? fsumount(a[0] + 1) : -EINVAL;
+}
+static long s_getmnt(u16 *a)
+{
+	struct mnt m;
+	if (a[0] >= NRL)
+		return -EINVAL;
+	mntinfo(a[0] + 1, &m);
+	return copyout(a[1], &m, sizeof m);
+}
+
 static long s_halt(u16 *a)
 {
 	(void)a;
 	if (cur->euid)
 		return -EPERM;
-	bflush();
+	bflush(-1);
 	rpwait();
+	rlwait();
 	spl(0340);
 	printf("\nsystem halted\n");
 	for (;;)
@@ -675,7 +750,7 @@ static long (*const sysent[NSYSCALL])(u16 *) = {
 	s_geteuid, s_getgid, s_setuid, s_setgid, s_alarm, s_pause, s_sleep,
 	s_sync, s_kill, s_dup, s_dup2, s_pipe, s_ssig, s_gtty, s_stty, s_umask,
 	s_mkdir, s_rmdir, s_setpgrp, s_getproc, s_halt,
-	s_getmem,
+	s_getmem, s_mount, s_umount, s_getmnt,
 };
 
 void syscall(struct frame *f)
@@ -686,7 +761,7 @@ void syscall(struct frame *f)
 
 	if (!cur->cwd) {		/* first call of process 1 */
 		fsinit();
-		cur->cwd = iget(1);
+		cur->cwd = iget(0, 1);
 	}
 	FRAME = f;
 	memset(a, 0, sizeof a);
