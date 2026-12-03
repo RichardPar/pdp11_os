@@ -1,0 +1,171 @@
+#ifndef KERNEL_H
+#define KERNEL_H
+#include <sys/types.h>
+#include <sys/abi.h>
+#include <errno.h>
+#include <signal.h>
+
+#define NPROC 64
+#define NOFILE 16
+#define NFILE 120
+#define NINODE 80
+#define NBUF 200
+#define NTEXT 30
+#define NTTY 9		/* console + 8 DZ11 lines */
+#define NPIPE 16
+#define PIPSIZ 4096
+#define BLK 512
+#define FSBASE 256	/* disk block of filesystem block 0 */
+#define HZ 60
+
+#define USTACK 0160000u	/* user stack page, 8 KB */
+#define USTKSZ 8192u
+#define CLICKS(n) ((u16)(((u32)(n) + 63) >> 6))
+#define KSTKCL 64	/* 4 KB kernel stack */
+#define PSW (*(volatile u16 *)0177776)
+#define CPA(c) ((u32)(c) << 6)
+
+struct frame { u16 no, usp, r5, r4, r3, r2, r1, r0, pc, ps; };
+
+struct dinode {		/* 64 bytes on disk */
+	u16 mode, nlink, uid, gid;
+	u32 size, mtime;
+	u32 addr[12];	/* 9 direct, indirect, double, spare; addr[0] = rdev */
+};
+struct inode { u16 ino, ref; u8 lock, valid, text; struct dinode d; };
+
+struct text { struct inode *ip; u16 click, size, ref; };
+
+struct pipe { u16 click, rd, count; u8 readers, writers, used; };
+
+struct file {
+	u8 ref, mode, gen;	/* mode: 1 read 2 write 4 append */
+	struct inode *ip;
+	struct pipe *pipe;
+	u32 off;
+};
+
+struct proc {
+	u8 state, intr;		/* intr: sleep may be broken by a signal */
+	u16 pid, ppid, pgrp, uid, euid, gid, egid, umask;
+	const void *chan;
+	u16 sigpend, sighand[NSIG], status;
+	u16 ksp, kstk;		/* saved sp, kernel stack click */
+	struct text *text;
+	u16 dclick, dsize, sclick;	/* dsize in clicks */
+	u16 alarm, tty;		/* tty: minor + 1 */
+	u32 ticks;
+	struct inode *cwd;
+	struct file *of[NOFILE];
+	char comm[DIRSIZ];
+};
+extern struct proc proc[NPROC], *cur;
+extern u32 now;
+extern volatile u16 ticks;
+extern u8 resched;
+
+struct buf { u32 blk; u16 click; u8 flags, ref; struct buf *hash, *qnext; };
+#define B_BUSY 1
+#define B_VALID 2
+#define B_DIRTY 4
+#define B_WRITE 8	/* I/O in progress is a write */
+#define B_IO 020
+#define B_ERR 040
+
+/* low.s */
+u16 spl(u16);
+void swtch(u16 *save, u16 sp, u16 kdsa6);
+void trapret(void);
+void cpuwait(void);
+void cpuhalt(void);
+/* mem.c */
+u32 kpa(const void *);
+void pcopy(u32 dst, u32 src, u32 n);
+void pzero(u32 dst, u32 n);
+u16 memalloc(u16 clicks);
+void memfree(u16 click, u16 clicks);
+u16 memavail(void);
+u32 upa(u16 va, u16 n);
+int copyin(void *k, u16 va, u16 n);
+int copyout(u16 va, const void *k, u16 n);
+int ustrlen(u16 va, u16 max);
+int ustr(char *k, u16 va, u16 max);
+void usegs(struct proc *);
+/* proc.c */
+int sleep(const void *chan, int intr);
+void wakeup(const void *chan);
+void sched(void);
+void scheduler(void);
+void psignal(struct proc *, int);
+void pgsignal(u16 pgrp, int);
+int issig(void);
+void dosig(struct frame *);
+int fork(struct frame *);
+void exit(u16 status) __attribute__((noreturn));
+int wait(u16 ustatus);
+int exec(struct frame *, u16 path, u16 argv);
+int setbrk(u16);
+void proc0(void);
+/* trap.c, syscall.c */
+void syscall(struct frame *);
+void clock(struct frame *);
+/* bio.c */
+void binit(void);
+struct buf *getblk(u32);
+struct buf *bread(u32);
+void brelse(struct buf *);
+void bflush(void);
+/* fs.c */
+void fsinit(void);
+struct inode *iget(u16);
+struct inode *idup(struct inode *);
+void ilock(struct inode *);
+void iunlock(struct inode *);
+void iput(struct inode *);
+void iupdate(struct inode *);
+void itrunc(struct inode *);
+struct inode *ialloc(void);
+int readi(struct inode *, u32 pa, u32 off, u16 n);
+int writei(struct inode *, u32 pa, u32 off, u16 n);
+int access(struct inode *, int mode);
+struct inode *namei(const char *path, int *err);
+struct inode *nameiparent(const char *path, char *name, int *err);
+u16 dirlookup(struct inode *, const char *, u32 *off);
+int dirlink(struct inode *, const char *, u16 ino);
+int dirempty(struct inode *);
+/* file.c */
+struct file *falloc(void);
+void fclose(struct file *);
+int fileread(struct file *, u16 va, u16 n);
+int filewrite(struct file *, u16 va, u16 n);
+int mkpipe(struct file **, struct file **);
+/* tty.c, dz.c, cons.c, rp.c */
+int ttyopen(int minor, struct file *);
+int ttyread(int minor, struct file *, u32 pa, u16 n);
+int ttywrite(int minor, struct file *, u32 pa, u16 n);
+int ttyctl(int minor, int set, u16 flags);
+void ttyinput(int minor, int c);
+int ttynext(int minor);
+void ttycarrier(int minor, int on);
+void ttyhup(int minor);
+void ttyrelease(struct proc *);
+void dzinit(void);
+void dzstart(int line);
+void dzrint(void);
+void dzxint(void);
+void dzpoll(void);
+void cninit(void);
+void cnstart(void);
+void cnrint(void);
+void cnxint(void);
+void cnputc(int);
+void rpinit(void);
+void rpstart(struct buf *);
+void rpintr(void);
+void rpwait(void);
+/* printf.c */
+void printf(const char *, ...);
+void panic(const char *) __attribute__((noreturn));
+void *memcpy(void *, const void *, u16);
+void *memset(void *, int, u16);
+#endif

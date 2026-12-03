@@ -1,0 +1,241 @@
+--- a/gcc/config/pdp11/pdp11.md
++++ b/gcc/config/pdp11/pdp11.md
+@@ -144,6 +144,8 @@
+ ;; define attributes
+ ;; currently type is only fpu or arith or unknown, maybe branch later ?
+ ;; default is arith
++(define_c_enum "unspec" [UNSPEC_ASH])
++
+ (define_attr "type" "unknown,arith,fp" (const_string "arith"))
+ 
+ ;; length default is 2 bytes each
+@@ -267,10 +269,15 @@
+   else
+    output_asm_insn ("cmp\t%0,%1", exops[0]);
+   output_asm_insn ("bne\t%l0", lb);
++  /* The low words compare unsigned.  Make N^V agree with C so that
++     signed branches work too; Z and C are left alone.  */
+   if (CONST_INT_P (exops[1][1]) && INTVAL (exops[1][1]) == 0)
+-   output_asm_insn ("tst\t%0", exops[1]);
++   output_asm_insn ("tst\t%0\n\tcln", exops[1]);
+   else
+-   output_asm_insn ("cmp\t%0,%1", exops[1]);
++   {
++     output_asm_insn ("cmp\t%0,%1\n\tclv\n\tcln", exops[1]);
++     output_asm_insn ("bcc\t%l0\n\tsen", lb);
++   }
+   output_asm_label (lb[0]);
+   fputs (":\n", asm_out_file);
+ 
+@@ -289,13 +296,14 @@
+ {
+   rtx inops[4];
+   rtx exops[4][2];
+-  rtx lb[1];
++  rtx lb[1], lo[1];
+   int i;
+   
+   inops[0] = operands[0];
+   inops[1] = operands[1];
+   pdp11_expand_operands (inops, exops, 2, 4, NULL, big);
+   lb[0] = gen_label_rtx ();
++  lo[0] = gen_label_rtx ();
+ 
+   for (i = 0; i < 3; i++)
+     {
+@@ -303,19 +311,23 @@
+         output_asm_insn ("tst\t%0", exops[i]);
+       else
+         output_asm_insn ("cmp\t%0,%1", exops[i]);
+-       output_asm_insn ("bne\t%l0", lb);
++       output_asm_insn ("bne\t%l0", i == 0 ? lb : lo);
+      }
+   if (CONST_INT_P (exops[3][1]) && INTVAL (exops[3][1]) == 0)
+    output_asm_insn ("tst\t%0", exops[3]);
+   else
+    output_asm_insn ("cmp\t%0,%1", exops[3]);
++  /* All words but the first compare unsigned; see cmpsi.  */
++  output_asm_label (lo[0]);
++  fputs (":\n", asm_out_file);
++  output_asm_insn ("clv\n\tcln\n\tbcc\t%l0\n\tsen", lb);
+   output_asm_label (lb[0]);
+-   fputs (":\n", asm_out_file);
++  fputs (":\n", asm_out_file);
+ 
+   return "";
+ }
+   [(set (attr "length")
+-	(symbol_ref "pdp11_cmp_length (operands, 2)"))
++	(symbol_ref "pdp11_cmp_length (operands, 4)"))
+    (set_attr "base_cost" "0")])
+ 
+ ;; sob instruction
+@@ -1712,6 +1724,58 @@
+   [(set_attr "length" "2,4")
+    (set_attr "base_cost" "8")])
+ 
++;; Right shifts.  The count is negative, which must be hidden from the
++;; optimizers: they would treat it as a real (undefined) left shift.
++(define_insn_and_split "ashhi_neg"
++  [(set (match_operand:HI 0 "nonimmediate_operand" "=r,r")
++	(unspec:HI [(match_operand:HI 1 "general_operand" "0,0")
++		    (match_operand:HI 2 "general_operand" "rR,Qi")] UNSPEC_ASH))]
++  "TARGET_40_PLUS"
++  "#"
++  "&& reload_completed"
++  [(parallel [(set (match_dup 0)
++		   (unspec:HI [(match_dup 1) (match_dup 2)] UNSPEC_ASH))
++	      (clobber (reg:CC CC_REGNUM))])]
++  ""
++  [(set_attr "length" "2,4")
++   (set_attr "base_cost" "8")])
++
++(define_insn "*ashhi_neg_clobber"
++  [(set (match_operand:HI 0 "nonimmediate_operand" "=r,r")
++	(unspec:HI [(match_operand:HI 1 "general_operand" "0,0")
++		    (match_operand:HI 2 "general_operand" "rR,Qi")] UNSPEC_ASH))
++   (clobber (reg:CC CC_REGNUM))]
++  "TARGET_40_PLUS && reload_completed"
++  "ash\t%2,%0"
++  [(set_attr "length" "2,4")
++   (set_attr "base_cost" "8")])
++
++;; Right shifts.  The count is negative, which must be hidden from the
++;; optimizers: they would treat it as a real (undefined) left shift.
++(define_insn_and_split "ashsi_neg"
++  [(set (match_operand:SI 0 "nonimmediate_operand" "=r,r")
++	(unspec:SI [(match_operand:SI 1 "general_operand" "0,0")
++		    (match_operand:HI 2 "general_operand" "rR,Qi")] UNSPEC_ASH))]
++  "TARGET_40_PLUS"
++  "#"
++  "&& reload_completed"
++  [(parallel [(set (match_dup 0)
++		   (unspec:SI [(match_dup 1) (match_dup 2)] UNSPEC_ASH))
++	      (clobber (reg:CC CC_REGNUM))])]
++  ""
++  [(set_attr "length" "2,4")
++   (set_attr "base_cost" "8")])
++
++(define_insn "*ashsi_neg_clobber"
++  [(set (match_operand:SI 0 "nonimmediate_operand" "=r,r")
++	(unspec:SI [(match_operand:SI 1 "general_operand" "0,0")
++		    (match_operand:HI 2 "general_operand" "rR,Qi")] UNSPEC_ASH))
++   (clobber (reg:CC CC_REGNUM))]
++  "TARGET_40_PLUS && reload_completed"
++  "ashc\t%2,%0"
++  [(set_attr "length" "2,4")
++   (set_attr "base_cost" "8")])
++
+ ;; Now the expanders that produce the insns defined above. 
+ (define_expand "ashl<mode>3"
+   [(match_operand:QHSint 0 "nonimmediate_operand" "")
+@@ -1752,13 +1816,13 @@
+       operands[2] = negate_rtx (HImode, operands[2]);
+       if (<QHSint:e_mname> == E_QImode)
+         {
+-          r = copy_to_mode_reg (HImode, gen_rtx_ZERO_EXTEND (HImode, operands[1]));
+-          emit_insn (gen_aslhi_op (r, r, operands[2]));
++          r = copy_to_mode_reg (HImode, gen_rtx_SIGN_EXTEND (HImode, operands[1]));
++          emit_insn (gen_ashhi_neg (r, r, operands[2]));
+           emit_insn (gen_movqi (operands[0], gen_rtx_SUBREG (QImode, r, 0)));
+         }
+       else
+         {
+-          emit_insn (gen_asl<QHSint:hmode>_op (operands[0], operands[1], operands[2]));
++          emit_insn (gen_ash<QHSint:hmode>_neg (operands[0], operands[1], operands[2]));
+         }
+     }
+   DONE;
+@@ -1778,21 +1842,34 @@
+       if (<QHSint:e_mname> == E_QImode)
+         {
+           r = copy_to_mode_reg (HImode, gen_rtx_ZERO_EXTEND (HImode, operands[1]));
+-          emit_insn (gen_aslhi_op (r, r, operands[2]));
++          emit_insn (gen_ashhi_neg (r, r, negate_rtx (HImode, operands[2])));
+           emit_insn (gen_movqi (operands[0], gen_rtx_SUBREG (QImode, r, 0)));
+         }
+       else
+         {
+-          r = gen_reg_rtx (<QHSint:mname>);
+-          emit_insn (gen_lshiftrt<mode>_sc (r, operands[1], const1_rtx));
+           if (GET_CODE (operands[2]) != CONST_INT)
+             {
+-              n = gen_reg_rtx (HImode);
+-              emit_insn (gen_addhi3 (n, operands [2], GEN_INT (-1)));
+-              emit_insn (gen_ashr<mode>3 (operands[0], r, n));
++              /* Arithmetic shift, then clear the copies of the sign bit:
++                 x & ~((MIN >> n) << 1).  Correct for n == 0 too.  */
++              machine_mode m = <QHSint:mname>;
++              rtx c = operands[2];
++              if (!REG_P (c))
++                c = copy_to_mode_reg (HImode, c);
++              r = gen_reg_rtx (m);
++              n = force_reg (m, gen_int_mode (HOST_WIDE_INT_1U
++                                  << (GET_MODE_PRECISION (as_a <scalar_int_mode> (m)) - 1), m));
++              emit_insn (gen_ashr<mode>3 (r, force_reg (m, operands[1]), c));
++              emit_insn (gen_ashr<mode>3 (n, n, c));
++              n = expand_simple_binop (m, ASHIFT, n, const1_rtx, NULL_RTX, 1, OPTAB_DIRECT);
++              n = expand_simple_unop (m, NOT, n, NULL_RTX, 1);
++              n = expand_simple_binop (m, AND, r, n, operands[0], 1, OPTAB_DIRECT);
++              if (n != operands[0])
++                emit_move_insn (operands[0], n);
++              DONE;
+             }
+-          else
+-            emit_insn (gen_asl<QHSint:hmode>_op (operands[0], r,
++          r = gen_reg_rtx (<QHSint:mname>);
++          emit_insn (gen_lshiftrt<mode>_sc (r, operands[1], const1_rtx));
++          emit_insn (gen_ash<QHSint:hmode>_neg (operands[0], r,
+ 				  GEN_INT (1 - INTVAL (operands[2]))));
+         }
+     }
+@@ -2075,7 +2152,7 @@
+ 
+ ;; 32 bit result from 16 bit operands
+ (define_insn_and_split "mulhisi3"
+-  [(set (match_operand:SI 0 "register_operand" "=r,r")
++  [(set (match_operand:SI 0 "register_operand" "=&r,&r")
+ 	(mult:SI (sign_extend:SI (match_operand:HI 1 "register_operand" "%0,0"))
+ 	         (sign_extend:SI (match_operand:HI 2 "general_operand" "rR,Qi"))))]
+   "TARGET_40_PLUS"
+@@ -2086,16 +2163,22 @@
+ 			 (sign_extend:SI (match_dup 2))))
+ 	      (clobber (reg:CC CC_REGNUM))])]
+   ""
+-  [(set_attr "length" "2,4")])
++  [(set_attr "length" "4,6")])
+ 
+ (define_insn "mulhisi3<cc_cc>"
+-  [(set (match_operand:SI 0 "register_operand" "=r,r")
++  [(set (match_operand:SI 0 "register_operand" "=&r,&r")
+ 	(mult:SI (sign_extend:SI (match_operand:HI 1 "register_operand" "%0,0"))
+ 	      (sign_extend:SI (match_operand:HI 2 "general_operand" "rR,Qi"))))
+    (clobber (reg:CC CC_REGNUM))]
+   "TARGET_40_PLUS && reload_completed"
+-  "mul\t%2,%0"
+-  [(set_attr "length" "2,4")
++{
++  /* A HImode input tied to an SImode register pair is in the low (odd)
++     register, but MUL takes its multiplicand from the even one.  */
++  if (REGNO (operands[1]) != REGNO (operands[0]))
++    output_asm_insn ("mov\t%1,%0", operands);
++  return "mul\t%2,%0";
++}
++  [(set_attr "length" "4,6")
+    (set_attr "base_cost" "20")])
+ 
+ ;;- divide
+--- a/gcc/config/pdp11/pdp11.cc
++++ b/gcc/config/pdp11/pdp11.cc
+@@ -2126,8 +2126,9 @@
+ 	len += 2;  /* second operand extra word.  */
+     }
+ 
+-  /* Deduct one word because there is no branch at the end.  */
+-  return len - 2;
++  /* Deduct one word because there is no branch at the end; add four for
++     the condition code fixup after the low words.  */
++  return len - 2 + 8;
+ }
+ 
+ /* Prepend to CLOBBERS hard registers that are automatically clobbered

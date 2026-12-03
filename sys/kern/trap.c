@@ -1,0 +1,81 @@
+#include "kernel.h"
+
+u32 now;
+volatile u16 ticks;
+
+void trap(struct frame *);
+
+void clock(struct frame *f)
+{
+	struct proc *p;
+
+	ticks++;
+	if (cur && f->ps & 0140000)
+		cur->ticks++;
+	if (ticks % 6 == 0)
+		resched = 1;
+	if (ticks % HZ == 0) {
+		now++;
+		dzpoll();
+		for (p = proc; p < proc + NPROC; p++)
+			if (p->state != P_FREE && p->alarm && --p->alarm == 0)
+				psignal(p, SIGALRM);
+		wakeup(&now);
+	}
+}
+
+void trap(struct frame *f)
+{
+	int user = (f->ps & 0140000) != 0, sig = 0;
+
+	switch (f->no) {
+	case 0100: clock(f); break;
+	case 060: cnrint(); break;
+	case 064: cnxint(); break;
+	case 0254: rpintr(); break;
+	case 0300: dzrint(); break;
+	case 0304: dzxint(); break;
+	case 034:
+		if (!user)
+			goto bad;
+		spl(0);
+		syscall(f);
+		break;
+	case 04: sig = SIGBUS; break;
+	case 010: sig = SIGILL; break;
+	case 014: case 020: case 030: sig = SIGTRAP; break;
+	case 0244: sig = SIGFPE; break;
+	case 0250:
+		sig = SIGSEGV;
+		break;
+	default:
+	bad:
+		printf("trap %o pc %o ps %o\n", f->no, f->pc, f->ps);
+		panic("unexpected trap");
+	}
+	if (sig) {
+		if (!user) {
+			printf("mmr0 %o mmr2 %o sp %o\n", *(volatile u16 *)0177572,
+			       *(volatile u16 *)0177576, (u16)(f + 1));
+			goto bad;
+		}
+		if (f->no == 0250)
+			*(volatile u16 *)0177572 = 1;	/* re-arm error latch */
+		if (cur->sighand[sig] == 1)	/* cannot ignore a fault */
+			cur->sighand[sig] = 0;
+		psignal(cur, sig);
+	}
+	if (!user)
+		return;
+	spl(0);
+	if (cur->sigpend)
+		dosig(f);
+	if (resched) {
+		spl(0340);
+		cur->state = P_RUN;
+		sched();
+		spl(0);
+		if (cur->sigpend)
+			dosig(f);
+	}
+}

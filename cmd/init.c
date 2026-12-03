@@ -1,0 +1,84 @@
+/* Process 1: one login per line of /etc/ttys; reaps orphans; syncs. */
+#include <libc.h>
+
+#define MAX 9
+static char dev[MAX][16];
+static int pid[MAX], n;
+
+static void start(int i)
+{
+	char path[24];
+	char *av[3];
+	int fd;
+
+	if ((pid[i] = fork()) != 0)
+		return;
+	setpgrp();
+	strcpy(path, "/dev/");
+	strcat(path, dev[i]);
+	chown(path, 0, 0);
+	chmod(path, 0600);
+	if ((fd = open(path, O_RDWR)) < 0) {
+		sleep(10);
+		_exit(1);
+	}
+	dup2(fd, 0);
+	dup2(fd, 1);
+	dup2(fd, 2);
+	if (fd > 2)
+		close(fd);
+	av[0] = "getty";
+	av[1] = dev[i];
+	av[2] = NULL;
+	execv("/etc/getty", av);
+	_exit(1);
+}
+
+static void logout(int i)
+{
+	struct utmp u;
+	struct stat st;
+	char path[24];
+	int fd;
+	strcpy(path, "/dev/");
+	strcat(path, dev[i]);
+	if (stat(path, &st) < 0 || (fd = open("/etc/utmp", O_WRONLY)) < 0)
+		return;
+	memset(&u, 0, sizeof u);
+	lseek(fd, (long)(st.st_rdev & 0377) * sizeof u, 0);
+	write(fd, &u, sizeof u);
+	close(fd);
+}
+
+int main(void)
+{
+	int fd, i, p;
+
+	umask(022);
+	close(open("/etc/utmp", O_WRONLY | O_CREAT | O_TRUNC, 0644));
+	if (fork() == 0)
+		for (;;) {
+			sleep(30);
+			sync();
+		}
+	if ((fd = open("/etc/ttys", O_RDONLY)) >= 0) {
+		while (n < MAX && getline(fd, dev[n], sizeof dev[n]) >= 0)
+			if (dev[n][0] && dev[n][0] != '#')
+				n++;
+		close(fd);
+	}
+	for (i = 0; i < n; i++)
+		start(i);
+	for (;;) {
+		if ((p = wait(NULL)) < 0) {
+			sleep(1);
+			continue;
+		}
+		for (i = 0; i < n; i++)
+			if (pid[i] == p) {
+				kill(-p, SIGHUP);
+				logout(i);
+				start(i);
+			}
+	}
+}

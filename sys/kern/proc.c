@@ -1,0 +1,498 @@
+/* Processes: scheduling, sleep/wakeup, signals, fork/exec/exit/wait. */
+#include "kernel.h"
+
+#define KDSA6 (*(volatile u16 *)0172374)
+#define KTOP 0160000u
+
+struct proc proc[NPROC], *cur;
+static struct text text[NTEXT];
+static u16 schedsp, schedseg, lastpid;
+u8 resched;
+
+/* ---- scheduling ---- */
+
+/* Give up the CPU; the caller has already set cur->state. */
+void sched(void)
+{
+	u16 s = spl(0340);
+	swtch(&cur->ksp, schedsp, schedseg);
+	spl(s);
+}
+
+void scheduler(void)
+{
+	static int rr;
+	int i;
+
+	schedseg = KDSA6;
+	for (;;) {
+		spl(0340);
+		for (i = 0; i < NPROC; i++) {
+			if (++rr >= NPROC)
+				rr = 0;
+			if (proc[rr].state == P_RUN)
+				break;
+		}
+		if (i == NPROC) {
+			spl(0);
+			cpuwait();
+			continue;
+		}
+		cur = &proc[rr];
+		resched = 0;
+		usegs(cur);
+		swtch(&schedsp, cur->ksp, cur->kstk - KSTKCL);
+		cur = 0;
+		spl(0);
+	}
+}
+
+/* Returns -1 if interruptible and a signal is pending. */
+int sleep(const void *chan, int intr)
+{
+	u16 s = spl(0340);
+	int r = 0;
+
+	if (intr && issig())
+		r = -1;
+	else {
+		cur->chan = chan;
+		cur->intr = intr;
+		cur->state = P_SLEEP;
+		sched();
+		cur->chan = 0;
+		if (intr && issig())
+			r = -1;
+	}
+	spl(s);
+	return r;
+}
+
+void wakeup(const void *chan)
+{
+	struct proc *p;
+	u16 s = spl(0340);
+	for (p = proc; p < proc + NPROC; p++)
+		if (p->state == P_SLEEP && p->chan == chan) {
+			p->state = P_RUN;
+			resched = 1;
+		}
+	spl(s);
+}
+
+/* ---- signals ---- */
+
+void psignal(struct proc *p, int sig)
+{
+	u16 s;
+	if (p->state == P_FREE || p->state == P_ZOMBIE)
+		return;
+	if (p->pid == 1 && p->sighand[sig] == 0)	/* init survives */
+		return;
+	if (p->sighand[sig] == 1 && sig != SIGKILL)
+		return;
+	s = spl(0340);
+	p->sigpend |= 1u << sig;
+	if (p->state == P_SLEEP && p->intr) {
+		p->state = P_RUN;
+		resched = 1;
+	}
+	spl(s);
+}
+
+void pgsignal(u16 pgrp, int sig)
+{
+	struct proc *p;
+	if (pgrp)
+		for (p = proc; p < proc + NPROC; p++)
+			if (p->state != P_FREE && p->pgrp == pgrp)
+				psignal(p, sig);
+}
+
+int issig(void)
+{
+	return cur->sigpend != 0;
+}
+
+/* Deliver pending signals on the way back to user mode. */
+void dosig(struct frame *f)
+{
+	int sig;
+	u16 s, h, w[3];
+
+	while (cur->sigpend) {
+		for (sig = 1; !(cur->sigpend & 1u << sig); sig++)
+			;
+		s = spl(0340);
+		cur->sigpend &= ~(1u << sig);
+		spl(s);
+		h = sig == SIGKILL ? 0 : cur->sighand[sig];
+		if (h == 1)
+			continue;
+		if (h == 0)
+			exit(sig);
+		w[0] = sig;
+		w[1] = f->pc;
+		w[2] = f->ps;
+		f->usp -= 6;
+		if (f->usp & 1 || copyout(f->usp, w, 6) < 0)
+			exit(SIGSEGV);
+		f->pc = h;
+	}
+}
+
+/* ---- text segments ---- */
+
+static void textfree(struct text *t)
+{
+	struct inode *ip;
+	if (t && --t->ref == 0) {
+		memfree(t->click, t->size);
+		ip = t->ip;
+		t->ip = 0;	/* slot is reusable once iput sleeps */
+		ip->text = 0;
+		iput(ip);
+	}
+}
+
+/* Find or load the shared text of locked inode ip. */
+static struct text *textget(struct inode *ip, u16 size, int *err)
+{
+	struct text *t, *f = 0;
+
+	for (t = text; t < text + NTEXT; t++) {
+		if (t->ref && t->ip == ip) {
+			t->ref++;
+			return t;
+		}
+		if (!t->ref)
+			f = t;
+	}
+	*err = -ENOMEM;
+	if (!f)
+		return 0;
+	f->size = CLICKS(size);
+	f->click = memalloc(f->size);
+	if (!f->click)
+		return 0;
+	f->ref = 1;		/* claim before sleeping in readi */
+	f->ip = ip;
+	if (readi(ip, CPA(f->click), 16, size) != (int)size) {
+		f->ref = 0;
+		f->ip = 0;
+		memfree(f->click, f->size);
+		*err = -ENOEXEC;
+		return 0;
+	}
+	idup(ip);
+	ip->text = 1;
+	return f;
+}
+
+/* ---- fork, exec, exit, wait ---- */
+
+static struct proc *palloc(void)
+{
+	struct proc *p, *q;
+
+	for (p = proc; p < proc + NPROC; p++)
+		if (p->state == P_FREE)
+			goto found;
+	return 0;
+found:
+	memset(p, 0, sizeof *p);
+	p->kstk = memalloc(KSTKCL);
+	if (!p->kstk)
+		return 0;
+again:
+	if (++lastpid > 30000)
+		lastpid = 2;
+	for (q = proc; q < proc + NPROC; q++)
+		if (q->state != P_FREE && (q->pid == lastpid || q->pgrp == lastpid))
+			goto again;
+	p->pid = lastpid;
+	p->state = P_NEW;
+	return p;
+}
+
+/* Build the new kernel stack: user frame on top, switch context below. */
+static void kstart(struct proc *p, struct frame *f)
+{
+	u16 ctx[5];
+	u32 top = CPA(p->kstk + KSTKCL);
+
+	memset(ctx, 0, sizeof ctx);
+	ctx[4] = (u16)trapret;
+	pcopy(top - sizeof *f, kpa(f), sizeof *f);
+	pcopy(top - sizeof *f - sizeof ctx, kpa(ctx), sizeof ctx);
+	p->ksp = KTOP - sizeof *f - sizeof ctx;
+}
+
+int fork(struct frame *f)
+{
+	struct proc *p = palloc();
+	struct frame cf;
+	u16 pid, kstk;
+	int i;
+
+	if (!p)
+		return -EAGAIN;
+	pid = p->pid;
+	kstk = p->kstk;
+	*p = *cur;
+	p->state = P_NEW;
+	p->pid = pid;
+	p->kstk = kstk;
+	p->ppid = cur->pid;
+	p->sigpend = p->alarm = 0;
+	p->ticks = 0;
+	p->dclick = memalloc(p->dsize);
+	p->sclick = p->dclick ? memalloc(CLICKS(USTKSZ)) : 0;
+	if (!p->sclick) {
+		if (p->dclick)
+			memfree(p->dclick, p->dsize);
+		memfree(kstk, KSTKCL);
+		p->state = P_FREE;
+		return -ENOMEM;
+	}
+	pcopy(CPA(p->dclick), CPA(cur->dclick), CPA(p->dsize));
+	pcopy(CPA(p->sclick), CPA(cur->sclick), USTKSZ);
+	p->text->ref++;
+	idup(p->cwd);
+	for (i = 0; i < NOFILE; i++)
+		if (p->of[i])
+			p->of[i]->ref++;
+	cf = *f;
+	cf.r0 = 0;
+	cf.ps &= ~1;
+	kstart(p, &cf);
+	p->state = P_RUN;
+	return pid;
+}
+
+int exec(struct frame *f, u16 upath, u16 uargv)
+{
+	char path[128];
+	u16 hdr[8], argc, i, sp, va, need, strs, dsz, sclick = 0, dclick = 0;
+	u32 sz, spa;
+	struct inode *ip;
+	struct text *t = 0;
+	int err, len;
+
+	if ((err = ustr(path, upath, sizeof path)) < 0)
+		return err;
+	if (!(ip = namei(path, &err)))
+		return err;
+	ilock(ip);
+	err = -EACCES;
+	if ((ip->d.mode & S_IFMT) != S_IFREG || access(ip, 1) || !(ip->d.mode & 0111))
+		goto bad;
+	err = -ENOEXEC;
+	if (readi(ip, kpa(hdr), 0, 16) != 16 || hdr[0] != 0411 || !hdr[1])
+		goto bad;
+	sz = (u32)hdr[2] + hdr[3];
+	err = -ENOMEM;
+	if (sz > USTACK)
+		goto bad;
+	dsz = CLICKS(sz ? sz : 1);
+	if ((u32)hdr[1] > 30720 )	/* readi count limit */
+		goto bad;
+	if (!(t = textget(ip, hdr[1], &err)))
+		goto bad;
+	err = -ENOMEM;
+	if (!(dclick = memalloc(dsz)) || !(sclick = memalloc(CLICKS(USTKSZ))))
+		goto bad;
+	pzero(CPA(dclick), CPA(dsz));
+	pzero(CPA(sclick), USTKSZ);
+	err = -ENOEXEC;
+	if (hdr[2] > 30720 || readi(ip, CPA(dclick), 16 + (u32)hdr[1], hdr[2]) != (int)hdr[2])
+		goto bad;
+
+	/* Arguments: strings at the top, then argc, argv[], 0 below. */
+	err = -EFAULT;
+	strs = 0;
+	for (argc = 0;; argc++) {
+		if (copyin(&va, uargv + 2 * argc, 2) < 0)
+			goto bad;
+		if (!va)
+			break;
+		len = ustrlen(va, 2048);
+		if (len < 0)
+			goto bad;
+		strs += len + 1;
+		if (strs > 4096 || argc >= 255) {
+			err = -E2BIG;
+			goto bad;
+		}
+	}
+	strs = (strs + 1) & ~1;
+	need = strs + 2 * (argc + 2);
+	sp = 0 - need;
+	spa = CPA(sclick) + USTKSZ;
+	pcopy(spa - need, kpa(&argc), 2);
+	va = 0 - strs;
+	for (i = 0; i < argc; i++) {
+		u16 src;
+		if (copyin(&src, uargv + 2 * i, 2) < 0 || (len = ustrlen(src, 2048)) < 0)
+			goto bad;
+		pcopy(spa - need + 2 + 2 * i, kpa(&va), 2);
+		pcopy(spa - (u16)(0 - va), upa(src, len + 1), len + 1);
+		va += len + 1;
+	}
+
+	/* Commit. */
+	memfree(cur->dclick, cur->dsize);
+	memfree(cur->sclick, CLICKS(USTKSZ));
+	if (ip->d.mode & S_ISUID)
+		cur->euid = ip->d.uid;
+	if (ip->d.mode & S_ISGID)
+		cur->egid = ip->d.gid;
+	iunlock(ip);
+	iput(ip);
+	textfree(cur->text);
+	cur->text = t;
+	cur->dclick = dclick;
+	cur->dsize = dsz;
+	cur->sclick = sclick;
+	for (i = 1; i < NSIG; i++)
+		if (cur->sighand[i] != 1)
+			cur->sighand[i] = 0;
+	for (i = len = 0; path[i]; i++)
+		if (path[i] == '/')
+			len = i + 1;
+	memset(cur->comm, 0, DIRSIZ);
+	for (i = 0; i < DIRSIZ - 1 && path[len + i]; i++)
+		cur->comm[i] = path[len + i];
+	usegs(cur);
+	f->r1 = f->r2 = f->r3 = f->r4 = f->r5 = 0;
+	f->pc = 0;
+	f->usp = sp;
+	return 0;
+bad:
+	if (dclick)
+		memfree(dclick, dsz);
+	if (sclick)
+		memfree(sclick, CLICKS(USTKSZ));
+	iunlock(ip);
+	textfree(t);
+	iput(ip);
+	return err;
+}
+
+int setbrk(u16 end)
+{
+	u16 n = CLICKS(end), c, k;
+
+	if (end > USTACK || !n)
+		return -ENOMEM;
+	if (n == cur->dsize)
+		return 0;
+	if (!(c = memalloc(n)))
+		return -ENOMEM;
+	k = n < cur->dsize ? n : cur->dsize;
+	pcopy(CPA(c), CPA(cur->dclick), CPA(k));
+	pzero(CPA(c + k), CPA(n - k));
+	memfree(cur->dclick, cur->dsize);
+	cur->dclick = c;
+	cur->dsize = n;
+	usegs(cur);
+	return 0;
+}
+
+void exit(u16 status)
+{
+	struct proc *p;
+	int i;
+
+	if (cur->pid == 1)
+		panic("init died");
+	for (i = 0; i < NOFILE; i++)
+		if (cur->of[i]) {
+			fclose(cur->of[i]);
+			cur->of[i] = 0;
+		}
+	ttyrelease(cur);
+	iput(cur->cwd);
+	textfree(cur->text);
+	memfree(cur->dclick, cur->dsize);
+	memfree(cur->sclick, CLICKS(USTKSZ));
+	for (p = proc; p < proc + NPROC; p++) {
+		if (p->state != P_FREE && p->ppid == cur->pid) {
+			p->ppid = 1;
+			if (p->state == P_ZOMBIE)
+				wakeup(&proc[0]);
+		}
+		if (p->state != P_FREE && p->pid == cur->ppid)
+			wakeup(p);
+	}
+	cur->status = status;
+	spl(0340);
+	cur->state = P_ZOMBIE;
+	sched();
+	panic("zombie ran");
+}
+
+int wait(u16 ustatus)
+{
+	struct proc *p;
+	int kids, pid;
+
+	for (;;) {
+		kids = 0;
+		for (p = proc; p < proc + NPROC; p++) {
+			if (p->state == P_FREE || p->ppid != cur->pid || p == cur)
+				continue;
+			kids = 1;
+			if (p->state != P_ZOMBIE)
+				continue;
+			if (ustatus && copyout(ustatus, &p->status, 2) < 0)
+				return -EFAULT;
+			pid = p->pid;
+			memfree(p->kstk, KSTKCL);
+			p->state = P_FREE;
+			return pid;
+		}
+		if (!kids)
+			return -ECHILD;
+		if (sleep(cur, 1) < 0)
+			return -EINTR;
+	}
+}
+
+/* Process 1 starts as a hand-assembled stub that execs /etc/init. */
+static const u16 icode[] = {
+	0012700, 10,		/* mov $SYS_execv, r0 */
+	0104400,		/* trap 0 */
+	0000777,		/* br . */
+};
+static const struct { u16 argv[2]; char path[12]; } idata = {
+	{ 4, 0 }, "/etc/init"
+};
+void proc0(void)
+{
+	struct proc *p = palloc();
+	struct frame f;
+	u16 args[3];
+
+	/* Runs before any filesystem access: cwd is set on first run. */
+	text[0].click = memalloc(1);
+	text[0].size = 1;
+	text[0].ref = 2;	/* never freed: has no inode */
+	p->text = &text[0];
+	p->dclick = memalloc(1);
+	p->dsize = 1;
+	p->sclick = memalloc(CLICKS(USTKSZ));
+	pzero(CPA(p->dclick), 64);
+	pcopy(CPA(text[0].click), kpa(icode), sizeof icode);
+	pcopy(CPA(p->dclick), kpa(&idata), sizeof idata);
+	args[0] = 0;		/* return address slot */
+	args[1] = 4;		/* path */
+	args[2] = 0;		/* argv */
+	pcopy(CPA(p->sclick) + USTKSZ - 16, kpa(args), sizeof args);
+	memset(&f, 0, sizeof f);
+	f.usp = 0 - 16;
+	f.ps = 0170000;
+	kstart(p, &f);
+	p->umask = 022;
+	p->state = P_RUN;
+}

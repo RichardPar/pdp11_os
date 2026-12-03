@@ -1,0 +1,49 @@
+#!/bin/sh
+# Build a pdp11-aout cross toolchain (binutils + C-only GCC) in toolchain/.
+# Run by hand: `make` never invokes this.  Downloads roughly 130 MB from
+# $MIRROR, verifies GNU signatures, compiles.  No root needed.
+set -eu
+BINUTILS=2.45.1
+GCC=14.3.0
+MIRROR=${MIRROR:-https://ftp.gnu.org/gnu}
+TOP=$(cd "$(dirname "$0")/.." && pwd)
+PREFIX=$TOP/toolchain
+WORK=$TOP/toolchain-build
+JOBS=${JOBS:-$(nproc)}
+
+command -v gpgv >/dev/null || { echo "gpgv is required to verify downloads" >&2; exit 1; }
+mkdir -p "$WORK/dl" "$WORK/src" "$WORK/b-binutils" "$WORK/b-gcc"
+cd "$WORK/dl"
+fetch() { [ -f "$2" ] || { curl -fL -o "$2.part" "$1/$2"; mv "$2.part" "$2"; }; }
+fetch "$MIRROR" gnu-keyring.gpg
+for p in "binutils binutils-$BINUTILS" "gcc/gcc-$GCC gcc-$GCC"; do
+	set -- $p
+	fetch "$MIRROR/$1" "$2.tar.xz"
+	fetch "$MIRROR/$1" "$2.tar.xz.sig"
+	gpgv --keyring ./gnu-keyring.gpg "$2.tar.xz.sig" "$2.tar.xz"
+	[ -d "../src/$2" ] || tar xf "$2.tar.xz" -C ../src
+done
+# GCC miscompiles long comparisons, 32-bit multiply and some right shifts.
+PATCH=$TOP/tools/patches/gcc-$GCC-pdp11-codegen.patch
+if [ ! -f "$WORK/src/gcc-$GCC/.codegen-patched" ]; then
+	patch -d "$WORK/src/gcc-$GCC" -p1 < "$PATCH"
+	touch "$WORK/src/gcc-$GCC/.codegen-patched"
+fi
+# GMP/MPFR/MPC in-tree; this GCC script checks its own checksums.
+(cd "$WORK/src/gcc-$GCC" && ./contrib/download_prerequisites)
+
+cd "$WORK/b-binutils"
+../src/binutils-$BINUTILS/configure --target=pdp11-aout --prefix="$PREFIX" \
+	--disable-nls --disable-werror --disable-gdb --disable-gprofng
+make -j"$JOBS" MAKEINFO=true
+make install MAKEINFO=true
+
+PATH=$PREFIX/bin:$PATH; export PATH
+cd "$WORK/b-gcc"
+../src/gcc-$GCC/configure --target=pdp11-aout --prefix="$PREFIX" \
+	--enable-languages=c --without-headers --disable-nls --disable-libssp \
+	--disable-shared --disable-threads --disable-bootstrap
+rm -rf pdp11-aout/libgcc pdp11-aout/msoft-float/libgcc	# rebuild with the current compiler
+make -j"$JOBS" all-gcc all-target-libgcc MAKEINFO=true
+make install-gcc install-target-libgcc MAKEINFO=true
+echo "toolchain installed in $PREFIX"

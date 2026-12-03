@@ -1,0 +1,158 @@
+/* Kernel entry, vectors, traps, context switch.  PDP-11/70, split I/D.
+ * .data starts at kernel D address 0, where the CPU fetches vectors. */
+	PS = 0177776
+
+	.data
+	.org	04
+	.word	t4, 0340, t10, 0340, t14, 0340, t20, 0340, t24, 0340
+	.word	t30, 0340, t34, 0340
+	.org	060
+	.word	t60, 0340, t64, 0340
+	.org	0100
+	.word	t100, 0340
+	.org	0114
+	.word	t114, 0340
+	.org	0240
+	.word	t240, 0340, t244, 0340, t250, 0340, t254, 0340
+	.org	0300
+	.word	t300, 0340, t304, 0340
+	.org	0400
+
+	.text
+	.globl	start, _etext, _edata, _end, _kmain, _trap
+start:
+	mov	$0340, *$PS
+	mov	$_etext, r5
+	add	$077, r5
+	ash	$-6, r5
+	bic	$0176000, r5		/* r5 = kernel text clicks */
+	mov	$0172340, r0		/* kernel I: identity */
+	mov	$0172300, r1
+	clr	r2
+	mov	$8, r3
+1:	mov	r2, (r0)+
+	mov	$077406, (r1)+
+	add	$0200, r2
+	sob	r3, 1b
+	mov	$0172360, r0		/* kernel D: 32 KB after text */
+	mov	$0172320, r1
+	mov	r5, r2
+	mov	$8, r3
+1:	mov	r2, (r0)+
+	mov	$077406, (r1)+
+	add	$0200, r2
+	sob	r3, 1b
+	mov	$0177600, *$0172376	/* page 7: I/O page */
+	mov	r5, r2			/* page 6: stack, top 4 KB only */
+	add	$0700, r2		/* 01000 clicks of data - 0100 */
+	mov	r2, *$0172374
+	mov	$040016, *$0172334
+	mov	$025, *$0172516		/* 22-bit, kernel+user D space */
+	mov	$1, *$0177572
+	mov	$0160000, sp
+	mov	$_edata, r0
+1:	cmp	r0, $_end
+	bhis	2f
+	clrb	(r0)+
+	br	1b
+2:	mov	$040, r0		/* unused vectors -> stray */
+3:	tst	(r0)
+	bne	4f
+	mov	$tstray, (r0)
+	mov	$0340, 2(r0)
+4:	add	$4, r0
+	cmp	r0, $0400
+	blo	3b
+	mov	r5, -(sp)
+	jsr	pc, _kmain
+	halt
+
+	.macro	T num
+	mov	r0, -(sp)
+	mov	$\num, r0
+	jmp	*$common
+	.endm
+t4:	T 04
+t10:	T 010
+t14:	T 014
+t20:	T 020
+t24:	T 024
+t30:	T 030
+t34:	T 034
+t60:	T 060
+t64:	T 064
+t100:	T 0100
+t114:	T 0114
+t240:	T 0240
+t244:	T 0244
+t250:	T 0250
+t254:	T 0254
+t300:	T 0300
+t304:	T 0304
+tstray:	T 0
+
+/* Builds struct frame (kernel.h) and calls trap(&frame). */
+common:
+	mov	r1, -(sp)
+	mov	r2, -(sp)
+	mov	r3, -(sp)
+	mov	r4, -(sp)
+	mov	r5, -(sp)
+	mfpd	sp
+	mov	r0, -(sp)
+	mov	sp, r0
+	mov	r0, -(sp)
+	jsr	pc, _trap
+	tst	(sp)+
+	.globl	_trapret
+_trapret:
+	tst	(sp)+
+	bit	$0140000, 020(sp)
+	beq	1f
+	mov	$030340, *$PS		/* previous mode = user */
+	mtpd	sp
+	br	2f
+1:	tst	(sp)+
+2:	mov	(sp)+, r5
+	mov	(sp)+, r4
+	mov	(sp)+, r3
+	mov	(sp)+, r2
+	mov	(sp)+, r1
+	mov	(sp)+, r0
+	rtt
+
+/* swtch(u16 *save, u16 sp, u16 kdsa6): call at spl 7 */
+	.globl	_swtch
+_swtch:
+	mov	2(sp), r0
+	mov	4(sp), r1
+	mov	r2, -(sp)
+	mov	r3, -(sp)
+	mov	r4, -(sp)
+	mov	r5, -(sp)
+	mov	016(sp), r2
+	mov	sp, (r0)
+	mov	r2, *$0172374
+	mov	r1, sp
+	mov	(sp)+, r5
+	mov	(sp)+, r4
+	mov	(sp)+, r3
+	mov	(sp)+, r2
+	rts	pc
+
+/* u16 spl(u16 new): set priority, return the old one */
+	.globl	_spl
+_spl:
+	mov	*$PS, r0
+	bic	$0177437, r0
+	mov	2(sp), r1
+	movb	r1, *$PS
+	rts	pc
+
+	.globl	_cpuwait, _cpuhalt
+_cpuwait:
+	wait
+	rts	pc
+_cpuhalt:
+	halt
+	br	_cpuhalt

@@ -1,0 +1,81 @@
+TOP := $(CURDIR)
+include config.mk
+O := build
+
+KSRC_C := $(wildcard sys/kern/*.c sys/dev/*.c)
+KOBJ   := $O/sys/machine/low.o $O/lib/libc/mem.o $(KSRC_C:%.c=$O/%.o)	# low.o first
+LIBGCC  = $(shell $(CC) $(CPUFLAGS) -print-libgcc-file-name)
+LIBOBJ := $(patsubst %,$O/lib/libc/%.o,libc pw sys stubs mem)
+CMDS   := $(basename $(notdir $(wildcard cmd/*.c)))
+ETCBIN := init getty
+SUID   := passwd su
+PLAIN  := $(filter-out $(ETCBIN) $(SUID),$(CMDS))
+FSFILES = $(foreach c,$(ETCBIN),/etc/$c:0755=$O/cmd/$c) \
+          $(foreach c,$(SUID),/bin/$c:04755=$O/cmd/$c) \
+          $(foreach c,$(PLAIN),/bin/$c:0755=$O/cmd/$c) /bin/mv:0755=$O/cmd/cp
+HDRS   := $(shell find include sys -name '*.h') $(wildcard $(CC))
+
+all: $O/disk.img
+
+$O/cmd/cctest.o: COMMON += -w
+
+$O/%.o: %.s | check-cross
+	@mkdir -p $(@D)
+	$(AS) -o $@ $<
+$O/sys/%.o: sys/%.c $(HDRS) config.mk | check-cross
+	@mkdir -p $(@D)
+	$(CC) $(KCFLAGS) -c -o $@ $<
+$O/%.o: %.c $(HDRS) config.mk | check-cross
+	@mkdir -p $(@D)
+	$(CC) $(COMMON) -c -o $@ $<
+
+$O/unix: $(KOBJ)
+	$(LD) -z -Ttext 0 -e start -o $@ $(KOBJ) $(LIBGCC)
+# 0xde00 = 0157000 (ld -Ttext is always hex)
+$O/bootblk: $O/boot/rpboot.o
+	$(LD) -N -Ttext 0xde00 -e start -o $@ $<
+
+$O/lib/libc/stubs.s: include/sys/syscall.h
+	@mkdir -p $(@D)
+	awk '/define SYS_/ { n = substr($$2, 5); if (n == "exit") n = "_exit"; \
+	  printf "\t.globl _%s\n_%s:\tmov $$%d, r0\n\ttrap 0\n\tbcs 1f\n\trts pc\n1:\tjmp *$$cerror\n", n, n, $$3 }' $< > $@
+$O/lib/libc/stubs.o: $O/lib/libc/stubs.s
+	$(AS) -o $@ $<
+$O/libc.a: $(LIBOBJ)
+	rm -f $@
+	$(AR) rcs $@ $^
+$O/cmd/%: $O/cmd/%.o $O/lib/crt/crt0.o $O/libc.a
+	$(LD) -z -Ttext 0 -e _start -s -o $@ $O/lib/crt/crt0.o $< $O/libc.a $(LIBGCC)
+
+$O/root.fs: $(CMDS:%=$O/cmd/%) tools/mkfs.py $(wildcard etc/*)
+	python3 tools/mkfs.py $@ etc/manifest etc/initial-passwords $(FSFILES)
+$O/disk.img: $O/unix $O/bootblk $O/root.fs tools/mkdisk.py
+	python3 tools/mkdisk.py $O/bootblk $O/unix $O/root.fs $@
+
+check-cross:
+	@command -v $(CC) >/dev/null || { \
+	 echo "no cross compiler at $(CC): run tools/build-toolchain.sh or set CROSS" >&2; exit 1; }
+
+# The running system lives on run/disk.img so that a rebuild never destroys
+# users' files.  `make fresh` replaces it with the newly built image.
+run/disk.img:
+	@$(MAKE) --no-print-directory fresh
+fresh: all
+	@mkdir -p run
+	cp --sparse=always $O/disk.img run/disk.img
+run: run/disk.img
+	@[ ! $O/disk.img -nt run/disk.img ] || echo "note: build is newer than run/disk.img; 'make fresh' installs it (erases run/disk.img)"
+	$(SIMH) sim/boot.ini
+
+check-host:
+	python3 tests/test_mkdisk.py
+$O/cctest.host: cmd/cctest.c
+	@mkdir -p $(@D)
+	cc -DHOST -fwrapv -O1 -w -o $@ $<
+check: check-host all $O/cctest.host
+	python3 tests/login.py $(SIMH)
+clean:
+	rm -rf $O
+
+.SECONDARY:
+.PHONY: all run fresh check check-host check-cross clean

@@ -1,0 +1,177 @@
+/* Physical memory: allocator, copy windows, user address translation. */
+#include "kernel.h"
+
+#define KDSA ((volatile u16 *)0172360)
+#define UISD ((volatile u16 *)0177600)
+#define UDSD ((volatile u16 *)0177620)
+#define UISA ((volatile u16 *)0177640)
+#define UDSA ((volatile u16 *)0177660)
+#define WDST 0100000u	/* kernel D page 4 */
+#define WSRC 0120000u	/* kernel D page 5 */
+
+/* Free list of click ranges, sorted by address. */
+#define NMAP 128
+static struct { u16 addr, size; } map[NMAP];
+static int nmap;
+
+u16 memalloc(u16 n)
+{
+	int i;
+	for (i = 0; i < nmap; i++)
+		if (map[i].size >= n) {
+			u16 a = map[i].addr;
+			map[i].addr += n;
+			map[i].size -= n;
+			if (!map[i].size)
+				for (nmap--; i < nmap; i++)
+					map[i] = map[i + 1];
+			return a;
+		}
+	return 0;
+}
+
+void memfree(u16 a, u16 n)
+{
+	int i, j;
+	if (!n)
+		return;
+	for (i = 0; i < nmap && map[i].addr < a; i++)
+		;
+	if (i > 0 && map[i - 1].addr + map[i - 1].size == a) {
+		map[i - 1].size += n;
+		if (i < nmap && a + n == map[i].addr) {
+			map[i - 1].size += map[i].size;
+			for (nmap--; i < nmap; i++)
+				map[i] = map[i + 1];
+		}
+		return;
+	}
+	if (i < nmap && a + n == map[i].addr) {
+		map[i].addr = a;
+		map[i].size += n;
+		return;
+	}
+	if (nmap == NMAP)
+		panic("memory map full");
+	for (j = nmap++; j > i; j--)
+		map[j] = map[j - 1];
+	map[i].addr = a;
+	map[i].size = n;
+}
+
+u16 memavail(void)
+{
+	u16 t = 0;
+	int i;
+	for (i = 0; i < nmap; i++)
+		t += map[i].size;
+	return t;
+}
+
+/* Physical address of a kernel D-space object. */
+u32 kpa(const void *p)
+{
+	u16 va = (u16)p;
+	return CPA(KDSA[va >> 13]) + (va & 017777);
+}
+
+/* The windows are never used by interrupt handlers nor held across sleep. */
+void pcopy(u32 dst, u32 src, u32 n)
+{
+	while (n) {
+		u16 k = n > 8128 ? 8128 : (u16)n;
+		KDSA[4] = (u16)(dst >> 6);
+		KDSA[5] = (u16)(src >> 6);
+		memcpy((void *)(WDST + ((u16)dst & 077)),
+		       (void *)(WSRC + ((u16)src & 077)), k);
+		dst += k;
+		src += k;
+		n -= k;
+	}
+}
+
+void pzero(u32 dst, u32 n)
+{
+	while (n) {
+		u16 k = n > 8128 ? 8128 : (u16)n;
+		KDSA[4] = (u16)(dst >> 6);
+		memset((void *)(WDST + ((u16)dst & 077)), 0, k);
+		dst += k;
+		n -= k;
+	}
+}
+
+/* Translate [va, va+n) in the current user D space; 0 if invalid.
+ * Data and stack are each physically contiguous. */
+u32 upa(u16 va, u16 n)
+{
+	if (va >= USTACK) {
+		u16 o = va - USTACK;
+		if (n > USTKSZ - o)
+			return 0;
+		return CPA(cur->sclick) + o;
+	}
+	if ((u32)va + n > CPA(cur->dsize))
+		return 0;
+	return CPA(cur->dclick) + va;
+}
+
+int copyin(void *k, u16 va, u16 n)
+{
+	u32 pa = upa(va, n);
+	if (!pa)
+		return -EFAULT;
+	pcopy(kpa(k), pa, n);
+	return 0;
+}
+
+int copyout(u16 va, const void *k, u16 n)
+{
+	u32 pa = upa(va, n);
+	if (!pa)
+		return -EFAULT;
+	pcopy(pa, kpa(k), n);
+	return 0;
+}
+
+/* Length of a user string, or -1 if it faults or is not < max. */
+int ustrlen(u16 va, u16 max)
+{
+	u16 n;
+	for (n = 0; n < max; n++) {
+		u32 pa = upa(va + n, 1);
+		if (!pa)
+			return -1;
+		KDSA[5] = (u16)(pa >> 6);
+		if (!*(volatile char *)(WSRC + ((u16)pa & 077)))
+			return n;
+	}
+	return -1;
+}
+
+int ustr(char *k, u16 va, u16 max)
+{
+	int n = ustrlen(va, max);
+	if (n < 0)
+		return -EFAULT;
+	return copyin(k, va, n + 1);
+}
+
+static void seg(volatile u16 *sa, volatile u16 *sd, u16 click, u16 size, u16 acc, int np)
+{
+	while (np--) {
+		u16 n = size > 128 ? 128 : size;
+		*sa++ = click;
+		*sd++ = n ? (n - 1) << 8 | acc : 0;
+		click += 128;
+		size -= n;
+	}
+}
+
+/* Load the user segmentation registers for p. */
+void usegs(struct proc *p)
+{
+	seg(UISA, UISD, p->text->click, p->text->size, 02, 8);
+	seg(UDSA, UDSD, p->dclick, p->dsize, 06, 7);
+	seg(UDSA + 7, UDSD + 7, p->sclick, 128, 06, 1);
+}

@@ -1,0 +1,174 @@
+/* Open files and pipes. */
+#include "kernel.h"
+
+#define MAXIO 30720u	/* counts must fit a positive int */
+
+static struct file file[NFILE];
+static struct pipe pipes[NPIPE];
+
+struct file *falloc(void)
+{
+	struct file *f;
+	for (f = file; f < file + NFILE; f++)
+		if (!f->ref) {
+			memset(f, 0, sizeof *f);
+			f->ref = 1;
+			return f;
+		}
+	return 0;
+}
+
+void fclose(struct file *f)
+{
+	struct pipe *p;
+	struct inode *ip;
+	if (--f->ref)
+		return;
+	ip = f->ip;
+	p = f->pipe;
+	if (p) {
+		if (f->mode & 1)
+			p->readers--;
+		else
+			p->writers--;
+		wakeup(p);
+		if (!p->readers && !p->writers) {
+			memfree(p->click, PIPSIZ / 64);
+			p->used = 0;
+		}
+	}
+	if (ip)
+		iput(ip);
+}
+
+int mkpipe(struct file **r, struct file **w)
+{
+	struct pipe *p;
+	for (p = pipes; p < pipes + NPIPE && p->used; p++)
+		;
+	if (p == pipes + NPIPE || !(*r = falloc()))
+		return -ENFILE;
+	if (!(*w = falloc())) {
+		(*r)->ref = 0;
+		return -ENFILE;
+	}
+	if (!(p->click = memalloc(PIPSIZ / 64))) {
+		(*r)->ref = (*w)->ref = 0;
+		return -ENOMEM;
+	}
+	p->used = p->readers = p->writers = 1;
+	p->rd = p->count = 0;
+	(*r)->pipe = (*w)->pipe = p;
+	(*r)->mode = 1;
+	(*w)->mode = 2;
+	return 0;
+}
+
+static int piperead(struct pipe *p, u32 pa, u16 n)
+{
+	u16 done = 0, k;
+	while (!p->count) {
+		if (!p->writers)
+			return 0;
+		if (sleep(p, 1) < 0)
+			return -EINTR;
+	}
+	while (done < n && p->count) {
+		k = PIPSIZ - p->rd;
+		if (k > p->count)
+			k = p->count;
+		if (k > n - done)
+			k = n - done;
+		pcopy(pa + done, CPA(p->click) + p->rd, k);
+		p->rd = (p->rd + k) & (PIPSIZ - 1);
+		p->count -= k;
+		done += k;
+	}
+	wakeup(p);
+	return done;
+}
+
+static int pipewrite(struct pipe *p, u32 pa, u16 n)
+{
+	u16 done = 0, k, wr;
+	while (done < n) {
+		if (!p->readers) {
+			psignal(cur, SIGPIPE);
+			return -EPIPE;
+		}
+		if (p->count == PIPSIZ) {
+			if (sleep(p, 1) < 0)
+				return done ? (int)done : -EINTR;
+			continue;
+		}
+		wr = (p->rd + p->count) & (PIPSIZ - 1);
+		k = PIPSIZ - p->count;
+		if (k > PIPSIZ - wr)
+			k = PIPSIZ - wr;
+		if (k > n - done)
+			k = n - done;
+		pcopy(CPA(p->click) + wr, pa + done, k);
+		p->count += k;
+		done += k;
+		wakeup(p);
+	}
+	return done;
+}
+
+int fileread(struct file *f, u16 va, u16 n)
+{
+	u32 pa;
+	u16 dev;
+	int r;
+	if (n > MAXIO)
+		n = MAXIO;
+	if (!(f->mode & 1))
+		return -EBADF;
+	if (!(pa = upa(va, n)))
+		return -EFAULT;
+	if (!n)
+		return 0;
+	if (f->pipe)
+		return piperead(f->pipe, pa, n);
+	if ((f->ip->d.mode & S_IFMT) == S_IFCHR) {
+		dev = (u16)f->ip->d.addr[0];
+		return dev >> 8 == 1 ? ttyread(dev & 0377, f, pa, n) : 0;
+	}
+	ilock(f->ip);
+	r = readi(f->ip, pa, f->off, n);
+	if (r > 0)
+		f->off += r;
+	iunlock(f->ip);
+	return r;
+}
+
+int filewrite(struct file *f, u16 va, u16 n)
+{
+	u32 pa;
+	u16 dev;
+	int r;
+	if (n > MAXIO)
+		n = MAXIO;
+	if (!(f->mode & 2))
+		return -EBADF;
+	if (!(pa = upa(va, n)))
+		return -EFAULT;
+	if (!n)
+		return 0;
+	if (f->pipe)
+		return pipewrite(f->pipe, pa, n);
+	if ((f->ip->d.mode & S_IFMT) == S_IFCHR) {
+		dev = (u16)f->ip->d.addr[0];
+		return dev >> 8 == 1 ? ttywrite(dev & 0377, f, pa, n) : (int)n;
+	}
+	ilock(f->ip);
+	if (cur->euid)
+		f->ip->d.mode &= ~(S_ISUID | S_ISGID);
+	if (f->mode & 4)
+		f->off = f->ip->d.size;
+	r = writei(f->ip, pa, f->off, n);
+	if (r > 0)
+		f->off += r;
+	iunlock(f->ip);
+	return r;
+}

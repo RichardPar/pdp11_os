@@ -1,0 +1,207 @@
+#!/usr/bin/env python3
+"""Boot a copy of build/disk.img in simh; log in on the console and several
+DZ11 lines at once; exercise the system; halt; check the filesystem."""
+import os, pty, re, shutil, socket, subprocess, sys, tempfile, time
+
+simh = os.path.abspath(sys.argv[1])
+verbose = '-v' in sys.argv
+tmp = tempfile.mkdtemp(prefix='pdp11os-')
+disk = f'{tmp}/disk.img'
+subprocess.run(['cp', '--sparse=always', 'build/disk.img', disk], check=True)
+with socket.socket() as s:
+    s.bind(('127.0.0.1', 0))
+    port = s.getsockname()[1]
+ini = open('sim/boot.ini').read().replace('run/disk.img', disk).replace(':2311', f':{port}')
+open(f'{tmp}/boot.ini', 'w').write(ini)
+sim = None
+passed = 0
+
+class Line:
+    def __init__(self, name):
+        self.name, self.buf, self.log = name, b'', b''
+    def expect(self, pat, timeout=30):
+        end = time.time() + timeout
+        while True:
+            m = re.search(pat, self.buf)
+            if m:
+                self.buf = self.buf[m.end():]
+                return m
+            if time.time() > end:
+                raise AssertionError(f'{self.name}: no {pat!r}; got ...{self.buf[-600:]!r}')
+            d = self.recv()
+            if verbose and d:
+                print(self.name, d)
+            self.buf += d
+            time.sleep(0.01)
+    def cmd(self, c, pat=None, timeout=60):
+        """Run a command; return its output up to the next prompt."""
+        self.send(c + '\r')
+        self.expect(re.escape(c.encode()) + rb'\r*\n')
+        out = self.expect(rb'(?s)(.*?)(?:^|(?<=\n))[$#] $', timeout).group(1).decode()
+        if pat is not None:
+            check(f'{self.name}: {c}', re.search(pat, out), out)
+        return out
+    def login(self, user, pw):
+        self.expect(rb'login: ')
+        self.send(user + '\r')
+        self.expect(rb'Password: ')
+        self.send(pw + '\r')
+
+class Console(Line):
+    def __init__(self):
+        super().__init__('console')
+        self.fd, slave = pty.openpty()  # simh wants a terminal for console input
+        self.p = subprocess.Popen([simh, f'{tmp}/boot.ini'], stdin=slave, stdout=slave,
+                                  stderr=slave, start_new_session=True)
+        os.close(slave)
+        os.set_blocking(self.fd, False)
+    def recv(self):
+        try:
+            return os.read(self.fd, 4096)
+        except OSError:                 # nothing yet, or simh has gone
+            return b''
+    def send(self, s):
+        os.write(self.fd, s.encode())
+
+class Tel(Line):
+    def __init__(self, name):
+        super().__init__(name)
+        self.s = socket.create_connection(('127.0.0.1', port))
+        self.s.setblocking(False)
+        self.raw = b''
+    def recv(self):
+        try:
+            self.raw += self.s.recv(4096)
+        except BlockingIOError:
+            pass
+        # strip telnet IAC WILL/WONT/DO/DONT x
+        d = re.sub(rb'\xff[\xfb-\xfe].', b'', self.raw, flags=re.S)
+        i = d.find(b'\xff')
+        self.raw = d[i:] if i >= 0 else b''
+        return (d[:i] if i >= 0 else d).replace(b'\0', b'')
+    def send(self, s):
+        self.s.sendall(s.encode())
+    def close(self):
+        self.s.close()
+
+def check(what, ok, detail=''):
+    global passed
+    if not ok:
+        raise AssertionError(f'{what}: {detail!r}')
+    passed += 1
+    print('ok  ', what)
+
+def main():
+    global sim
+    con = sim = Console()
+    con.expect(rb'mem 4088 KB')
+    con.login('root', 'root')
+    con.expect(rb'Welcome')
+    con.expect(rb'# $')
+    check('console root login', True)
+
+    ls = [Tel(f'line{i}') for i in range(4)]
+    for l in ls:
+        l.expect(rb'login: ')
+        l.buf = b'login: '
+    for l in ls:                        # interleaved on purpose
+        l.login('guest', 'guest')
+    for l in ls:
+        l.expect(rb'\$ $')
+    check('four simultaneous serial logins', True)
+    a, b, c, d = ls
+    out = con.cmd('who')
+    check('who shows five sessions', out.count('guest') == 4 and 'root' in out, out)
+
+    a.cmd('id', r'uid=10\(guest\) gid=10 euid=10')
+    a.cmd('pwd', r'^/home/guest')
+    a.cmd('cat /etc/shadow', 'permission denied')
+    a.cmd('echo hi > /etc/x', 'permission denied')
+    a.cmd('halt', 'not permitted')
+    a.cmd('kill 1', 'not permitted')
+    a.cmd('echo one two > f; cat < f | wc', r'1 +2 +8')
+    a.cmd('echo three >> f; cat f | grep three', 'three')
+    a.cmd("echo 'a  b' \"*\" /etc/pass*", r'a  b \* /etc/passwd')
+    a.cmd('false || echo no && echo yes', r'no\r*\nyes')
+    a.cmd('ls -l /bin/passwd', r'-rwsr-xr-x')
+    a.cmd('echo echo script $$ > s; sh s', r'script \d+')
+    a.cmd('mkdir d; cp f d; mv d/f d/g; ls d; rm d/g; rmdir d; ls', r'(?s)^g\r*\nf\r*\ns')
+    b.cmd('echo mine > /tmp/b', r'^$')
+    con.cmd('echo r > /tmp/r', r'^$')
+    b.cmd('rm /tmp/r', 'not permitted')
+    b.cmd('date', r'20\d\d')
+
+    out = b.cmd('cctest').replace('\r', '')
+    want = subprocess.run(['build/cctest.host'], capture_output=True, text=True).stdout
+    check('compiler self-test matches the host (%d operations)' % want.count('\n'), out == want, out)
+
+    ls3 = [a, b, c]
+    for l in ls3:                       # concurrent kernel stress
+        l.send('stress\r')
+    for l in ls3:
+        l.expect(rb'stress: all passed', 180)
+        l.expect(rb'\$ $')
+    check('three concurrent stress runs', True)
+
+    d.send('sleep 100\r')
+    time.sleep(0.5)
+    d.send('\x03')
+    d.expect(rb'\^C\r*\n\$ $', 10)
+    check('^C interrupts the foreground job', True)
+    d.send('echo xx\x7f\x7fok\r')
+    d.expect(rb'\nok\r*\n\$ $', 10)
+    check('line editing', True)
+
+    d.cmd('sleep 500 &')
+    d.close()                           # drop the line
+    time.sleep(3)
+    out = con.cmd('who')
+    check('hangup ends the session', out.count('guest') == 3, out)
+    out = con.cmd('ps')
+    check('hangup kills its jobs', 'sleep' not in out.replace('sleep 100', ''), out)
+    d = Tel('line3b')
+    d.login('guest', 'wrong')
+    d.expect(rb'Login incorrect')
+    d.login('nobody', 'guest')
+    d.expect(rb'Login incorrect')
+    check('bad logins rejected', True)
+
+    c.send('passwd\r')
+    for p, r in ((rb'Old password: ', 'guest'), (rb'New password: ', 'sekrit9'), (rb'Again: ', 'sekrit9')):
+        c.expect(p)
+        c.send(r + '\r')
+    c.expect(rb'password changed')
+    c.expect(rb'\$ $')
+    c.send('exit\r')
+    c.login('guest', 'guest')
+    c.expect(rb'Login incorrect')
+    c.login('guest', 'sekrit9')
+    c.expect(rb'\$ $')
+    check('passwd changes the password', True)
+    c.send('su\r')
+    c.expect(rb'Password: ')
+    c.send('root\r')
+    c.expect(rb'# $')
+    c.cmd('id', r'uid=0\(root\)')
+    con.cmd('ls -l /etc/shadow', r'-rw------- +1 root')
+
+    con.send('halt\r')
+    con.expect(rb'system halted')
+    time.sleep(0.5)
+    sim.p.kill()
+    sim.p.wait()
+    r = subprocess.run([sys.executable, 'tools/fsck.py', disk], capture_output=True, text=True)
+    check('fsck after halt: ' + r.stdout.strip().split('\n')[-1], r.returncode == 0, r.stdout + r.stderr)
+
+try:
+    main()
+    print(f'login test: all {passed} checks passed')
+except AssertionError as e:
+    print('FAIL', e)
+    if sim:
+        print('console tail:', (sim.buf + sim.recv())[-800:])
+    sys.exit(1)
+finally:
+    if sim:
+        sim.p.kill()
+    shutil.rmtree(tmp)
