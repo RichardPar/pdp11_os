@@ -680,6 +680,50 @@ def script():
     con.send('\x03')
     con.expect(rb'\^C\r*\n# $', 10)
     sh('echo alive', 'alive\n')
+    # command substitution and word splitting
+    sh('echo `echo a b` $(echo c)d "$(echo "x  y")" $(echo "x  y")', 'a b cd x  y x y\n')
+    sh('x=$(echo p q; echo r); echo "$x"; for i in $x; do echo [$i]; done', 'p q\nr\n[p]\n[q]\n[r]\n')
+    sh('echo $(echo $(echo deep; echo `echo er`)) "$(echo ";)")"', 'deep er ;)\n')
+    sh('x=$(false); echo $?; x=$(true); echo $?; echo a$(true)b', '1\n0\nab\n')
+    sh('x="a b"; y=$x; echo "$y"; [ -z $(true) ]; echo $?', 'a b\n0\n')
+    sh("echo '$(echo no)' \\`no\\`", '$(echo no) `no`\n')
+    sh('i=0; while [ $i -lt 5 ]; do i=$(expr $i + 1); done; echo $i', '5\n')
+    sh('if [ $(whoami) = root ]; then echo yes; fi', 'yes\n')
+    sh('x=$(for i in 1 2; do echo $i; done); echo $x', '1 2\n')
+    out = con.cmd('echo $(echo unclosed')
+    check('unclosed substitution', 'unmatched' in out, out)
+    # expr
+    for e, r in (('7 + 3 "*" 2', 13), ('"(" 7 + 3 ")" "*" 2', 20), ('100000 "*" 3', 300000), ('-7 / 2', -3),
+                 ('17 % 5', 2), ('3 "<" 10', 1), ('abc = abc', 1), ('b ">" a', 1), ('0 "|" x', 'x'), ('5 - 5', 0)):
+        sh(f'expr {e}; echo $?', f'{r}\n{int(r == 0)}\n')
+    con.cmd('expr 1 / 0; expr 1 +; expr a + 1; echo $?', r'division(?s:.*)argument(?s:.*)number(?s:.*)2')
+    # case
+    put('/tmp/c', 'case $1 in', 'a|b) echo ab;;', '*.c) echo C source', 'echo two ;;', '"*") echo star;;',
+        '"") echo empty;;', '(x?) if true; then echo x2; fi;;', '*) echo other', 'esac')
+    sh('for i in a b f.c "*" "" xy zz; do sh /tmp/c "$i"; done', 'ab\nab\nC source\ntwo\nstar\nempty\nx2\nother\n')
+    sh('p="a*"; case abc in $p) echo m;; esac; case abc in "$p") echo m;; *) echo n;; esac', 'm\nn\n')
+    sh('case x in y) echo no;; esac; echo $?; case x in x) false;; esac; echo $?', '0\n1\n')
+    sh('for i in 1 2 3; do case $i in 2) break;; esac; echo $i; done', '1\n')
+    for c in ('case x in x) echo q', ';; echo x', 'case x y) esac', 'true | fi', 'echo x | ; true', 'done | cat',
+              'if true; then echo x; fi echo x'):
+        con.send(c + '\r')
+        con.expect(re.escape(c.encode()) + rb'\r*\n')
+        out = con.expect(rb'(?s)(.*?)(?:[#>] )$').group(1).decode()
+        con.send('\x03')
+        con.expect(rb'\^C\r*\n# $')
+        check(f'nothing run: {c}', 'x\r' not in out and 'q\r' not in out, out)
+    # pipes and & on compound commands
+    sh('for i in c a b; do echo $i; done | while read x; do echo [$x]; done | cat', '[c]\n[a]\n[b]\n')
+    sh('cat /etc/passwd | while read l; do n=$(expr 0$n + 1); echo $n; done | wc', con.cmd(
+        "cat /etc/passwd | while read l; do echo x; done | wc").replace('\r', ''))
+    sh('echo hi | if read x; then echo got $x; fi > /tmp/g; cat /tmp/g', 'got hi\n')
+    sh('true | if false; then :; else false; fi; echo $?', '1\n')
+    con.cmd('for i in 1 2; do sleep 1; echo $i; done > /tmp/bg & wait; cat /tmp/bg', r'^\d+\r*\n1\r*\n2\r*\n$')
+    con.send('while true; do echo y; done | cat > /dev/null\r')
+    time.sleep(2)
+    con.send('\x03')
+    con.expect(rb'\^C\r*\n# $', 10)
+    sh('echo still here', 'still here\n')
     # test
     for c, r in (('-f /etc/passwd', 0), ('-d /etc', 0), ('-f /etc', 1), ('-e /none', 1), ('-s /dev/null', 1),
                  ('-z ""', 0), ('-n ""', 1), ('abc', 0), ('""', 1), ('', 1), ('a = a', 0), ('a != a', 1),

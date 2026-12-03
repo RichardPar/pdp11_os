@@ -73,7 +73,7 @@ becomes the root. When the root is an RL pack, an RP06 cannot be mounted.
 `NAME=value` sets a variable, `$NAME` or `${NAME}` uses it, `export NAME` (or
 `export NAME=value`) passes it to programs, and `NAME=value command` sets it for
 one command. `env` prints the environment, `set` all variables; `unset` removes
-them. Values are not split into words. Login sets `HOME`, `USER`, `SHELL`,
+them. Unquoted values are split into words; write `"$x"` to keep one whole. Login sets `HOME`, `USER`, `SHELL`,
 `PATH` and `TERM`, and the login shell then reads `~/.profile`; `. file` reads
 any other. `su` starts with a clean environment, so a user's `PATH` never
 reaches root.
@@ -84,13 +84,17 @@ reaches root.
     while cmd; do ...; done            # or until
     for x in a b *.c; do ...; done     # without `in`: the script's arguments
     while read a b; do ...; done < file
+    case $x in a|b) ...;; *.c) ...;; *) ...;; esac
+    i=$(expr $i + 1)                   # or `expr $i + 1`
 
 Also `break [n]`, `continue [n]`, `shift`, `exit n`, `true`, `false`, `:`, and
 `test` or `[ ]` (`-e -f -d -s -r -w -x -n -z = != -eq -ne -lt -le -gt -ge ! -a -o`).
-Arguments are `$0`-`$9`, `$#`, `$*` and `"$@"`. Redirecting a whole `if` or loop
-runs it in a child, so variables it sets are lost. Not supported: `case`,
-functions, command substitution, arithmetic, and pipes into or out of a loop.
-One construct may be up to about 5000 characters.
+Arguments are `$0`-`$9`, `$#`, `$*` and `"$@"`. Loops, `if` and `case` can be
+redirected, piped or run with `&`; they then run in a child, so variables set
+there are lost. `expr` does 32-bit arithmetic (quote `*`, `<`, `>`, `|`, `(`).
+Not supported: functions, `( )` subshells, `$(( ))`, `[a-z]` patterns, `2>` and
+here-documents. One construct may be up to about 5000 characters, one word 590,
+and one command's words 4000 together.
 
 `/etc/rc` runs at boot as root, before any login; ^C on the console stops it.
 
