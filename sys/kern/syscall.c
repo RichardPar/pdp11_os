@@ -181,8 +181,11 @@ static long s_open(u16 *a)
 		else if (dev >> 8 == 3)
 			err = diskopen(dev & 0377, acc);
 		else if (dev >> 8 == 4) {
-			if (!(err = netopen()))
+			if (!(err = netopen(f)))
 				f->mode |= 010;
+		} else if (dev >> 8 == 5) {
+			if (!(err = ptyopen(dev & 0377)))
+				f->mode |= 020;
 		} else if (dev >> 8 != 2)
 			err = -ENODEV;
 	}

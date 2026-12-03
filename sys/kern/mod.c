@@ -12,7 +12,7 @@
 extern char etext[], end[];
 
 static const struct module *mod;
-static u8 busy, isopen;
+static u8 busy, isopen;		/* isopen: how many opens */
 static u16 click, tclicks, oldpage, tsize, dsize;
 
 /* Fletcher sum of the kernel text: tools/mkmod.py does the same. */
@@ -107,8 +107,8 @@ int modstat(struct modinfo *m)
 		m->name[i] = mod->name[i];
 	m->text = tsize;
 	m->data = dsize;
-	m->open = isopen;
 	mod->info(m);
+	m->open = isopen;
 	return 0;
 }
 
@@ -120,24 +120,28 @@ void modintr(void)
 		printf("stray interrupt, vector 120\n");
 }
 
-/* ---- /dev/eth0: one opener at a time; a read or write is one frame ---- */
+/* ---- /dev/eth0: each opener gets its own copy of every frame received;
+ * a read or write is one frame ---- */
 
-int netopen(void)
+int netopen(struct file *f)
 {
-	int err;
+	int r;
 	if (!mod)
 		return -ENODEV;
-	if (busy || isopen)
+	if (busy)
 		return -EBUSY;
-	isopen = 1;
-	if ((err = mod->open()))
-		isopen = 0;
-	return err;
+	busy = 1;			/* the module may sleep starting the card */
+	if ((r = mod->open()) >= 0) {
+		f->gen = r;
+		isopen++;
+	}
+	busy = 0;
+	return r < 0 ? r : 0;
 }
-void netclose(void)
+void netclose(struct file *f)
 {
-	mod->close();
-	isopen = 0;
+	mod->close(f->gen);
+	isopen--;
 }
-int netread(u32 pa, u16 n) { return mod->read(pa, n); }
+int netread(struct file *f, u32 pa, u16 n) { return mod->read(f->gen, pa, n); }
 int netwrite(u32 pa, u16 n) { return mod->write(pa, n); }

@@ -7,7 +7,7 @@ int main(int argc, char **argv)
 
 	if (!strcmp(me, "lsmod")) {
 		if (getmod(&m) == 0)
-			printf("%s: text %u, data %u%s\n", m.name, m.text, m.data, m.open ? ", in use" : "");
+			printf("%s: text %u, data %u, %u open\n", m.name, m.text, m.data, m.open);
 		return 0;
 	}
 	if (!strcmp(me, "modunload")) {

@@ -24,6 +24,7 @@ void kmain(u16 tclicks, u16 dev)
 	rlinit();
 	klinit();
 	dzinit();
+	ptyinit();
 	proc0();
 	printf("free %lu KB\n", (u32)memavail() >> 4);
 	*(volatile u16 *)0177546 = 0100;	/* KW11-L clock interrupts */

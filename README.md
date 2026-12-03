@@ -70,8 +70,8 @@ far, for the DEUNA/DELUA (17774510, vector 120). As root, or in `/etc/rc`:
     ether listen                  # show frames as they arrive
     ether send 02:00:00:00:00:01 hello
 
-`/dev/eth0` carries raw Ethernet frames: one per `read` or `write`, one opener
-at a time. There is no TCP/IP yet. One module can be loaded at a time.
+`/dev/eth0` carries raw Ethernet frames: one per `read` or `write`. Up to four
+programs may have it open; each gets its own copy of every frame received. One module can be loaded at a time.
 
 `make run INI=sim/net.ini` starts simh with the card. simh must have been built
 with Ethernet support (its makefile does that if `libpcap-dev` is installed);
@@ -82,6 +82,24 @@ module` (see `sys/kern/kernel.h` and `xu.c`); it is installed as
 `/lib/NAME.mod`. Vector 120 is the only one passed to modules so far. A module may call any
 global kernel function. It is linked for one kernel and refused by any other;
 `make upgrade` installs both together. Limits: 8 KB text, 3 KB data.
+
+## TCP/IP and telnet logins
+
+`/etc/net` holds this machine's address, netmask and gateway, one to a line;
+the defaults suit simh's NAT network. `make upgrade` keeps your copy. Then, as
+root or in `/etc/rc`:
+
+    modload /lib/xu.mod && netd   # the network daemon: ping and telnet
+    ping 10.0.2.2
+
+`netd` answers ARP and ping and takes telnet connections on port 23: each gets
+a login on one of the pseudo-terminals `ttyp0`-`ttyp3`, so four at once; a
+fifth is refused. Logging out closes the connection, and losing the connection
+hangs up the session. With `sim/net.ini`, simh forwards nothing: add
+`attach xu nat:tcp=2323:10.0.2.15:23` and use `telnet localhost 2323`.
+
+Limits: no UDP, DNS or outgoing connections. Telnet sends passwords in clear.
+Segments that arrive out of order are dropped and sent again by the other end.
 
 ## Looking at the system
 

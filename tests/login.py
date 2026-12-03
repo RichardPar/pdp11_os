@@ -55,7 +55,14 @@ if '--net' in sys.argv:       # a DELUA, joined to a UDP socket here if simh has
             xuport = u.getsockname()[1]
         xu += f'attach xu udp:{xuport}:127.0.0.1:{net.getsockname()[1]}\n'
     nonet = ini
+    if '--nat' in sys.argv:
+        with socket.socket() as u:
+            u.bind(('127.0.0.1', 0))
+            telport = u.getsockname()[1]
+        xu = re.sub(r'attach xu .*', f'attach xu nat:tcp={telport}:10.0.2.15:23', xu)
     ini = re.sub(r'(?m)^boot ', xu + 'boot ', ini)
+if '--tcp' in sys.argv:       # it times retransmission; simh's idling stalls the clock
+    ini = ini.replace('set cpu idle', 'set cpu noidle')
 open(f'{tmp}/boot.ini', 'w').write(ini)
 sim = None
 passed = 0
@@ -349,7 +356,7 @@ def serial():
           out.count('guest') == len(ls), out)
     out = con.cmd('ps')
     check('ps names the lines; no process for absent ones',
-          all(f'ttyS{i}' in out for i in (1, 2, 3)) and out.count(' init') == (8 if both else 2), out)
+          all(f'ttyS{i}' in out for i in (1, 2, 3)) and out.count(' init') == (8 if both else 2) + 4, out)   # + one waiting on each ttyp
     for l in ls:
         l.cmd('ls -l /bin > f$$; cat f$$ | wc; rm f$$', r'\d+ +\d+ +\d+')
     for l in ls[-3:]:
@@ -1019,7 +1026,7 @@ def nettest():
             r'no such file(?s:.*)passwd: not a module(?s:.*)ls: not a module(?s:.*)etc: not a module')
     con.cmd('mem > /tmp/m1; for i in 1 2 3 4 5; do modload /lib/xu.mod; modunload; done; mem > /tmp/m2; lsmod', '^$')
     con.cmd('grep -i free /tmp/m1 > /tmp/f1; grep -i free /tmp/m2 > /tmp/f2; cat /tmp/f1 /tmp/f2 | sort -u | wc', r'^ +1 ')
-    con.cmd('modload /lib/xu.mod; modload /lib/xu.mod; lsmod', r'^modload: /lib/xu.mod: a module is already loaded\r*\nxu: text \d+, data \d+\r*\n$')
+    con.cmd('modload /lib/xu.mod; modload /lib/xu.mod; lsmod', r'^modload: /lib/xu.mod: a module is already loaded\r*\nxu: text \d+, data \d+, 0 open\r*\n$')
     con.cmd('ether', r'^xu: 08:00:2b:01:02:03, 0 received, 0 sent, 0 errors')
     g = Tel('guest')
     g.login('guest', 'guest')
@@ -1030,10 +1037,11 @@ def nettest():
     r = Tel('root2')
     r.login('root', 'root')
     r.expect(rb'# $')
-    r.cmd('modunload; ether listen 1; lsmod', r'modunload: busy(?s:.*)/dev/eth0: busy(?s:.*)in use')
+    out = r.cmd('for i in 1 2 3; do ether listen > /dev/null & done; sleep 1; lsmod; modunload; ether listen 1', r'4 open(?s:.*)modunload: busy(?s:.*)/dev/eth0: busy')
+    r.cmd('kill ' + ' '.join(re.findall(r'(?m)^(\d+)\r*$', out)) + '; sleep 1; lsmod', r'1 open')
     con.send('\x03')
     con.expect(rb'# $')
-    r.cmd('modunload; modload /lib/xu.mod; lsmod', r'^xu: text \d+, data \d+\r*\n$')
+    r.cmd('modunload; modload /lib/xu.mod; lsmod', r'^xu: text \d+, data \d+, 0 open\r*\n$')
     me, peer = bytes.fromhex('08002b010203'), bytes.fromhex('020000000001')
     if not wire:
         print('skip  frames on the wire: this simh has no Ethernet support')
@@ -1056,6 +1064,7 @@ def nettest():
             check(f'frame {n} sent', f[:60] == (peer + me + b'\x88\xb5' + b'hello%d' % n).ljust(60, b'\0'), f)
         def send(dst, text, size=60):
             net.sendto((dst + peer + b'\x88\xb5' + text).ljust(size, b'\0'), ('127.0.0.1', xuport))
+        r.cmd('ether listen 43 > /tmp/copy &', r'^\d+')
         con.send('ether listen 43\r')
         time.sleep(1)
         send(bytes.fromhex('020000000099'), b'not for us')
@@ -1067,6 +1076,8 @@ def nettest():
         out = con.expect(rb'(?s)(.*?)\n# $').group(1).decode()
         check('wanted frames only, in order', 'not for us' not in out and 'broadcast' in out and
               'len 1514: largest' in out and re.findall(r'number (\d+)\.', out) == [str(i) for i in range(41)], out)
+        r.cmd('wait; grep -c "number" /tmp/copy; grep -c largest /tmp/copy', r'^41\r*\n1\r*\n')
+        check('a second opener gets the same frames', True)
         con.send('ether listen 30 | sort -u | wc\r')
         time.sleep(1)
         for i in range(30):         # a burst, more than the ring holds
@@ -1085,8 +1096,308 @@ def nettest():
     con.cmd('modload /lib/xu.mod; lsmod; echo ok', r'^modload: /lib/xu.mod: its hardware is not fitted\r*\nok')
     halt(con)
 
+def ipsum(d):
+    s = sum(struct.unpack(f'>{(len(d) + 1) // 2}H', d + bytes(len(d) % 2)))
+    while s >> 16:
+        s = (s & 0xffff) + (s >> 16)
+    return ~s & 0xffff
+
+def iptest():
+    """ARP, IP and ICMP echo, against a peer played here or simh's NAT."""
+    global sim
+    if not wire:
+        return print('skip  IP: this simh has no Ethernet support')
+    con = sim = Console()
+    con.login('root', 'root')
+    con.expect(rb'# $')
+    con.cmd('ping 10.0.2.2', 'no network driver loaded')
+    con.cmd('ping 10.0.2.256; ping 1.2.3; ping 10.0.2.2 0', r'usage(?s:.*)usage(?s:.*)usage')
+    con.cmd('modload /lib/xu.mod', '^$')
+    if '--nat' in sys.argv:
+        con.cmd('ping 10.0.2.2 3', r'64 bytes from 10.0.2.2: seq 1 (?s:.*)3 sent, 3 received')
+    else:
+        me, mymac = bytes([10, 0, 2, 15]), bytes.fromhex('08002b010203')
+        ip, mac = bytes([10, 0, 2, 2]), bytes.fromhex('020000000001')
+        def tx(f):
+            net.sendto(f.ljust(60, b'\0'), ('127.0.0.1', xuport))
+        def packet(src, dst, proto, data, **k):
+            h = bytearray(struct.pack('>BBHHHBBH4s4s', 0x45, 0, 20 + len(data), 7, k.get('frag', 0), 64, proto, 0, src, dst))
+            h[10:12] = struct.pack('>H', ipsum(bytes(h)) ^ k.get('bad', 0))
+            return mymac + mac + b'\x08\0' + bytes(h) + data
+        def echo(kind, seq, data=b'abcdefgh' * 7, bad=0):
+            d = bytearray(struct.pack('>BBHHH', kind, 0, 0, 99, seq) + data)
+            d[2:4] = struct.pack('>H', ipsum(bytes(d)) ^ bad)
+            return bytes(d)
+        log = []
+        def serve(secs, until=None, answer=True):
+            """Answer ARP for anything but 10.0.2.77, and pings if told to."""
+            end = time.time() + secs
+            while time.time() < end:
+                net.settimeout(0.1)
+                try:
+                    f = net.recv(2000)
+                except socket.timeout:
+                    if until and re.search(until, con.buf + b''):
+                        return
+                    con.buf += con.recv()
+                    continue
+                con.buf += con.recv()
+                if f[12:14] == b'\x08\x06' and f[21] == 1 and f[38:42] != bytes([10, 0, 2, 77]) and f[38:42] != me:
+                    log.append(('arp', f[38:42]))
+                    tx(f[6:12] + mac + f[12:21] + b'\x02' + mac + f[38:42] + f[22:32])
+                elif f[12:14] == b'\x08\0' and f[23] == 1:
+                    p = f[14:14 + struct.unpack('>H', f[16:18])[0]]
+                    check('checksums are right', ipsum(p[:20]) == 0 and ipsum(p[20:]) == 0, f) if f[34] == 8 and len(log) < 3 else None
+                    log.append((p[20], p[16:20], f[:6], p[20:]))
+                    if p[20] == 8 and answer:
+                        tx(packet(p[16:20], me, 1, (lambda d: d[:2] + struct.pack('>H', ipsum(d[:2] + b'\0\0' + d[4:])) + d[4:])(b'\0' + p[21:])))
+        def run(c, secs=15, **k):
+            con.buf = b''
+            con.send(c + '\r')
+            serve(secs, rb'\n# $', **k)
+            out, con.buf = con.buf.decode(), b''
+            return out
+        out = run('ping 10.0.2.2 3')
+        check('ping a neighbour', '3 sent, 3 received' in out and 'seq 3 ttl 64' in out, out)
+        check('one ARP request is enough', [x for x in log if x[0] == 'arp'] == [('arp', ip)], log)
+        log.clear()
+        out = run('ping 192.168.7.9 1')
+        check('a far address goes by the gateway', '1 sent, 1 received' in out and ('arp', ip) in log and
+              any(x[0] == 8 and x[1] == bytes([192, 168, 7, 9]) for x in log), (out, log))
+        out = run('ping 10.0.2.77 1')
+        check('no answer to ARP', 'no answer to ARP' in out and '1 sent, 0 received' in out, out)
+        out = run('ping 10.0.2.2 2', answer=False)
+        check('no answer to ping', '2 sent, 0 received' in out, out)
+        # answering
+        con.send('ping -l\r')
+        time.sleep(1)
+        log.clear()
+        tx(b'\xff' * 6 + mac + bytes.fromhex('08060001080006040001') + mac + ip + bytes(6) + me)
+        net.settimeout(5)
+        while (f := net.recv(2000))[12:14] != b'\x08\x06':
+            pass
+        check('answers ARP', f[:12] == mac + mymac and f[20:22] == b'\0\x02' and f[22:32] == mymac + me, f)
+        tx(packet(ip, me, 1, echo(8, 1, bad=1)))                 # these must be ignored
+        tx(packet(ip, me, 1, echo(8, 2), bad=1))
+        tx(packet(ip, me, 1, echo(8, 3), frag=0x2000))
+        tx(packet(ip, bytes([10, 0, 2, 16]), 1, echo(8, 4)))
+        tx(packet(ip, me, 1, echo(8, 5)[:5]))
+        for i, size in ((6, 56), (7, 1), (8, 1472)):
+            tx(packet(ip, me, 1, echo(8, i, b'z' * size)))
+        serve(3)
+        r = [x for x in log if x[0] == 0]
+        check('answers good pings only, up to a full frame', [struct.unpack('>H', x[3][6:8])[0] for x in r] == [6, 7, 8] and
+              [len(x[3]) for x in r] == [64, 9, 1480] and all(ipsum(x[3]) == 0 for x in r), [(x[0], len(x[3]), x[3][:10]) for x in r])
+        con.send('\x03')
+        con.expect(rb'# $')
+    con.send('halt\r')
+    con.expect(rb'system halted')
+
+def telnat():
+    """Telnet logins by way of simh's NAT, whose TCP is a real one."""
+    global sim
+    if not wire:
+        return print('skip  telnet: this simh has no Ethernet support')
+    con = sim = Console()
+    con.login('root', 'root')
+    con.expect(rb'# $')
+    con.cmd('netd', 'no network driver')
+    con.cmd('modload /lib/xu.mod && netd; ping 10.0.2.2 2; lsmod', r'2 sent, 2 received(?s:.*)1 open')
+    def tel(name):
+        return Tel(name, telport)
+    a = tel('telnet a')
+    a.expect(rb'line ttyp\d\r*\n\r*\nlogin: ')
+    a.send('root\r\n')
+    a.expect(rb'Password: ')
+    a.send('root\r\0')
+    a.expect(rb'# $')
+    check('telnet login', True)
+    a.cmd('echo one two', '^one two')
+    a.cmd('who', r'root +ttyp')
+    a.cmd('ps', r'ttyp\d')
+    b = tel('telnet b')
+    b.login('guest', 'guest')
+    b.expect(rb'\$ $')
+    b.cmd('whoami; echo x > f; cat f', r'^guest\r*\nx')
+    out = a.cmd('cat /etc/passwd /etc/rc; i=0; while [ $i -lt 150 ]; do echo line $i of some longer text to fill segments; i=$(expr $i + 1); done', timeout=90)
+    check('150 lines arrive in order', re.findall(r'line (\d+) of', out) == [str(i) for i in range(150)], out[-300:])
+    a.send('sleep 100\r')
+    time.sleep(1)
+    a.send('\x03')
+    a.expect(rb'\^C\r*\n# $', 10)
+    a.send('cat > /tmp/paste\r')
+    for i in range(40):
+        a.send('pasted line %02d with some padding to make it long enough to matter\r' % i)
+    time.sleep(1)
+    a.send('\x04')
+    a.expect(rb'# $')
+    a.cmd('wc /tmp/paste; uniq /tmp/paste | wc', r'^ +40 (?s:.*) +40 ')
+    c, d = tel('c'), tel('d')
+    c.expect(rb'login: ')
+    d.expect(rb'login: ')
+    check('four at once', True)
+    c.s.setblocking(True)
+    e = socket.create_connection(('127.0.0.1', telport))
+    e.settimeout(15)
+    try:
+        refused = e.recv(100) == b''
+    except ConnectionResetError:
+        refused = True
+    check('a fifth is refused', refused)
+    e.close()
+    c.s.setblocking(False)
+    d.close()
+    # logging out closes the connection
+    b.send('echo bye; exit\r')
+    b.expect(rb'\nbye\r*\n')
+    b.s.settimeout(15)
+    check('logout closes the connection', b.s.recv(100) == b'')
+    b.close()
+    c.close()
+    # losing the connection ends the session
+    a.send('sleep 777\r')
+    time.sleep(1)
+    a.close()
+    time.sleep(4)
+    con.cmd('ps', r'^(?!(?s:.*)sleep 777)')
+    con.cmd('who', r'^(?!(?s:.*)ttyp)')
+    for i in range(6):              # lines are reusable
+        f = tel(f'again {i}')
+        f.login('guest', 'guest')
+        f.expect(rb'\$ $')
+        f.send('exit\r')
+        f.s.settimeout(15)
+        while f.s.recv(100):
+            pass
+        f.close()
+    check('six more logins one after another', True)
+    con.send('halt\r')
+    con.expect(rb'system halted')
+    time.sleep(0.5)
+    rc, out = hostfsck(disk)
+    check('fsck', rc == 0, out)
+
+def tcptest():
+    """TCP against a peer here that loses, repeats and reorders segments."""
+    global sim
+    if not wire:
+        return print('skip  TCP: this simh has no Ethernet support')
+    con = sim = Console()
+    con.login('root', 'root')
+    con.expect(rb'# $')
+    con.cmd('modload /lib/xu.mod && netd', '^$')
+    me, mymac = bytes([10, 0, 2, 15]), bytes.fromhex('08002b010203')
+    ip, mac = bytes([10, 0, 2, 2]), bytes.fromhex('020000000001')
+    def tx(port, seq, ack, flags, data=b'', win=4000, dport=23, bad=0):
+        t = bytearray(struct.pack('>HHIIBBHHH', port, dport, seq & 0xffffffff, ack & 0xffffffff, 0x50, flags, win, 0, 0) + data)
+        t[16:18] = struct.pack('>H', ipsum(ip + me + struct.pack('>HH', 6, len(t)) + bytes(t)) ^ bad)
+        h = bytearray(struct.pack('>BBHHHBBH4s4s', 0x45, 0, 20 + len(t), 7, 0, 64, 6, 0, ip, me))
+        h[10:12] = struct.pack('>H', ipsum(bytes(h)))
+        net.sendto((mymac + mac + b'\x08\0' + bytes(h) + bytes(t)).ljust(60, b'\0'), ('127.0.0.1', xuport))
+    def rx(secs=6):
+        """The next TCP segment: seq, ack, flags, window, data; None if none."""
+        end = time.time() + secs
+        while time.time() < end:
+            net.settimeout(max(0.01, end - time.time()))
+            try:
+                f = net.recv(2000)
+            except socket.timeout:
+                return None
+            if f[12:14] == b'\x08\x06' and f[21] == 1 and f[38:42] == ip:
+                net.sendto((f[6:12] + mac + f[12:21] + b'\x02' + mac + ip + f[22:32]).ljust(60, b'\0'), ('127.0.0.1', xuport))
+            elif f[12:14] == b'\x08\0' and f[23] == 6:
+                p = f[14:14 + struct.unpack('>H', f[16:18])[0]]
+                t = p[20:]
+                assert ipsum(p[:20]) == 0 and ipsum(p[12:20] + struct.pack('>HH', 6, len(t)) + t) == 0, 'bad checksum'
+                _, dp, s, a, o, fl, w = struct.unpack('>HHIIBBH', t[:16])
+                return s, a, fl, w, t[(o >> 4) * 4:]
+        return None
+    tx(5000, 100, 0, 2, dport=80)
+    r = rx()
+    check('other ports answer RST', r and r[2] == 0x14 and r[1] == 101, r)
+    tx(5000, 100, 555, 0x10)
+    r = rx()
+    check('a stray ACK gets RST', r and r[2] == 4 and r[0] == 555, r)
+    tx(5001, 100, 0, 2, bad=1)
+    check('a bad checksum is ignored', rx(2) is None)
+    seq = 0xfffffff0                        # wraps soon
+    tx(5001, seq, 0, 2)
+    r1 = rx()
+    r2 = rx()                               # pretend the first was lost
+    check('SYN ACK, and again when not answered', r1 and r2 and r1[:3] == r2[:3] and r1[2] == 0x12 and r1[1] == seq + 1, (r1, r2))
+    seq += 1
+    una = r1[0] + 1
+    tx(5001, seq, una, 0x10)
+    got, lost = b'', 0
+    def pull(until, drop=0, secs=20):
+        """Collect output up to a pattern, ignoring (losing) some segments."""
+        nonlocal una, got, lost
+        end = time.time() + secs
+        while time.time() < end:
+            r = rx(2)
+            if r and r[4]:
+                if drop:
+                    drop -= 1
+                    lost += 1
+                    continue
+                if r[0] == una:
+                    got += r[4]
+                    una += len(r[4])
+                tx(5001, seq, una, 0x10)
+            if re.search(until, got):
+                return
+        raise AssertionError(f'no {until!r} in {got!r}')
+    pull(rb'login: ', drop=2)
+    check('lost output is sent again', lost == 2 and got.count(b'login: ') == 1 and got.startswith(b'\xff\xfb\x01\xff\xfb\x03'), got)
+    got = b''
+    tx(5001, seq + 2, una, 0x18, b'ot\r\n')           # early: refused
+    tx(5001, seq, una, 0x18, b'ro')
+    tx(5001, seq, una, 0x18, b'ro')                   # repeated
+    tx(5001, seq, una, 0x18, b'root\r\n')             # overlapping
+    seq += 6
+    pull(rb'Password: ')
+    check('early, repeated and overlapping input', got.startswith(b'root\r\n'), got)
+    tx(5001, seq, una, 0x18, b'ro\xff\xfd\x18\xff\xfa\x18\0xx\xff\xf0ot\r\0')   # telnet options amid the text
+    seq += 17
+    got = b''
+    pull(rb'# $')
+    check('telnet options are refused and not typed', b'\xff\xfc\x18' in got, got)
+    got = b''
+    tx(5001, seq, una, 0x18, b'cat /etc/rc /etc/ttys /etc/rc\r', win=0)       # no room here
+    seq += 30
+    n = 0
+    t0 = time.time()
+    while time.time() - t0 < 6:
+        r = rx(1)
+        n += len(r[4]) if r else 0
+    check('a closed window gets single-byte probes', 1 <= n <= 8, n)
+    tx(5001, seq, una, 0x10)
+    pull(rb'ttyp3\r\n(?s:.*)\n# $')
+    check('and all the output once it opens', got.count(b'Run by init') == 2 and got.count(b'ttyp3') == 1, got)
+    tx(5001, seq + 9, una, 4)                         # RST with the wrong number
+    tx(5001, seq, una, 0x18, b'echo alive\r')
+    seq += 11
+    got = b''
+    pull(rb'\nalive')
+    check('a forged RST is ignored', True)
+    pull(rb'# $')
+    tx(5001, seq, una, 0x11)
+    seq += 1
+    fin = None
+    for _ in range(8):
+        r = rx(3)
+        if r and r[2] & 1:
+            fin = r
+            break
+    check('a FIN is answered by one', fin and fin[1] == seq & 0xffffffff, fin)
+    tx(5001, seq, fin[0] + len(fin[4]) + 1, 0x10)
+    time.sleep(2)
+    con.cmd('who', r'^(?!(?s:.*)ttyp)')
+    con.send('halt\r')
+    con.expect(rb'system halted')
+
 try:
-    nettest() if '--net' in sys.argv else fscktest() if '--fsck' in sys.argv else texttools() if '--text' in sys.argv else script() if '--script' in sys.argv else tools() if '--tools' in sys.argv else rlboot3() if '--rlboot3' in sys.argv else badboot() if '--badboot' in sys.argv else rl() if '--rl' in sys.argv else upgrade() if '--upgrade' in sys.argv else serial() if kl or both else main()
+    telnat() if '--telnet' in sys.argv else tcptest() if '--tcp' in sys.argv else iptest() if '--ip' in sys.argv else nettest() if '--net' in sys.argv else fscktest() if '--fsck' in sys.argv else texttools() if '--text' in sys.argv else script() if '--script' in sys.argv else tools() if '--tools' in sys.argv else rlboot3() if '--rlboot3' in sys.argv else badboot() if '--badboot' in sys.argv else rl() if '--rl' in sys.argv else upgrade() if '--upgrade' in sys.argv else serial() if kl or both else main()
     print(f'login test: all {passed} checks passed')
 except AssertionError as e:
     print('FAIL', e)

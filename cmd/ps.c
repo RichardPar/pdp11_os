@@ -10,9 +10,11 @@ static struct pinfo *ord[MAX];
 static char *tty(unsigned t)
 {
 	static char b[8];
-	strcpy(b, t == 0 ? "-" : t == 1 ? "console" : t < 10 ? "tty0" : "ttyS1");
+	strcpy(b, t == 0 ? "-" : t == 1 ? "console" : t < 10 ? "tty0" : t < 13 ? "ttyS1" : "ttyp0");
 	if (t > 1 && t < 10)
 		b[3] = '0' + t - 2;
+	else if (t >= 13)
+		b[4] = '0' + t - 13;
 	else if (t >= 10)
 		b[4] = '0' + t - 9;
 	return b;

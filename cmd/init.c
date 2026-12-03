@@ -1,7 +1,7 @@
 /* Process 1: one login per line of /etc/ttys; reaps orphans; syncs. */
 #include <libc.h>
 
-#define MAX 12
+#define MAX 16
 static char dev[MAX][16];
 static int pid[MAX], n;
 

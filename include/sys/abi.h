@@ -56,7 +56,7 @@ struct minfo {		/* sizes in KB */
 
 struct modinfo {		/* the loaded network driver */
 	char name[DIRSIZ];
-	u16 text, data, open;
+	u16 text, data, open;	/* open: how many opens of /dev/eth0 */
 	u8 mac[6];
 	u32 rx, tx, err;	/* frames */
 };

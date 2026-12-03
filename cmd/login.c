@@ -10,7 +10,8 @@ static void late(int s)
 int main(int argc, char **argv)
 {
 	static const char *const names[] = { "console", "tty0", "tty1", "tty2", "tty3",
-		"tty4", "tty5", "tty6", "tty7", "ttyS1", "ttyS2", "ttyS3" };
+		"tty4", "tty5", "tty6", "tty7", "ttyS1", "ttyS2", "ttyS3",
+		"ttyp0", "ttyp1", "ttyp2", "ttyp3" };
 	char pw[64], dev[24], arg0[24], *av[2];
 	char home[48], user[24], shell[48], *ev[6];
 	struct passwd p;
@@ -38,7 +39,7 @@ int main(int argc, char **argv)
 		return 1;
 	}
 	alarm(0);
-	if (fstat(0, &st) < 0 || st.st_rdev >> 8 != 1 || (m = st.st_rdev & 0377) > 11)
+	if (fstat(0, &st) < 0 || st.st_rdev >> 8 != 1 || (m = st.st_rdev & 0377) > 15)
 		return 1;
 	strcpy(dev, "/dev/");
 	strcat(dev, names[m]);

@@ -14,7 +14,9 @@
 #define NKL 4		/* console + 3 KL11s */
 #define NRL 4		/* RL11 drives */
 #define NDISK (1 + NRL)	/* disk devices: 0 rp0, 1-4 rl0-rl3 */
-#define NTTY 12		/* 0 console, 1-8 DZ11, 9-11 KL11 units 1-3 */
+#define NPTY 4
+#define PTY0 12		/* minor of ttyp0 */
+#define NTTY (PTY0 + NPTY)	/* 0 console, 1-8 DZ11, 9-11 KL11 units 1-3, ptys */
 #define NPIPE 16
 #define PIPSIZ 4096
 #define BLK 512
@@ -43,7 +45,7 @@ struct text { struct inode *ip; u16 click, size, ref; };
 struct pipe { u16 click, rd, count; u8 readers, writers, used; };
 
 struct file {
-	u8 ref, mode, gen;	/* mode: 1 read 2 write 4 append 010 network */
+	u8 ref, mode, gen;	/* gen: tty generation, or network slot; mode: 1 read 2 write 4 append 010 network 020 pty master */
 	struct inode *ip;
 	struct pipe *pipe;
 	u32 off;
@@ -185,6 +187,12 @@ int ttynext(int minor);
 void ttycarrier(int minor, int on);
 void ttyhup(int minor);
 void ttyrelease(struct proc *);
+extern u8 ptyout;	/* counts when a pty has output: wakes network reads */
+int ptyopen(int u);
+void ptyclose(int u);
+int ptyread(int u, u32 pa, u16 n);
+int ptywrite(int u, u32 pa, u16 n);
+void ptyinit(void);
 void dzinit(void);
 void dzstart(int line);
 void dzrint(int);
@@ -211,18 +219,19 @@ struct module {
 	const char *name;
 	int (*start)(void);	/* find the hardware */
 	void (*stop)(void), (*intr)(void);
-	int (*open)(void);
-	void (*close)(void);
-	int (*read)(u32 pa, u16 n), (*write)(u32 pa, u16 n);
+	int (*open)(void);		/* a slot number, or an error */
+	void (*close)(int slot);
+	/* read: sleep on &ptyout; return 0 if it changed since this slot looked */
+	int (*read)(int slot, u32 pa, u16 n), (*write)(u32 pa, u16 n);
 	void (*info)(struct modinfo *);
 };
 int modload(const char *path);
 int modunload(void);
 int modstat(struct modinfo *);
 void modintr(void);
-int netopen(void);
-void netclose(void);
-int netread(u32 pa, u16 n);
+int netopen(struct file *);
+void netclose(struct file *);
+int netread(struct file *, u32 pa, u16 n);
 int netwrite(u32 pa, u16 n);
 /* printf.c */
 void printf(const char *, ...);

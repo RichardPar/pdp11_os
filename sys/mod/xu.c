@@ -2,7 +2,12 @@
  * The controller reaches memory through Unibus map registers 1 and 2, which
  * cover one 16 KB block: control area, 2 transmit and 8 receive buffers.
  * The interrupt handler only acknowledges and wakes; the rings are looked at
- * by the calling process, since pcopy is not for interrupt handlers. */
+ * by the calling process, since pcopy is not for interrupt handlers.
+ *
+ * Up to NOPEN opens, each with its own queue of received frames (QSZ bytes,
+ * outside kernel data).  Whichever opener reads first takes the frames off
+ * the card's ring and gives every opener a copy.  A full queue loses frames
+ * for its own opener only.  The card runs while anything has it open. */
 #include "../kern/kernel.h"
 
 struct xuregs { u16 csr0, csr1, csr2, csr3; };
@@ -47,6 +52,14 @@ static u8 mac[6];
 static u16 txn, rxn;
 static volatile u8 starved;
 static u32 nrx, ntx, nerr;
+
+#define NOPEN 4
+#define QSZ 32768u		/* a power of two: offsets wrap with % */
+static struct q {
+	u8 used, seen;		/* seen: ptyout when last looked */
+	u16 click, head, tail, len;	/* bytes queued; records are len, frame */
+} q[NOPEN];
+static u8 users;
 
 static void put(u16 off, const void *p, u16 n) { pcopy(pa + off, kpa(p), n); }
 static void get(void *p, u16 off, u16 n) { pcopy(kpa(p), pa + off, n); }
@@ -118,10 +131,10 @@ static void intr(void)
 	CSR0HI = s >> 8;
 	if (s & RCBI)
 		starved = 1;
-	wakeup(&rxn);
+	wakeup(&ptyout);
 }
 
-static int open(void)
+static int cardopen(void)
 {
 	u16 d[4], u[6];
 	int i, err;
@@ -153,51 +166,125 @@ static int open(void)
 	return 0;
 }
 
-static void close(void)
+static int open(void)
 {
-	XU->csr0 = 0;			/* interrupts off */
-	cmd(STOP);
+	struct q *o;
+	int err;
+
+	for (o = q; o < q + NOPEN && o->used; o++)
+		;
+	if (o == q + NOPEN)
+		return -EBUSY;
+	if (!(o->click = memalloc(CLICKS(QSZ))))
+		return -ENOMEM;
+	if (!users && (err = cardopen())) {
+		memfree(o->click, CLICKS(QSZ));
+		return err;
+	}
+	users++;
+	o->used = 1;
+	o->head = o->tail = o->len = 0;
+	o->seen = ptyout;
+	return o - q;
 }
 
-/* One frame, without its CRC. */
-static int read(u32 to, u16 n)
+static void close(int slot)
 {
-	u16 d[4], at, len, s;
+	struct q *o = &q[slot];
+	o->used = 0;
+	memfree(o->click, CLICKS(QSZ));
+	if (!--users) {
+		XU->csr0 = 0;		/* interrupts off */
+		cmd(STOP);
+	}
+}
+
+/* Copy n bytes into, or out of, a queue's ring at offset at. */
+static void qput(struct q *o, u16 at, u32 from, u16 n)
+{
+	u16 k = QSZ - at < n ? QSZ - at : n;
+	pcopy(CPA(o->click) + at, from, k);
+	if (k < n)
+		pcopy(CPA(o->click), from + k, n - k);
+}
+static void qget(struct q *o, u16 at, u32 to, u16 n)
+{
+	u16 k = QSZ - at < n ? QSZ - at : n;
+	pcopy(to, CPA(o->click) + at, k);
+	if (k < n)
+		pcopy(to + k, CPA(o->click), n - k);
+}
+
+/* Move received frames from the card into every queue.  Called at spl 7. */
+static void drain(void)
+{
+	u16 d[4], at, len, need;
+	struct q *o;
 
 	for (;;) {
-		s = spl(0340);
-		for (;;) {
-			get(d, at = RXR + 8 * rxn, 8);
-			if (!(d[2] & OWN))
-				break;
-			if (sleep(&rxn, 1) < 0) {
-				spl(s);
-				return -EINTR;
-			}
-		}
-		spl(s);
+		get(d, at = RXR + 8 * rxn, 8);
+		if (d[2] & OWN)
+			break;
 		len = (d[3] & 07777) - 4;
-		if (d[2] & ERRS || (d[2] & (STF | ENF)) != (STF | ENF) || len > MAXFRAME) {
+		if (d[2] & ERRS || (d[2] & (STF | ENF)) != (STF | ENF) || len > MAXFRAME)
 			nerr++;
-			len = 0;
-		} else {
+		else {
 			nrx++;
-			if (len > n)
-				len = n;
-			pcopy(to, pa + RXB + rxn * BUFSZ, len);
+			need = 2 + ((len + 1) & ~1);
+			for (o = q; o < q + NOPEN; o++) {
+				if (!o->used)
+					continue;
+				if (QSZ - o->len < need) {
+					nerr++;		/* its reader is behind */
+					continue;
+				}
+				qput(o, o->tail, kpa(&len), 2);
+				qput(o, (o->tail + 2) % QSZ, pa + RXB + rxn * BUFSZ, len);
+				o->tail = (o->tail + need) % QSZ;
+				o->len += need;
+			}
 		}
 		d[2] = OWN;
 		d[3] = 0;
 		put(at + 6, &d[3], 2);
 		put(at + 4, &d[2], 2);
 		rxn = (rxn + 1) % NRX;
-		if (starved) {
-			starved = 0;
-			XU->csr0 = INTE | PDMD;
-		}
-		if (len)
-			return len;
+		wakeup(&ptyout);	/* other readers have frames now */
 	}
+	if (starved) {
+		starved = 0;
+		XU->csr0 = INTE | PDMD;
+	}
+}
+
+/* One frame, without its CRC; 0 if a pseudo-terminal has had output since
+ * this opener last looked. */
+static int read(int slot, u32 to, u16 n)
+{
+	struct q *o = &q[slot];
+	u16 len, s = spl(0340);
+
+	for (;;) {
+		drain();
+		if (o->len)
+			break;
+		if (o->seen != ptyout) {
+			o->seen = ptyout;
+			spl(s);
+			return 0;
+		}
+		if (sleep(&ptyout, 1) < 0) {
+			spl(s);
+			return -EINTR;
+		}
+	}
+	qget(o, o->head, kpa(&len), 2);
+	qget(o, (o->head + 2) % QSZ, to, len < n ? len : n);
+	n = 2 + ((len + 1) & ~1);
+	o->head = (o->head + n) % QSZ;
+	o->len -= n;
+	spl(s);
+	return len;
 }
 
 /* One frame: destination, source (filled in by the controller), type, data. */
@@ -241,6 +328,7 @@ static void info(struct modinfo *m)
 	m->rx = nrx;
 	m->tx = ntx;
 	m->err = nerr;
+	m->open = users;
 }
 
 const struct module module = { "xu", start, stop, intr, open, close, read, write, info };

@@ -5,7 +5,7 @@ O := build
 KSRC_C := $(wildcard sys/kern/*.c sys/dev/*.c)
 KOBJ   := $O/sys/machine/low.o $O/lib/libc/mem.o $(KSRC_C:%.c=$O/%.o)	# low.o first
 LIBGCC  = $(shell $(CC) $(CPUFLAGS) -print-libgcc-file-name)
-LIBOBJ := $(patsubst %,$O/lib/libc/%.o,libc pw sys stubs mem rd)
+LIBOBJ := $(patsubst %,$O/lib/libc/%.o,libc pw sys stubs mem rd ip)
 CMDS   := $(basename $(notdir $(wildcard cmd/*.c)))
 ETCBIN := init getty
 SUID   := passwd su
@@ -139,6 +139,9 @@ check: check-host all $O/cctest.host $O/big.img
 	python3 tests/login.py $(SIMH) --rl --fsck
 	python3 tests/login.py $(SIMH) --net
 	python3 tests/login.py $(SIMH) --net --big
+	python3 tests/login.py $(SIMH) --net --ip
+	python3 tests/login.py $(SIMH) --net --tcp
+	python3 tests/login.py $(SIMH) --net --nat --telnet
 clean:
 	rm -rf $O
 

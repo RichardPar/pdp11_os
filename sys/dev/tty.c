@@ -14,9 +14,15 @@ struct tty {
 };
 static struct tty tty[NTTY];
 
+u8 ptyout;
+static u8 ptyused[NPTY];
+
 static void start(int m)
 {
-	if (m == 0 || m > 8)
+	if (m >= PTY0) {
+		ptyout++;
+		wakeup(&ptyout);
+	} else if (m == 0 || m > 8)
 		klstart(m ? m - 8 : 0);
 	else
 		dzstart(m - 1);
@@ -176,8 +182,15 @@ int ttyopen(int m, struct file *f, int nowait)
 /* Session leader exits or leaves: the terminal has no foreground group. */
 void ttyrelease(struct proc *p)
 {
-	if (p->tty && p->pgrp == p->pid && tty[p->tty - 1].pgrp == p->pgrp)
-		tty[p->tty - 1].pgrp = 0;
+	struct tty *t = &tty[p->tty - 1];
+	if (p->tty && p->pgrp == p->pid && t->pgrp == p->pgrp) {
+		t->pgrp = 0;
+		if (p->tty > PTY0 && t->carrier) {	/* logged out: end the connection */
+			ttyhup(p->tty - 1);
+			t->carrier = 0;		/* after ttyhup, which so keeps the output */
+			start(p->tty - 1);
+		}
+	}
 }
 
 int ttyread(int m, struct file *f, u32 pa, u16 n)
@@ -258,4 +271,78 @@ int ttyctl(int m, int set, u16 flags)
 	if (set)
 		tty[m].flags = flags & (T_ECHO | T_RAW | T_CRMOD);
 	return tty[m].flags;
+}
+
+/* ---- pseudo-terminals: the other end of ttyp0-ttyp3, for netd ----
+ * Opening the master raises carrier, closing it hangs up. */
+
+void ptyinit(void)
+{
+	int u;
+	for (u = 0; u < NPTY; u++)
+		tty[PTY0 + u].present = 1;
+}
+
+int ptyopen(int u)
+{
+	struct tty *t = &tty[PTY0 + u];
+	u16 s;
+	if (u >= NPTY)
+		return -ENODEV;
+	if (ptyused[u])
+		return -EBUSY;
+	s = spl(0340);
+	ptyused[u] = 1;
+	t->or = t->ow;
+	t->ir = t->ic = t->iw;
+	ttycarrier(PTY0 + u, 1);
+	spl(s);
+	return 0;
+}
+
+void ptyclose(int u)
+{
+	ttycarrier(PTY0 + u, 0);
+	ptyused[u] = 0;
+}
+
+/* What the terminal has to say.  Never waits: -EAGAIN if nothing, 0 once the
+ * session is over and all its output has been read. */
+int ptyread(int u, u32 pa, u16 n)
+{
+	u8 b[64];
+	u16 k = 0, s = spl(0340);
+	int c = 0;
+
+	if (n > sizeof b)
+		n = sizeof b;
+	while (k < n && (c = ttynext(PTY0 + u)) >= 0)
+		b[k++] = c;
+	if (!k && tty[PTY0 + u].carrier) {
+		spl(s);
+		return -EAGAIN;
+	}
+	spl(s);
+	if (k)
+		pcopy(pa, kpa(b), k);
+	return k;
+}
+
+/* Typed characters.  Takes fewer than n if a reader has yet to make room; with
+ * no reader due, a full queue loses them like any terminal. */
+int ptywrite(int u, u32 pa, u16 n)
+{
+	struct tty *t = &tty[PTY0 + u];
+	u8 c;
+	u16 k, s;
+
+	for (k = 0; k < n; k++) {
+		pcopy(kpa(&c), pa + k, 1);
+		if ((u8)(t->iw - t->ir) >= QSZ - 2 && t->ic != t->ir && c != 3)
+			break;
+		s = spl(0340);
+		ttyinput(PTY0 + u, c);
+		spl(s);
+	}
+	return k;
 }
