@@ -1,7 +1,7 @@
 #include "kernel.h"
 
 u32 now;
-volatile u16 ticks;
+volatile u16 ticks, tickhi;	/* tickhi: ticks has wrapped */
 
 void trap(struct frame *);
 
@@ -9,7 +9,12 @@ void clock(struct frame *f)
 {
 	struct proc *p;
 
-	ticks++;
+	if (!++ticks)
+		tickhi++;
+	if (seltimed && (int)(ticks - seldue) >= 0) {
+		seltimed = 0;
+		wakeup(&selwait);
+	}
 	if (cur && f->ps & 0140000)
 		cur->ticks++;
 	if (ticks % 6 == 0)
@@ -34,6 +39,7 @@ void trap(struct frame *f)
 	case 064: klxint(0); break;
 	case 0120: modintr(); break;
 	case 0160: rlintr(); break;
+	case 0220: rkintr(); break;
 	case 0254: rpintr(); break;
 	case 034:
 		if (!user)
@@ -49,7 +55,14 @@ void trap(struct frame *f)
 		}
 		sig = SIGBUS;
 		break;
-	case 010: sig = SIGILL; break;
+	case 010:
+		if (!user && nofault) {		/* fpprobe() */
+			f->pc = nofault;
+			nofault = 0;
+			return;
+		}
+		sig = SIGILL;
+		break;
 	case 014: case 020: case 030: sig = SIGTRAP; break;
 	case 0244: sig = SIGFPE; break;
 	case 0250:

@@ -30,6 +30,33 @@ extern int errno;
 #define ENOSPC 28
 #define EROFS 30
 #define EPIPE 32
+#define EDOM 33
+#define ERANGE 34
 #define EUCLEAN 35	/* not unmounted cleanly */
 #define ENOTEMPTY 39
+#define EWOULDBLOCK EAGAIN
+/* sockets: as Linux numbers them */
+#define ENOTSOCK 88
+#define EDESTADDRREQ 89
+#define EMSGSIZE 90
+#define EPROTOTYPE 91
+#define ENOPROTOOPT 92
+#define EPROTONOSUPPORT 93
+#define EOPNOTSUPP 95
+#define ENOTSUP EOPNOTSUPP
+#define EAFNOSUPPORT 97
+#define EADDRINUSE 98
+#define EADDRNOTAVAIL 99
+#define ENETDOWN 100
+#define ENETUNREACH 101
+#define ECONNABORTED 103
+#define ECONNRESET 104
+#define ENOBUFS 105
+#define EISCONN 106
+#define ENOTCONN 107
+#define ETIMEDOUT 110
+#define ECONNREFUSED 111
+#define EHOSTUNREACH 113
+#define EALREADY 114
+#define EINPROGRESS 115
 #endif

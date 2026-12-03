@@ -75,7 +75,7 @@ void wakeup(const void *chan)
 	struct proc *p;
 	u16 s = spl(0340);
 	for (p = proc; p < proc + NPROC; p++)
-		if (p->state == P_SLEEP && p->chan == chan) {
+		if (p->state == P_SLEEP && (p->chan == chan || p->chan == &selwait)) {
 			p->state = P_RUN;
 			resched = 1;
 		}
@@ -194,6 +194,21 @@ static void textfree(struct text *t)
 }
 
 /* Find or load the shared text of locked inode ip. */
+/* readi of a whole program segment, which may be larger than an int. */
+static int readall(struct inode *ip, u32 pa, u32 off, u16 n)
+{
+	u16 k;
+	while (n) {
+		k = n > 16384 ? 16384 : n;
+		if (readi(ip, pa, off, k) != (int)k)
+			return -1;
+		pa += k;
+		off += k;
+		n -= k;
+	}
+	return 0;
+}
+
 static struct text *textget(struct inode *ip, u16 size, int *err)
 {
 	struct text *t, *f = 0;
@@ -215,7 +230,7 @@ static struct text *textget(struct inode *ip, u16 size, int *err)
 		return 0;
 	f->ref = 1;		/* claim before sleeping in readi */
 	f->ip = ip;
-	if (readi(ip, CPA(f->click), 16, size) != (int)size) {
+	if (readall(ip, CPA(f->click), 16, size)) {
 		f->ref = 0;
 		f->ip = 0;
 		memfree(f->click, f->size);
@@ -354,8 +369,6 @@ int exec(struct frame *f, u16 upath, u16 uargv, u16 uenvp)
 	if (sz > USTACK)
 		goto bad;
 	dsz = CLICKS(sz ? sz : 1);
-	if ((u32)hdr[1] > 30720 )	/* readi count limit */
-		goto bad;
 	if (!(t = textget(ip, hdr[1], &err)))
 		goto bad;
 	err = -ENOMEM;
@@ -364,7 +377,7 @@ int exec(struct frame *f, u16 upath, u16 uargv, u16 uenvp)
 	pzero(CPA(dclick), CPA(dsz));
 	pzero(CPA(sclick), USTKSZ);
 	err = -ENOEXEC;
-	if (hdr[2] > 30720 || readi(ip, CPA(dclick), 16 + (u32)hdr[1], hdr[2]) != (int)hdr[2])
+	if (readall(ip, CPA(dclick), 16 + (u32)hdr[1], hdr[2]))
 		goto bad;
 
 	/* Strings at the top; below them argc, argv[], 0, envp[], 0. */

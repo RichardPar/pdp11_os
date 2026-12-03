@@ -37,7 +37,7 @@ int main(int argc, char **argv)
 
 	if (argc == 1) {
 		if (getmod(&m) < 0) {
-			fprintf(2, "ether: no driver loaded; see modload\n");
+			fdprintf(2, "ether: no driver loaded; see modload\n");
 			return 1;
 		}
 		printf("%s: ", m.name);
@@ -46,7 +46,7 @@ int main(int argc, char **argv)
 		return 0;
 	}
 	if (!(!strcmp(argv[1], "listen") && argc <= 3) && !(!strcmp(argv[1], "send") && argc == 4)) {
-		fprintf(2, "usage: ether [listen [count] | send address text]\n");
+		fdprintf(2, "usage: ether [listen [count] | send address text]\n");
 		return 1;
 	}
 	if ((fd = open("/dev/eth0", O_RDWR)) < 0) {
@@ -55,7 +55,7 @@ int main(int argc, char **argv)
 	}
 	if (argv[1][0] == 's') {
 		if (parse(argv[2], b) < 0) {
-			fprintf(2, "ether: bad address\n");
+			fdprintf(2, "ether: bad address\n");
 			return 1;
 		}
 		b[12] = 0x88;

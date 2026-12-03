@@ -35,19 +35,29 @@ itself set `have_kl11 => 4`. That has not been tried on real hardware yet.
 KL11s have no modem control, so a dropped connection does **not** log you out:
 type `exit` first.
 
-## RL01/RL02 packs
+## Disk packs: RP04/RP05/RP06, RL01/RL02, RK05
 
-The kernel finds an RL11 at 17774400 (vector 160) with up to four drives,
-`/dev/rl0`-`/dev/rl3`. `make rl02` boots with blank packs `run/rl0.img` and
-`run/rl1.img` in drives 0 and 1. As root:
+Besides the root on RH70 unit 0, these can be formatted and mounted:
 
-    mkfs /dev/rl0                 # first time only; -f to erase an old filesystem
+| Disks | Controller | Devices |
+|-------|------------|---------|
+| RP06 (170 MB), RP04/RP05 (85 MB) | RH70 units 1-7, Massbus | `/dev/rp1`-`/dev/rp7` |
+| RL01 (5 MB), RL02 (10 MB) | RL11 at 17774400, vector 160 | `/dev/rl0`-`/dev/rl3` |
+| RK05 (2.4 MB) | RK11 at 17777400, vector 220 | `/dev/rk0`-`/dev/rk7` |
+
+In simh, add a drive with, for example, `set rp1 rp06` and `attach -n rp1
+rp1.dsk` before `boot`. `make rl02` boots with blank packs `run/rl0.img` and
+`run/rl1.img` in RL drives 0 and 1. As root:
+
+    mkfs /dev/rp1                 # first time only; -f to erase an old filesystem
+    mkfs /dev/rl0
     mount /dev/rl0 /mnt           # give the directory's full path
     mount                         # what is mounted
     umount /mnt                   # ALWAYS before removing the pack
 
-A pack changed while mounted is refused, never overwritten; unmount and mount
-again. There is no bad-sector handling. A pack that was not unmounted cleanly is
+On an RL drive, a pack changed while mounted is refused, never overwritten;
+unmount and mount again. The RK and RP drivers do not notice a change, so
+always unmount first. There is no bad-sector handling. A pack that was not unmounted cleanly is
 refused until `fsck -p /dev/rl0` (or `fsck -y`) has checked and repaired it.
 Tested in simh only. PDP2011 always reports its drives as ready and never
 reports a changed pack, so there the protection above does not work.
@@ -85,24 +95,44 @@ global kernel function. It is linked for one kernel and refused by any other;
 
 ## TCP/IP and telnet logins
 
-`/etc/net` holds this machine's address, netmask and gateway, one to a line;
-the defaults suit simh's NAT network. `make upgrade` keeps your copy. Then, as
-root or in `/etc/rc`:
+`/etc/net` holds this machine's address, netmask and gateway, one to a line,
+and optionally a DNS server; the defaults suit simh's NAT network. `make
+upgrade` keeps your copy. Then, as root or in `/etc/rc`:
 
-    modload /lib/xu.mod && netd   # the network daemon: ping and telnet
+    modload /lib/xu.mod && netd && telnetd
     ping 10.0.2.2
 
-`netd` answers ARP and ping and takes telnet connections on port 23: each gets
-a login on one of the pseudo-terminals `ttyp0`-`ttyp3`, so four at once; a
-fifth is refused. Logging out closes the connection, and losing the connection
+The tools, all written to the standard calls:
+
+    ifconfig [eth0 [address] [netmask m] [gw g] [dns d] [up|down|dhcp]]
+    ping [-c count] host          # ICMP echo through a raw socket
+    ntpdate [-q] server[:port]    # set the clock by NTP
+    nc [-u] host port             # connect; nc -l [-u] port waits for one
+    host name...                  # DNS lookup by way of netd
+
+Put `dhcp` as the address in `/etc/net` to take the address, gateway and DNS
+server from a DHCP server.
+
+`netd` is the TCP/IP stack (lwIP 2.2.1, in `lib/lwip`). Programs reach it
+through the usual calls: `socket`, `bind`, `listen`, `accept`, `connect`,
+`send`/`recv`, `sendto`/`recvfrom`, `poll`, `select`, `getaddrinfo`,
+`gethostbyname` and the rest, with the standard headers, so ordinary POSIX
+network code compiles unchanged within the limits below.
+
+`telnetd` takes connections on port 23. Each gets a free pseudo-terminal
+(`ttyp0` and up, from `/dev/ptmx`) and a login on it. There are as many as
+memory and the process table allow: a pty's queues are allocated when it is
+first used. Logging out closes the connection, and losing the connection
 hangs up the session. With `sim/net.ini`, simh forwards nothing: add
 `attach xu nat:tcp=2323:10.0.2.15:23` and use `telnet localhost 2323`.
 
-Limits: no UDP, DNS or outgoing connections. Telnet sends passwords in clear.
-Segments that arrive out of order are dropped and sent again by the other end.
+Limits: IPv4 only; `int` is 16 bits; a program has 64 KB of code and 56 KB
+of data; no threads, `MSG_PEEK` or close-on-exec; `printf` has no floating
+point. Telnet sends passwords in clear.
 
 ## Looking at the system
 
+    sysinfo                       # the CPU, FP11, memory, devices and uptime
     ps [-l] [-u user] [-t line]   # processes by pid; -l adds group and sizes
     mem                           # memory, disk cache and kernel tables
     who                           # who is logged in
@@ -195,7 +225,7 @@ copy it back over `run/disk.img` to undo, and delete it when you no longer need 
 | `boot/` | RP06 and RL boot blocks, second-stage loader |
 | `sys/machine/low.s` | vectors, MMU start-up, traps, context switch |
 | `sys/kern/` | processes, memory, system calls, buffer cache, filesystem |
-| `sys/dev/` | KL11 (console), DZ11, RP06, RL11, device discovery, terminal line discipline |
+| `sys/dev/` | KL11 (console), DZ11, RH70/RP, RL11, RK11, device discovery, terminal line discipline and pseudo-terminals |
 | `sys/mod/` | loadable modules: DEUNA/DELUA Ethernet |
 | `lib/`, `include/`, `cmd/` | C library, headers, programs |
 | `etc/` | `manifest` (what goes in the root filesystem), passwd, ttys, motd |

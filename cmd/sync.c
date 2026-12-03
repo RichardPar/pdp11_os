@@ -1,2 +1,6 @@
 #include <libc.h>
-int main(void) { return sync(); }
+int main(void)
+{
+	sync();
+	return 0;
+}

@@ -70,6 +70,6 @@ int main(int argc, char **argv)
 		}
 	return 0;
 usage:
-	fprintf(2, "usage: tr [-ds] set1 [set2]\n");
+	fdprintf(2, "usage: tr [-ds] set1 [set2]\n");
 	return 1;
 }

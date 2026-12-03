@@ -16,7 +16,7 @@ static unsigned used;
 
 static void die(const char *s)
 {
-	fprintf(2, "sort: %s\n", s);
+	fdprintf(2, "sort: %s\n", s);
 	exit(1);
 }
 static const char *skip(const char *s)
@@ -177,6 +177,6 @@ int main(int argc, char **argv)
 		}
 	}
 usage:
-	fprintf(2, "usage: sort [-rnu] [-k field] [file...]\n");
+	fdprintf(2, "usage: sort [-rnu] [-k field] [file...]\n");
 	return 1;
 }

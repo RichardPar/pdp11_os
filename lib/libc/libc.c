@@ -1,6 +1,7 @@
 #include <libc.h>
 
 int errno;
+void (*__stdio_flush)(void);	/* set by stdio once used: flushes its output */
 
 /* ---- environment ---- */
 char **environ;				/* set by crt0 */
@@ -16,14 +17,14 @@ char *getenv(const char *name)
 }
 
 /* ---- strings ---- */
-unsigned strlen(const char *s) { const char *p = s; while (*p) p++; return p - s; }
+size_t strlen(const char *s) { const char *p = s; while (*p) p++; return p - s; }
 int strcmp(const char *a, const char *b)
 {
 	while (*a && *a == *b)
 		a++, b++;
 	return (*a & 0377) - (*b & 0377);
 }
-int strncmp(const char *a, const char *b, unsigned n)
+int strncmp(const char *a, const char *b, size_t n)
 {
 	for (; n; n--, a++, b++)
 		if (*a != *b || !*a)
@@ -31,7 +32,7 @@ int strncmp(const char *a, const char *b, unsigned n)
 	return 0;
 }
 char *strcpy(char *d, const char *s) { char *r = d; while ((*d++ = *s++)) ; return r; }
-char *strncpy(char *d, const char *s, unsigned n)
+char *strncpy(char *d, const char *s, size_t n)
 {
 	char *r = d;
 	for (; n && *s; n--)
@@ -48,6 +49,49 @@ char *strchr(const char *s, int c)
 			return NULL;
 	return (char *)s;
 }
+int memcmp(const void *a, const void *b, size_t n)
+{
+	const unsigned char *p = a, *q = b;
+	for (; n; n--, p++, q++)
+		if (*p != *q)
+			return *p - *q;
+	return 0;
+}
+void *memmove(void *d, const void *s, size_t n)
+{
+	char *p = d;
+	const char *q = s;
+	if (p <= q || p >= q + n)
+		return memcpy(d, s, n);
+	while (n--)
+		p[n] = q[n];
+	return d;
+}
+char *strrchr(const char *s, int c)
+{
+	const char *r = 0;
+	do
+		if (*s == (char)c)
+			r = s;
+	while (*s++);
+	return (char *)r;
+}
+char *strstr(const char *s, const char *w)
+{
+	size_t n = strlen(w);
+	for (; *s; s++)
+		if (!strncmp(s, w, n))
+			return (char *)s;
+	return *w ? 0 : (char *)s;
+}
+static unsigned long seed = 1;
+void srand(unsigned s) { seed = s; }
+int rand(void)
+{
+	seed = seed * 1103515245UL + 12345;
+	return (int)(seed >> 16) & 0x7fff;
+}
+
 long atol(const char *s)
 {
 	long n = 0;
@@ -81,116 +125,14 @@ char *basename(char *s)
 	return b;
 }
 
-/* ---- output ---- */
-static struct out { int fd, n; char b[256]; } so = { 1, 0, {0} };
-
-static void oflush(struct out *o)
-{
-	int i, r;
-	for (i = 0; i < o->n; i += r)
-		if ((r = write(o->fd, o->b + i, o->n - i)) <= 0)
-			break;
-	o->n = 0;
-}
-static void oput(struct out *o, int c)
-{
-	if (o->n == sizeof o->b)
-		oflush(o);
-	o->b[o->n++] = c;
-}
-void putchar(int c) { oput(&so, c); }
-void flush(void) { oflush(&so); }
-void exit(int c) { flush(); _exit(c); }
-
-/* %[-][0][width][l]{d,u,o,x,s,c,%} and %.Ns */
-static void fmt(struct out *o, const char *f, va_list ap)
-{
-	for (; *f; f++) {
-		char b[14];
-		const char *s = b;
-		int left = 0, pad = ' ', w = 0, prec = 32767, l = 0, i, n;
-		unsigned long v;
-		if (*f != '%') {
-			oput(o, *f);
-			continue;
-		}
-		f++;
-		if (*f == '-')
-			left = 1, f++;
-		if (*f == '0')
-			pad = '0', f++;
-		while (*f >= '0' && *f <= '9')
-			w = w * 10 + *f++ - '0';
-		if (*f == '.')
-			for (prec = 0, f++; *f >= '0' && *f <= '9'; f++)
-				prec = prec * 10 + *f - '0';
-		if (*f == 'l')
-			l = 1, f++;
-		if (*f == 's')
-			s = va_arg(ap, char *);
-		else if (*f == 'c' || *f == '%') {
-			b[0] = *f == 'c' ? va_arg(ap, int) : '%';
-			b[1] = 0;
-		} else {
-			int neg = 0, base = *f == 'o' ? 8 : *f == 'x' ? 16 : 10;
-			if (*f == 'd') {
-				long d = l ? va_arg(ap, long) : va_arg(ap, int);
-				if (d < 0)
-					neg = 1, d = -d;
-				v = d;
-			} else
-				v = l ? va_arg(ap, unsigned long) : va_arg(ap, unsigned);
-			i = sizeof b;
-			b[--i] = 0;
-			do
-				b[--i] = "0123456789abcdef"[(int)(v % base)];
-			while (v /= base);
-			if (neg)
-				b[--i] = '-';
-			s = b + i;
-		}
-		for (n = 0; n < prec && s[n]; n++)
-			;
-		if (!left)
-			for (i = n; i < w; i++)
-				oput(o, pad);
-		for (i = 0; i < n; i++)
-			oput(o, s[i]);
-		if (left)
-			for (i = n; i < w; i++)
-				oput(o, ' ');
-	}
-}
-int printf(const char *f, ...)
-{
-	va_list ap;
-	va_start(ap, f);
-	fmt(&so, f, ap);
-	va_end(ap);
-	return 0;
-}
-int fprintf(int fd, const char *f, ...)
-{
-	struct out o;
-	va_list ap;
-	flush();
-	o.fd = fd;
-	o.n = 0;
-	va_start(ap, f);
-	fmt(&o, f, ap);
-	va_end(ap);
-	oflush(&o);
-	return 0;
-}
-
-const char *strerror(int e)
+char *strerror(int e)
 {
 	static const struct { int e; const char *s; } t[] = {
 		{ EPERM, "not permitted" }, { ENOENT, "no such file or directory" },
 		{ ESRCH, "no such process" }, { EINTR, "interrupted" },
 		{ EIO, "I/O error" }, { E2BIG, "argument list too long" },
 		{ ENOEXEC, "not executable format" }, { EBADF, "bad file descriptor" },
-		{ ECHILD, "no children" }, { EAGAIN, "too many processes" },
+		{ ECHILD, "no children" }, { EAGAIN, "try again" },
 		{ ENOMEM, "not enough memory" }, { EACCES, "permission denied" },
 		{ EFAULT, "bad address" }, { EBUSY, "busy" }, { EEXIST, "file exists" },
 		{ ENODEV, "no such device" }, { ENOTDIR, "not a directory" },
@@ -199,22 +141,42 @@ const char *strerror(int e)
 		{ ENOTTY, "not a terminal" }, { ETXTBSY, "program is running" },
 		{ EFBIG, "file too large" }, { ENOSPC, "disk full" },
 		{ ENXIO, "drive not ready" }, { EXDEV, "different disk" },
-		{ EROFS, "write protected" }, { EPIPE, "broken pipe" }, { EUCLEAN, "not unmounted cleanly; run fsck -y on it" }, { ENOTEMPTY, "directory not empty" },
+		{ EROFS, "write protected" }, { EPIPE, "broken pipe" }, { ERANGE, "result too large" },
+		{ ENOTSOCK, "not a socket" }, { EDESTADDRREQ, "destination address required" },
+		{ EMSGSIZE, "message too long" }, { EPROTOTYPE, "wrong protocol type for socket" },
+		{ ENOPROTOOPT, "protocol not available" }, { EPROTONOSUPPORT, "protocol not supported" },
+		{ EOPNOTSUPP, "operation not supported" }, { EAFNOSUPPORT, "address family not supported" },
+		{ EADDRINUSE, "address in use" }, { EADDRNOTAVAIL, "address not available" },
+		{ ENETDOWN, "network is down" }, { ENETUNREACH, "network unreachable" },
+		{ ECONNABORTED, "connection aborted" }, { ECONNRESET, "connection reset by peer" },
+		{ ENOBUFS, "no buffer space" }, { EISCONN, "already connected" },
+		{ ENOTCONN, "not connected" }, { ETIMEDOUT, "timed out" },
+		{ ECONNREFUSED, "connection refused" }, { EHOSTUNREACH, "host unreachable" },
+		{ EALREADY, "already in progress" }, { EINPROGRESS, "in progress" }, { EUCLEAN, "not unmounted cleanly; run fsck -y on it" }, { ENOTEMPTY, "directory not empty" },
 	};
-	unsigned i;
+	static char b[16] = "error ";
+	char *p = b + sizeof b - 1;
+	unsigned i, v = e < 0 ? -e : e;
 	for (i = 0; i < sizeof t / sizeof t[0]; i++)
 		if (t[i].e == e)
-			return t[i].s;
-	return "unknown error";
+			return (char *)t[i].s;
+	*p = 0;
+	do
+		*--p = '0' + v % 10;
+	while (v /= 10);
+	if (e < 0)
+		*--p = '-';
+	strcpy(b + 6, p);
+	return b;
 }
-void perror(const char *s) { fprintf(2, "%s: %s\n", s, strerror(errno)); }
 
 /* ---- input ---- */
-int getline(int fd, char *b, int max)
+int fdgetline(int fd, char *b, int max)
 {
 	int n = 0, r;
 	char c;
-	flush();
+	if (__stdio_flush)
+		__stdio_flush();
 	while ((r = read(fd, &c, 1)) == 1 && c != '\n')
 		if (n < max - 1)
 			b[n++] = c;
@@ -260,7 +222,7 @@ sig_t signal(int sig, sig_t f)
 }
 
 /* ---- time ---- */
-char *ctime(long t)
+char *timestr(long t)
 {
 	static char b[32];
 	static const char mon[] = "JanFebMarAprMayJunJulAugSepOctNovDec";

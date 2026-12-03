@@ -5,7 +5,7 @@ int main(int argc, char **argv)
 	struct passwd p;
 	int i, rc = 0;
 	if (argc < 3 || !getpwnam(argv[1], &p)) {
-		fprintf(2, "usage: chown user file...\n");
+		fdprintf(2, "usage: chown user file...\n");
 		return 1;
 	}
 	for (i = 2; i < argc; i++)

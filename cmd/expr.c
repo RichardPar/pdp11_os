@@ -8,7 +8,7 @@ static int nb;
 
 static void bad(const char *s)
 {
-	fprintf(2, "expr: %s\n", s);
+	fdprintf(2, "expr: %s\n", s);
 	exit(2);
 }
 static int isnum(const char *s)

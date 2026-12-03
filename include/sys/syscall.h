@@ -10,7 +10,7 @@
 #define SYS_unlink 9
 #define SYS_exec 10		/* without an environment; old programs */
 #define SYS_chdir 11
-#define SYS_time 12
+#define SYS_ktime 12
 #define SYS_stime 13
 #define SYS_mknod 14
 #define SYS_chmod 15
@@ -52,4 +52,9 @@
 #define SYS_modload 51
 #define SYS_modunload 52
 #define SYS_getmod 53
-#define NSYSCALL 54
+#define SYS_kpoll 54	/* (fds, n, long ms): poll() and select() in libc */
+#define SYS_fcntl 55
+#define SYS_sock 56
+#define SYS_clockget 57	/* (which, struct timespec *): 0 real time, 1 since boot */
+#define SYS_machinfo 58	/* (struct machinfo *) */
+#define NSYSCALL 59

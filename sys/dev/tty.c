@@ -5,17 +5,33 @@
 #define EOT 4
 
 struct tty {
-	u8 iq[QSZ], oq[QSZ];
 	u8 ir, ic, iw;		/* read, committed, write */
 	u8 or, ow;
 	u8 carrier, stopped, gen;
-	u8 present;
+	u8 present, master;	/* master: a pty whose other end is open */
 	u16 flags, pgrp;
+	u16 q;			/* a pty's queues: click of input, then output */
 };
 static struct tty tty[NTTY];
+static u8 lq[PTY0][2][QSZ];	/* the queues of the real lines */
 
 u8 ptyout;
-static u8 ptyused[NPTY];
+
+/* Queue slot i.  A pty keeps its queues out of kernel data, reached through
+ * the copy window, which interrupt handlers never use and which only ptys'
+ * own process-time code (never an interrupt) maps here.  Valid until the next
+ * call. */
+#define KDSA4 (*(volatile u16 *)0172370)
+static u8 *qp(struct tty *t, int out, u8 i)
+{
+	int m = t - tty;
+	if (m < PTY0)
+		return &lq[m][out][i];
+	KDSA4 = t->q + (out ? QSZ / 64 : 0);
+	return (u8 *)0100000u + i;
+}
+#define IQ(t, i) (*qp(t, 0, i))
+#define OQ(t, i) (*qp(t, 1, i))
 
 static void start(int m)
 {
@@ -33,8 +49,8 @@ static int oroom(struct tty *t) { return QSZ - 1 - (u8)(t->ow - t->or); }
 static void put(struct tty *t, int c)
 {
 	if (c == '\n' && t->flags & T_CRMOD && !(t->flags & T_RAW))
-		t->oq[t->ow++] = '\r';
-	t->oq[t->ow++] = c;
+		OQ(t, t->ow++) = '\r';
+	OQ(t, t->ow++) = c;
 }
 
 static void echo(int m, int c)
@@ -49,7 +65,7 @@ static void echo(int m, int c)
 static void rubout(int m)
 {
 	struct tty *t = &tty[m];
-	if ((u8)t->iq[(u8)(t->iw - 1)] >= ' ') {
+	if (IQ(t, t->iw - 1) >= ' ') {
 		echo(m, '\b');
 		echo(m, ' ');
 		echo(m, '\b');
@@ -105,12 +121,12 @@ void ttyinput(int m, int c)
 	if ((u8)(t->iw - t->ir) >= QSZ - 2 &&
 	    (raw || (c != '\n' && c != EOT) || (u8)(t->iw - t->ir) >= QSZ - 1))
 		return;
-	t->iq[t->iw++] = c;
+	IQ(t, t->iw++) = c;
 	if (c != EOT || raw)
 		echo(m, c);
 	if (raw || c == '\n' || c == EOT) {
 		t->ic = t->iw;
-		wakeup(&t->iq);
+		wakeup(&t->ir);
 	}
 }
 
@@ -121,9 +137,9 @@ int ttynext(int m)
 	int c;
 	if (t->or == t->ow || t->stopped)
 		return -1;
-	c = t->oq[t->or++];
+	c = OQ(t, t->or++);
 	if ((u8)(t->ow - t->or) == 64 || t->or == t->ow)
-		wakeup(&t->oq);
+		wakeup(&t->or);
 	return c;
 }
 
@@ -137,8 +153,8 @@ void ttyhup(int m)
 	if (!t->carrier)		/* else let pending output drain */
 		t->or = t->ow;
 	t->stopped = 0;
-	wakeup(&t->iq);
-	wakeup(&t->oq);
+	wakeup(&t->ir);
+	wakeup(&t->or);
 }
 
 void ttycarrier(int m, int on)
@@ -205,7 +221,11 @@ int ttyread(int m, struct file *f, u32 pa, u16 n)
 			spl(s);
 			return 0;
 		}
-		if (sleep(&t->iq, 1) < 0) {
+		if (f->mode & F_NONBLOCK) {
+			spl(s);
+			return -EAGAIN;
+		}
+		if (sleep(&t->ir, 1) < 0) {
 			spl(s);
 			return -EINTR;
 		}
@@ -215,7 +235,7 @@ int ttyread(int m, struct file *f, u32 pa, u16 n)
 		return 0;
 	}
 	while (done + k < n && t->ir != t->ic) {
-		c = t->iq[t->ir++];
+		c = IQ(t, t->ir++);
 		if (c == EOT && !(t->flags & T_RAW))
 			break;
 		b[k++] = c;
@@ -246,7 +266,11 @@ int ttywrite(int m, struct file *f, u32 pa, u16 n)
 		for (i = 0; i < k; i++) {
 			while (f->gen == t->gen && t->carrier && oroom(t) < 2) {
 				start(m);
-				if (sleep(&t->oq, 1) < 0) {
+				if (f->mode & F_NONBLOCK) {
+					spl(s);
+					return done + i ? (int)(done + i) : -EAGAIN;
+				}
+				if (sleep(&t->or, 1) < 0) {
 					spl(s);
 					return done + i ? (int)(done + i) : -EINTR;
 				}
@@ -264,6 +288,14 @@ int ttywrite(int m, struct file *f, u32 pa, u16 n)
 	return done;
 }
 
+int ttypoll(int m, struct file *f)
+{
+	struct tty *t = &tty[m];
+	if (f->gen != t->gen || !t->carrier)
+		return POLLIN | POLLOUT | POLLHUP;
+	return (t->ir != t->ic ? POLLIN : 0) | (oroom(t) >= 2 ? POLLOUT : 0);
+}
+
 int ttyctl(int m, int set, u16 flags)
 {
 	if (m >= NTTY)
@@ -273,37 +305,50 @@ int ttyctl(int m, int set, u16 flags)
 	return tty[m].flags;
 }
 
-/* ---- pseudo-terminals: the other end of ttyp0-ttyp3, for netd ----
- * Opening the master raises carrier, closing it hangs up. */
+/* ---- pseudo-terminals: ttyp0 and up, the other end held by a program
+ * such as telnetd.  Opening /dev/ptmx takes any free one, a unit's own master
+ * node that one; opening raises carrier, closing hangs up.  The queues are
+ * allocated when a pty is first used and kept for the next. */
 
 void ptyinit(void)
 {
-	int u;
-	for (u = 0; u < NPTY; u++)
-		tty[PTY0 + u].present = 1;
 }
 
+/* u: the unit, or PTMX for any.  Returns the unit taken. */
 int ptyopen(int u)
 {
-	struct tty *t = &tty[PTY0 + u];
+	struct tty *t;
 	u16 s;
+	if (u == PTMX) {	/* one whose queues exist, else the first free */
+		for (u = 0; u < NPTY; u++)
+			if (!tty[PTY0 + u].master && tty[PTY0 + u].q)
+				break;
+		if (u == NPTY)
+			for (u = 0; u < NPTY && tty[PTY0 + u].master; u++)
+				;
+		if (u == NPTY)
+			return -EAGAIN;
+	}
 	if (u >= NPTY)
 		return -ENODEV;
-	if (ptyused[u])
+	t = &tty[PTY0 + u];
+	if (t->master)
 		return -EBUSY;
+	if (!t->q && !(t->q = memalloc(2 * QSZ / 64)))
+		return -EAGAIN;
 	s = spl(0340);
-	ptyused[u] = 1;
+	t->master = t->present = 1;
 	t->or = t->ow;
 	t->ir = t->ic = t->iw;
 	ttycarrier(PTY0 + u, 1);
 	spl(s);
-	return 0;
+	return u;
 }
 
 void ptyclose(int u)
 {
 	ttycarrier(PTY0 + u, 0);
-	ptyused[u] = 0;
+	tty[PTY0 + u].master = 0;
 }
 
 /* What the terminal has to say.  Never waits: -EAGAIN if nothing, 0 once the
@@ -328,20 +373,32 @@ int ptyread(int u, u32 pa, u16 n)
 	return k;
 }
 
+int ptypoll(int u)
+{
+	struct tty *t = &tty[PTY0 + u];
+	return (t->or != t->ow || !t->carrier ? POLLIN : 0) |
+	       ((u8)(t->iw - t->ir) < QSZ - 2 ? POLLOUT : 0);
+}
+
 /* Typed characters.  Takes fewer than n if a reader has yet to make room; with
  * no reader due, a full queue loses them like any terminal. */
 int ptywrite(int u, u32 pa, u16 n)
 {
 	struct tty *t = &tty[PTY0 + u];
-	u8 c;
-	u16 k, s;
+	u8 b[64];
+	u16 k, i, c, s;
 
-	for (k = 0; k < n; k++) {
-		pcopy(kpa(&c), pa + k, 1);
-		if ((u8)(t->iw - t->ir) >= QSZ - 2 && t->ic != t->ir && c != 3)
-			break;
+	for (k = 0; k < n; k += c) {
+		c = n - k < sizeof b ? n - k : sizeof b;
+		pcopy(kpa(b), pa + k, c);
 		s = spl(0340);
-		ttyinput(PTY0 + u, c);
+		for (i = 0; i < c; i++) {
+			if ((u8)(t->iw - t->ir) >= QSZ - 2 && t->ic != t->ir && b[i] != 3) {
+				spl(s);
+				return k + i;
+			}
+			ttyinput(PTY0 + u, b[i]);
+		}
 		spl(s);
 	}
 	return k;

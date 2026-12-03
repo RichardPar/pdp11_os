@@ -118,7 +118,7 @@ int main(void)
 		run("/bin/sh", rc);
 	}
 	if ((fd = open("/etc/ttys", O_RDONLY)) >= 0) {
-		while (n < MAX && getline(fd, dev[n], sizeof dev[n]) >= 0)
+		while (n < MAX && fdgetline(fd, dev[n], sizeof dev[n]) >= 0)
 			if (dev[n][0] && dev[n][0] != '#' && exists(dev[n]))
 				n++;
 		close(fd);

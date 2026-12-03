@@ -67,7 +67,7 @@ int main(int argc, char **argv)
 			p = i < argc ? argv[i++] : "";
 		n = atol(p);
 		if (*p < '0' || *p > '9') {
-			fprintf(2, "usage: %s [-n lines] [file...]\n", basename(argv[0]));
+			fdprintf(2, "usage: %s [-n lines] [file...]\n", basename(argv[0]));
 			return 1;
 		}
 	}

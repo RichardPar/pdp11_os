@@ -25,7 +25,7 @@ int main(int argc, char **argv)
 	struct dirent *de = (struct dirent *)b;
 
 	if (argc != 2 + force) {
-		fprintf(2, "usage: mkfs [-f] device\n");
+		fdprintf(2, "usage: mkfs [-f] device\n");
 		return 1;
 	}
 	if ((fd = open(argv[argc - 1], O_RDWR)) < 0 || (n = lseek(fd, 0, 2)) < 0) {
@@ -34,12 +34,12 @@ int main(int argc, char **argv)
 	}
 	n = n / 512 - FSBASE;
 	if (n < 1000) {
-		fprintf(2, "mkfs: not a disk\n");
+		fdprintf(2, "mkfs: not a disk\n");
 		return 1;
 	}
 	lseek(fd, FSBASE * 512L, 0);
 	if (!force && read(fd, b, 512) == 512 && l[0] == MAGIC) {
-		fprintf(2, "mkfs: already has a filesystem; -f to erase it\n");
+		fdprintf(2, "mkfs: already has a filesystem; -f to erase it\n");
 		return 1;
 	}
 	itab = 1 + (n + 4095) / 4096;
@@ -50,7 +50,7 @@ int main(int argc, char **argv)
 	w[32] = S_IFDIR | 0755;		/* inode 1 */
 	w[33] = 2;
 	l[16 + 2] = 32;
-	l[16 + 3] = time();
+	l[16 + 3] = time(0);
 	l[16 + 4] = data;
 	put(itab);
 	de[0].d_ino = de[1].d_ino = 1;
@@ -69,7 +69,7 @@ int main(int argc, char **argv)
 	l[3] = 1;
 	l[4] = itab;
 	l[5] = data;
-	l[6] = time();
+	l[6] = time(0);
 	put(0L);
 	close(fd);
 	printf("%s: %ld blocks, %d inodes\n", argv[argc - 1], n, NINODES);

@@ -13,8 +13,12 @@
 #define NTEXT 30
 #define NKL 4		/* console + 3 KL11s */
 #define NRL 4		/* RL11 drives */
-#define NDISK (1 + NRL)	/* disk devices: 0 rp0, 1-4 rl0-rl3 */
-#define NPTY 4
+#define NRK 8		/* RK11 drives */
+#define NRP 8		/* RH70 drives */
+#define NDISK (NRL + NRK + NRP)	/* disk devices: 0 rp0, 1-4 rl0-rl3, 5-12 rk0-rk7,
+				 * 13-19 rp1-rp7 */
+#define NPTY (NPROC / 2)	/* each needs a process at both ends */
+#define PTMX 0377	/* minor of /dev/ptmx: any free pty */
 #define PTY0 12		/* minor of ttyp0 */
 #define NTTY (PTY0 + NPTY)	/* 0 console, 1-8 DZ11, 9-11 KL11 units 1-3, ptys */
 #define NPIPE 16
@@ -45,11 +49,17 @@ struct text { struct inode *ip; u16 click, size, ref; };
 struct pipe { u16 click, rd, count; u8 readers, writers, used; };
 
 struct file {
-	u8 ref, mode, gen;	/* gen: tty generation, or network slot; mode: 1 read 2 write 4 append 010 network 020 pty master */
+	u8 ref, mode, gen;	/* gen: tty generation, or network slot */
 	struct inode *ip;
-	struct pipe *pipe;
+	union { struct pipe *pipe; struct sock *sock; };
 	u32 off;
 };
+/* file modes: 1 read, 2 write, 4 append, and */
+#define F_NET 010
+#define F_PTY 020	/* pty master */
+#define F_NONBLOCK 040
+#define F_SOCK 0100
+#define F_SOCKCTL 0200
 
 struct proc {
 	u8 state, intr;		/* intr: sleep may be broken by a signal */
@@ -67,7 +77,7 @@ struct proc {
 };
 extern struct proc proc[NPROC], *cur;
 extern u32 now;
-extern volatile u16 ticks;
+extern volatile u16 ticks, tickhi;
 extern u8 resched;
 
 /* blk counts from FSBASE; earlier blocks of a disk wrap below zero. */
@@ -171,8 +181,26 @@ void fclose(struct file *);
 int fileread(struct file *, u16 va, u16 n);
 int filewrite(struct file *, u16 va, u16 n);
 int mkpipe(struct file **, struct file **);
+int filepoll(struct file *);
+extern u8 selwait;	/* pollers sleep here; any wakeup wakes them */
+extern u8 seltimed;	/* a poller has a deadline: seldue, in ticks */
+extern u16 seldue;
+/* sock.c */
+struct sock;
+void sockclose(struct sock *);
+void sockserverclose(void);
+int sockread(struct file *, u32 pa, u16 n, u32 apa);
+int sockwrite(struct file *, u32 pa, u16 n, u32 apa);
+int sockpoll(struct file *);
+int sockctlpoll(void);
+long s_sock(u16 *);
+/* tty.c */
+int ttypoll(int m, struct file *);
+int ptypoll(int u);
 /* auto.c */
 int probe(volatile void *);	/* low.s: 1 if the address responds */
+int fpprobe(void);		/* low.s: 1 if there is an FP11 */
+extern struct machinfo mach;
 extern u16 nofault;
 void floatint(u16 vec);
 u16 findvec(volatile u16 *csr, u16 on);
@@ -214,6 +242,15 @@ void rlintr(void);
 void rlwait(void);
 int rlopen(int unit, int write);
 u32 rlsize(int unit);
+void rkinit(void);
+void rkintr(void);
+void rkwait(void);
+int rpopen(int unit, int write);
+u32 rpsize(int unit);
+int rpunit(int dev);
+int packopen(int dev, int write);	/* RL or RK, by disk device */
+u32 packsize(int dev);
+void packstart(struct buf *);
 /* mod.c */
 struct module {
 	const char *name;
@@ -223,6 +260,7 @@ struct module {
 	void (*close)(int slot);
 	/* read: sleep on &ptyout; return 0 if it changed since this slot looked */
 	int (*read)(int slot, u32 pa, u16 n), (*write)(u32 pa, u16 n);
+	int (*ready)(int slot);		/* a frame waits */
 	void (*info)(struct modinfo *);
 };
 int modload(const char *path);
@@ -232,6 +270,7 @@ void modintr(void);
 int netopen(struct file *);
 void netclose(struct file *);
 int netread(struct file *, u32 pa, u16 n);
+int netready(struct file *);
 int netwrite(u32 pa, u16 n);
 /* printf.c */
 void printf(const char *, ...);

@@ -5,7 +5,7 @@ int main(int argc, char **argv)
 	if (argc > 2 && argv[1][0] == '-')
 		sig = atoi(argv[i++] + 1);
 	if (i >= argc) {
-		fprintf(2, "usage: kill [-signo] pid...\n");
+		fdprintf(2, "usage: kill [-signo] pid...\n");
 		return 1;
 	}
 	for (; i < argc; i++)

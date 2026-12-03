@@ -299,10 +299,10 @@ static void load(void)
 			return;
 		}
 	} else if ((st.st_mode & S_IFMT) != S_IFREG) {
-		fprintf(2, "edit: %s: not a regular file\n", file);
+		fdprintf(2, "edit: %s: not a regular file\n", file);
 		exit(1);
 	} else if (st.st_size > CAP) {
-		fprintf(2, "edit: %s: larger than %u bytes\n", file, CAP);
+		fdprintf(2, "edit: %s: larger than %u bytes\n", file, CAP);
 		exit(1);
 	}
 	if ((fd = open(file, O_RDONLY)) < 0) {
@@ -324,7 +324,7 @@ int main(int argc, char **argv)
 	int c, i, lastcut = 0;
 
 	if (argc != 2) {
-		fprintf(2, "usage: edit file\n");
+		fdprintf(2, "usage: edit file\n");
 		return 1;
 	}
 	file = argv[1];
@@ -335,7 +335,7 @@ int main(int argc, char **argv)
 		return 1;
 	}
 	if ((ttyf = gtty(0)) < 0) {
-		fprintf(2, "edit: not a terminal\n");
+		fdprintf(2, "edit: not a terminal\n");
 		return 1;
 	}
 	load();

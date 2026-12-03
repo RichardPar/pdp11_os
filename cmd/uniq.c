@@ -17,7 +17,7 @@ int main(int argc, char **argv)
 			else if (*p == 'u')
 				u = 1;
 			else {
-				fprintf(2, "usage: uniq [-cdu] [file]\n");
+				fdprintf(2, "usage: uniq [-cdu] [file]\n");
 				return 1;
 			}
 	if (rdopen(&r, i < argc ? argv[i] : NULL) < 0)

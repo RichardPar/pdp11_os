@@ -80,6 +80,6 @@ int main(int argc, char **argv)
 	} while (++i < argc);
 	return rc;
 usage:
-	fprintf(2, "usage: cut -c list | -f list [-d char] [file...]\n");
+	fdprintf(2, "usage: cut -c list | -f list [-d char] [file...]\n");
 	return 1;
 }

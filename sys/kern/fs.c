@@ -45,7 +45,7 @@ static int mark(int dev, u32 state)
 void fsinit(void)
 {
 	struct fs *f = &fs[rootdev];
-	if (rootdev && rlopen(rootdev - 1, 1))
+	if (rootdev && packopen(rootdev, 1))
 		panic("root disk not ready or write protected");
 	bget(rootdev, 0, 0, f, SBSIZE);
 	if (f->magic != MAGIC)
@@ -61,9 +61,10 @@ void fsinit(void)
 
 int fsbusy(int dev) { return fs[dev].busy; }
 
-/* Raw devices: minor 0-3 are the RL drives, 255 the root disk. */
+/* Raw devices: minor 0-3 are the RL drives, 4-11 the RK drives, 12-18 RH70
+ * units 1-7, 255 the root disk. */
 int diskno(u16 minor) { return minor == 255 ? rootdev : (int)minor + 1; }
-u32 disksize(int dev) { return dev ? rlsize(dev - 1) : fs[0].nblocks + FSBASE; }
+u32 disksize(int dev) { return dev ? packsize(dev) : fs[0].nblocks + FSBASE; }
 
 /* The root disk may be written directly at boot, while only init and fsck
  * exist.  fsreload then picks up what was changed. */
@@ -99,13 +100,13 @@ int fsmount(int dev, struct inode *on, const char *name)
 		return -EBUSY;
 	f->busy = 1;
 	on->mnt = dev;		/* keeps others from mounting here */
-	bflush(dev);		/* before rlopen accepts a changed pack */
-	if ((err = rlopen(dev - 1, 1)))
+	bflush(dev);		/* before packopen accepts a changed pack */
+	if ((err = packopen(dev, 1)))
 		goto bad;
 	binval(dev);
 	bget(dev, 0, 0, f, SBSIZE);
 	err = -EINVAL;
-	if (f->magic != MAGIC || f->nblocks > rlsize(dev - 1) - FSBASE || f->bmap != 1 ||
+	if (f->magic != MAGIC || f->nblocks > packsize(dev) - FSBASE || f->bmap != 1 ||
 	    f->itab != 1 + ((f->nblocks + 4095) >> 12) || f->ninodes < 8 ||
 	    f->ninodes > 65528 || f->data != f->itab + f->ninodes / IPB ||
 	    f->data >= f->nblocks)

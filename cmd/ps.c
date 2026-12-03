@@ -9,15 +9,8 @@ static struct pinfo *ord[MAX];
 
 static char *tty(unsigned t)
 {
-	static char b[8];
-	strcpy(b, t == 0 ? "-" : t == 1 ? "console" : t < 10 ? "tty0" : t < 13 ? "ttyS1" : "ttyp0");
-	if (t > 1 && t < 10)
-		b[3] = '0' + t - 2;
-	else if (t >= 13)
-		b[4] = '0' + t - 13;
-	else if (t >= 10)
-		b[4] = '0' + t - 9;
-	return b;
+	static char b[12];
+	return t ? ttyline(t - 1, b) : strcpy(b, "-");
 }
 
 int main(int argc, char **argv)
@@ -36,13 +29,13 @@ int main(int argc, char **argv)
 			line = argv[++i];
 		else if (!strcmp(argv[i], "-u") && i + 1 < argc) {
 			if (!getpwnam(argv[++i], &pw)) {
-				fprintf(2, "ps: %s: no such user\n", argv[i]);
+				fdprintf(2, "ps: %s: no such user\n", argv[i]);
 				return 1;
 			}
 			uid = pw.uid;
 			byuser = 1;
 		} else {
-			fprintf(2, "usage: ps [-l] [-u user] [-t line]\n");
+			fdprintf(2, "usage: ps [-l] [-u user] [-t line]\n");
 			return 1;
 		}
 	for (i = 0; n < MAX && getproc(i, &tab[n]) == 0; i++) {

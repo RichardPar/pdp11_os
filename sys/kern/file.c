@@ -5,6 +5,8 @@
 
 static struct file file[NFILE];
 static struct pipe pipes[NPIPE];
+u8 selwait, seltimed;
+u16 seldue;
 
 struct file *falloc(void)
 {
@@ -25,7 +27,11 @@ void fclose(struct file *f)
 	if (--f->ref)
 		return;
 	ip = f->ip;
-	p = f->pipe;
+	p = f->mode & (F_SOCK | F_SOCKCTL) ? 0 : f->pipe;
+	if (f->mode & F_SOCK)
+		sockclose(f->sock);
+	if (f->mode & F_SOCKCTL)
+		sockserverclose();
 	if (p) {
 		if (f->mode & 1)
 			p->readers--;
@@ -37,10 +43,10 @@ void fclose(struct file *f)
 			p->used = 0;
 		}
 	}
-	if (f->mode & 010)
+	if (f->mode & F_NET)
 		netclose(f);
-	if (f->mode & 020)
-		ptyclose((u16)ip->d.addr[0] & 0377);
+	if (f->mode & F_PTY)
+		ptyclose(f->gen);
 	if (ip) {
 		/* a pack may be removed once it is closed */
 		if (f->mode & 2 && (ip->d.mode & S_IFMT) == S_IFCHR && (u16)ip->d.addr[0] >> 8 == 3) {
@@ -77,12 +83,14 @@ int mkpipe(struct file **r, struct file **w)
 	return 0;
 }
 
-static int piperead(struct pipe *p, u32 pa, u16 n)
+static int piperead(struct pipe *p, u32 pa, u16 n, int nb)
 {
 	u16 done = 0, k;
 	while (!p->count) {
 		if (!p->writers)
 			return 0;
+		if (nb)
+			return -EAGAIN;
 		if (sleep(p, 1) < 0)
 			return -EINTR;
 	}
@@ -101,7 +109,7 @@ static int piperead(struct pipe *p, u32 pa, u16 n)
 	return done;
 }
 
-static int pipewrite(struct pipe *p, u32 pa, u16 n)
+static int pipewrite(struct pipe *p, u32 pa, u16 n, int nb)
 {
 	u16 done = 0, k, wr;
 	while (done < n) {
@@ -110,6 +118,8 @@ static int pipewrite(struct pipe *p, u32 pa, u16 n)
 			return -EPIPE;
 		}
 		if (p->count == PIPSIZ) {
+			if (nb)
+				return done ? (int)done : -EAGAIN;
 			if (sleep(p, 1) < 0)
 				return done ? (int)done : -EINTR;
 			continue;
@@ -141,8 +151,12 @@ int fileread(struct file *f, u16 va, u16 n)
 		return -EFAULT;
 	if (!n)
 		return 0;
+	if (f->mode & F_SOCK)
+		return sockread(f, pa, n, 0);
+	if (f->mode & F_SOCKCTL)
+		return -EINVAL;
 	if (f->pipe)
-		return piperead(f->pipe, pa, n);
+		return piperead(f->pipe, pa, n, f->mode & F_NONBLOCK);
 	if ((f->ip->d.mode & S_IFMT) == S_IFCHR) {
 		dev = (u16)f->ip->d.addr[0];
 		if (dev >> 8 == 3) {
@@ -150,10 +164,13 @@ int fileread(struct file *f, u16 va, u16 n)
 				f->off += r;
 			return r;
 		}
-		if (dev >> 8 == 4)
+		if (dev >> 8 == 4) {
+			if (f->mode & F_NONBLOCK && !netready(f))
+				return -EAGAIN;
 			return netread(f, pa, n);
+		}
 		if (dev >> 8 == 5)
-			return ptyread(dev & 0377, pa, n);
+			return ptyread(f->gen, pa, n);
 		return dev >> 8 == 1 ? ttyread(dev & 0377, f, pa, n) : 0;
 	}
 	ilock(f->ip);
@@ -177,8 +194,12 @@ int filewrite(struct file *f, u16 va, u16 n)
 		return -EFAULT;
 	if (!n)
 		return 0;
+	if (f->mode & F_SOCK)
+		return sockwrite(f, pa, n, 0);
+	if (f->mode & F_SOCKCTL)
+		return -EINVAL;
 	if (f->pipe)
-		return pipewrite(f->pipe, pa, n);
+		return pipewrite(f->pipe, pa, n, f->mode & F_NONBLOCK);
 	if ((f->ip->d.mode & S_IFMT) == S_IFCHR) {
 		dev = (u16)f->ip->d.addr[0];
 		if (dev >> 8 == 3) {
@@ -189,7 +210,7 @@ int filewrite(struct file *f, u16 va, u16 n)
 		if (dev >> 8 == 4)
 			return netwrite(pa, n);
 		if (dev >> 8 == 5)
-			return ptywrite(dev & 0377, pa, n);
+			return ptywrite(f->gen, pa, n);
 		return dev >> 8 == 1 ? ttywrite(dev & 0377, f, pa, n) : (int)n;
 	}
 	ilock(f->ip);
@@ -202,6 +223,32 @@ int filewrite(struct file *f, u16 va, u16 n)
 		f->off += r;
 	iunlock(f->ip);
 	return r;
+}
+
+/* What poll may report for f now.  Called at spl 7. */
+int filepoll(struct file *f)
+{
+	struct pipe *p;
+	u16 dev;
+	if (f->mode & F_SOCK)
+		return sockpoll(f);
+	if (f->mode & F_SOCKCTL)
+		return sockctlpoll();
+	if ((p = f->pipe)) {
+		if (f->mode & 1)
+			return (p->count || !p->writers ? POLLIN : 0) | (p->writers ? 0 : POLLHUP);
+		return p->readers ? (p->count < PIPSIZ ? POLLOUT : 0) : POLLOUT | POLLERR;
+	}
+	if ((f->ip->d.mode & S_IFMT) == S_IFCHR) {
+		dev = (u16)f->ip->d.addr[0];
+		if (dev >> 8 == 1)
+			return ttypoll(dev & 0377, f);
+		if (dev >> 8 == 4)
+			return netready(f) ? POLLIN | POLLOUT : POLLOUT;
+		if (dev >> 8 == 5)
+			return ptypoll(f->gen);
+	}
+	return POLLIN | POLLOUT;
 }
 
 void fileinfo(struct minfo *m)

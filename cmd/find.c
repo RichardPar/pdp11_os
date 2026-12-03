@@ -52,7 +52,7 @@ static void walk(void)
 		if (m != sizeof de)
 			return;
 		if (n + DIRSIZ + 2 > sizeof path) {
-			fprintf(2, "%s: path too long\n", path);
+			fdprintf(2, "%s: path too long\n", path);
 			rc = 1;
 			return;
 		}
@@ -76,7 +76,7 @@ int main(int argc, char **argv)
 		else if (i + 1 < argc && !strcmp(argv[i], "-type") && *argv[i + 1] && strchr("fdc", *argv[i + 1]))
 			type = *argv[i + 1];
 		else {
-			fprintf(2, "usage: find [path...] [-name pattern] [-type f|d|c]\n");
+			fdprintf(2, "usage: find [path...] [-name pattern] [-type f|d|c]\n");
 			return 1;
 		}
 	for (i = 1; i < n || i == 1; i++) {

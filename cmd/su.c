@@ -5,12 +5,12 @@ int main(int argc, char **argv)
 	char home[48], user[24], shell[48], *ev[6], **e;
 	struct passwd p;
 	if (!getpwnam(name, &p)) {
-		fprintf(2, "su: no such user\n");
+		fdprintf(2, "su: no such user\n");
 		return 1;
 	}
 	if (getuid() && (getpass("Password: ", pw, sizeof pw) < 0 || !pwcheck(name, pw))) {
 		sleep(2);
-		fprintf(2, "su: incorrect\n");
+		fdprintf(2, "su: incorrect\n");
 		return 1;
 	}
 	if (setgid(p.gid) < 0 || setuid(p.uid) < 0)

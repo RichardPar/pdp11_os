@@ -7,21 +7,21 @@ int main(int argc, char **argv)
 	char pw[64];
 
 	if (!getpwuid(getuid(), &me)) {
-		fprintf(2, "passwd: who are you?\n");
+		fdprintf(2, "passwd: who are you?\n");
 		return 1;
 	}
 	if (argc > 1) {
 		if (getuid() && strcmp(argv[1], me.name)) {
-			fprintf(2, "passwd: not permitted\n");
+			fdprintf(2, "passwd: not permitted\n");
 			return 1;
 		}
 		if (!getpwnam(argv[1], &me)) {
-			fprintf(2, "passwd: no such user\n");
+			fdprintf(2, "passwd: no such user\n");
 			return 1;
 		}
 	}
 	if (getuid() && (getpass("Old password: ", pw, sizeof pw) < 0 || !pwcheck(me.name, pw))) {
-		fprintf(2, "passwd: incorrect\n");
+		fdprintf(2, "passwd: incorrect\n");
 		return 1;
 	}
 	if (newpass(me.name) < 0)

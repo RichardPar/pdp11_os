@@ -1,64 +1,121 @@
-/* ping address [count]   echo requests, one a second (default 4)
- * ping -l                answer, until interrupted; netd does this too */
-#include <ip.h>
+/* ping [-c count] host: ICMP echo requests, one a second (default 4), through
+ * a raw socket; netd answers other machines' pings itself.  Standard calls
+ * only. */
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
+#include <netdb.h>
+#include <poll.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+
+static int sent, got;
+static char *name;
+
+static unsigned sum(const unsigned char *p, int n)
+{
+	unsigned long s = 0;
+	int i;
+	for (i = 0; i + 1 < n; i += 2)
+		s += p[i] << 8 | p[i + 1];
+	if (n & 1)
+		s += p[n - 1] << 8;
+	while (s >> 16)
+		s = (s & 0xffff) + (s >> 16);
+	return ~s & 0xffff;
+}
+
+static long ms(void)
+{
+	struct timespec t;
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	return t.tv_sec * 1000 + t.tv_nsec / 1000000;
+}
+
+static void done(int sig)
+{
+	(void)sig;
+	printf("--- %s: %d sent, %d received\n", name, sent, got);
+	exit(got ? 0 : 1);
+}
 
 int main(int argc, char **argv)
 {
-	unsigned char to[4], m[64], *p = ipbuf + 14;
-	int i, n, hl, count = 4, got = 0, id = getpid();
-	unsigned s;
-	long end;
+	struct addrinfo hints, *ai;
+	struct sockaddr_in to, from;
+	socklen_t fl;
+	unsigned char m[64], r[128];
+	struct pollfd pf;
+	int s, i, n, hl, e, count = 4, id = getpid() & 0xffff;
+	long t0, left;
 
-	if (argc == 2 && !strcmp(argv[1], "-l")) {
-		if (ipopen() < 0)
-			return 1;
-		ipanswer = 1;
-		while (iprecv(0) >= 0)
-			;
+	if (argc == 4 && !strcmp(argv[1], "-c"))
+		count = atoi(argv[2]), argv += 2, argc -= 2;
+	if (argc != 2 || count < 1) {
+		fprintf(stderr, "usage: ping [-c count] host\n");
+		return 1;
+	}
+	memset(&hints, 0, sizeof hints);
+	hints.ai_family = AF_INET;
+	hints.ai_socktype = SOCK_RAW;
+	if ((e = getaddrinfo(argv[1], 0, &hints, &ai))) {
+		fprintf(stderr, "ping: %s: %s\n", argv[1], gai_strerror(e));
+		return 1;
+	}
+	memcpy(&to, ai->ai_addr, sizeof to);
+	name = argv[1];
+	if ((s = socket(AF_INET, SOCK_RAW, IPPROTO_ICMP)) < 0) {
 		perror("ping");
 		return 1;
 	}
-	if (argc < 2 || argc > 3 || ipparse(argv[1], to) < 0 ||
-	    (argc == 3 && (count = atoi(argv[2])) < 1)) {
-		fprintf(2, "usage: ping address [count] | ping -l\n");
-		return 1;
-	}
-	if (ipopen() < 0)
-		return 1;
+	signal(SIGINT, done);
+	printf("PING %s (%s)\n", argv[1], inet_ntoa(to.sin_addr));
 	for (i = 1; i <= count; i++) {
 		for (n = 8; n < 64; n++)
 			m[n] = n;
-		m[0] = 8;
+		m[0] = 8;			/* echo request */
 		m[1] = m[2] = m[3] = 0;
 		m[4] = id >> 8;
 		m[5] = id;
 		m[6] = i >> 8;
 		m[7] = i;
-		s = ipsum(m, 64, 0L);
-		m[2] = s >> 8;
-		m[3] = s;
-		if (ipsend(to, 1, m, 64) < 0) {
-			printf("%s: %s\n", argv[1], errno == EIO ? "no answer to ARP" : strerror(errno));
-			flush();
-			continue;
-		}
-		for (end = time() + 2; (n = iprecv(1)) >= 0 && time() < end; ) {
-			hl = (p[0] & 15) * 4;
-			if (n < hl + 64 || p[9] != 1 || p[hl] || p[hl + 4] != m[4] || p[hl + 5] != m[5] ||
-			    p[hl + 6] != m[6] || p[hl + 7] != m[7] || ipsum(p + hl, n - hl, 0L))
-				continue;
-			got++;
-			printf("%d bytes from %d.%d.%d.%d: seq %d ttl %d\n", n - hl, p[12], p[13], p[14], p[15], i, p[8]);
-			break;
-		}
-		if (n < 0) {
+		n = sum(m, 64);
+		m[2] = n >> 8;
+		m[3] = n;
+		t0 = ms();
+		if (sendto(s, m, 64, 0, (struct sockaddr *)&to, sizeof to) < 0) {
 			perror("ping");
 			return 1;
 		}
-		flush();
-		if (i < count)
-			sleep(1);
+		sent++;
+		for (;;) {
+			left = 1000 - (ms() - t0);
+			pf.fd = s;
+			pf.events = POLLIN;
+			if (left <= 0 || poll(&pf, 1, (int)left) <= 0)
+				break;
+			fl = sizeof from;
+			if ((n = recvfrom(s, r, sizeof r, 0, (struct sockaddr *)&from, &fl)) < 20)
+				continue;
+			hl = (r[0] & 15) * 4;
+			if (n < hl + 8 || r[hl] != 0 || (r[hl + 4] << 8 | r[hl + 5]) != id ||
+			    (r[hl + 6] << 8 | r[hl + 7]) != i || from.sin_addr.s_addr != to.sin_addr.s_addr)
+				continue;
+			got++;
+			printf("%d bytes from %s: seq %d ttl %d time %ld ms\n", n - hl,
+			       inet_ntoa(from.sin_addr), i, r[8], ms() - t0);
+			if (i < count) {	/* the rest of the second */
+				left = 1000 - (ms() - t0);
+				if (left > 0)
+					poll(0, 0, (int)left);
+			}
+			break;
+		}
 	}
-	printf("%d sent, %d received\n", count, got);
-	return !got;
+	done(0);
+	return 0;
 }

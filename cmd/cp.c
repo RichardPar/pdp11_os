@@ -10,7 +10,7 @@ static int one(char *from, char *to, int mv)
 		return 1;
 	}
 	if ((a.st_mode & S_IFMT) != S_IFREG) {
-		fprintf(2, "%s: not a regular file\n", from);
+		fdprintf(2, "%s: not a regular file\n", from);
 		return 1;
 	}
 	if (stat(to, &b) == 0 && (b.st_mode & S_IFMT) == S_IFDIR) {
@@ -22,7 +22,7 @@ static int one(char *from, char *to, int mv)
 		to = path;
 	}
 	if (stat(to, &b) == 0 && a.st_ino == b.st_ino && a.st_dev == b.st_dev) {
-		fprintf(2, "%s: same file\n", to);
+		fdprintf(2, "%s: same file\n", to);
 		return 1;
 	}
 	if (mv) {
@@ -72,11 +72,11 @@ int main(int argc, char **argv)
 	struct stat st;
 	int mv = !strcmp(basename(argv[0]), "mv"), i, rc = 0;
 	if (argc < 3) {
-		fprintf(2, "usage: %s from... to\n", argv[0]);
+		fdprintf(2, "usage: %s from... to\n", argv[0]);
 		return 1;
 	}
 	if (argc > 3 && (stat(argv[argc - 1], &st) < 0 || (st.st_mode & S_IFMT) != S_IFDIR)) {
-		fprintf(2, "%s: not a directory\n", argv[argc - 1]);
+		fdprintf(2, "%s: not a directory\n", argv[argc - 1]);
 		return 1;
 	}
 	for (i = 1; i < argc - 1; i++)

@@ -113,18 +113,18 @@ out:
 	return ip;
 }
 
-/* Open an RL pack itself.  Discards what was cached from an earlier pack. */
+/* Open an RL or RK pack itself.  Discards what was cached from an earlier pack. */
 static int diskopen(int u, int write)
 {
 	int err;
 	if (u == 255)		/* the root disk */
 		return write && !fixable(rootdev) ? -EBUSY : 0;
-	if (u >= NRL)
+	if (u >= NDISK - 1)
 		return -ENODEV;
 	if (fsbusy(u + 1))
 		return write ? -EBUSY : 0;
-	bflush(u + 1);		/* before rlopen accepts a changed pack */
-	if ((err = rlopen(u, write)))
+	bflush(u + 1);		/* before packopen accepts a changed pack */
+	if ((err = packopen(u + 1, write)))
 		return err;
 	if (!fsbusy(u + 1))
 		binval(u + 1);
@@ -172,7 +172,7 @@ static long s_open(u16 *a)
 	if (a[1] & O_TRUNC && type == S_IFREG)
 		itrunc(ip);
 	f->ip = ip;
-	f->mode = (acc + 1) | (a[1] & O_APPEND ? 4 : 0);
+	f->mode = (acc + 1) | (a[1] & O_APPEND ? 4 : 0) | (a[1] & O_NONBLOCK ? F_NONBLOCK : 0);
 	iunlock(ip);
 	if (type == S_IFCHR) {
 		u16 dev = (u16)ip->d.addr[0];
@@ -182,10 +182,13 @@ static long s_open(u16 *a)
 			err = diskopen(dev & 0377, acc);
 		else if (dev >> 8 == 4) {
 			if (!(err = netopen(f)))
-				f->mode |= 010;
+				f->mode |= F_NET;
 		} else if (dev >> 8 == 5) {
-			if (!(err = ptyopen(dev & 0377)))
-				f->mode |= 020;
+			if ((err = ptyopen(dev & 0377)) >= 0) {
+				f->gen = err;	/* the unit, for /dev/ptmx */
+				f->mode |= F_PTY;
+				err = 0;
+			}
 		} else if (dev >> 8 != 2)
 			err = -ENODEV;
 	}
@@ -230,6 +233,107 @@ static long s_dup2(u16 *a)
 			fclose(o);
 	}
 	return a[1];
+}
+
+/* kpoll(fds, n, ms): ms is a long; -1 waits for ever */
+static long s_kpoll(u16 *a)
+{
+	struct pollfd p;
+	struct file *f;
+	u16 i, n = a[1], s, last = ticks, el, due;
+	long ms = (long)((u32)a[2] << 16 | a[3]);
+	u32 left;
+	int cnt, r;
+
+	if (n > 2 * NOFILE)
+		return -EINVAL;
+	if (n && !upa(a[0], n * sizeof p))
+		return -EFAULT;
+	if (ms > 1000000000L)
+		ms = 1000000000L;
+	left = ms < 0 ? ~0UL : ((u32)ms * 3 + 49) / 50;	/* ticks */
+	for (;;) {
+		s = spl(0340);
+		for (cnt = i = 0; i < n; i++) {
+			copyin(&p, a[0] + i * sizeof p, sizeof p);
+			f = p.fd >= 0 ? getf(p.fd) : 0;
+			p.revents = p.fd < 0 ? 0 : !f ? POLLNVAL :
+				filepoll(f) & (p.events | POLLERR | POLLHUP);
+			cnt += p.revents != 0;
+			copyout(a[0] + i * sizeof p + 4, &p.revents, 2);
+		}
+		if (cnt || !left) {
+			spl(s);
+			return cnt;
+		}
+		if (left != ~0UL) {
+			due = ticks + (left > 30000 ? 30000 : (u16)left);
+			if (!seltimed || (int)(due - seldue) < 0) {
+				seldue = due;
+				seltimed = 1;
+			}
+		}
+		r = sleep(&selwait, 1);
+		spl(s);
+		if (r < 0)
+			return -EINTR;
+		if (left != ~0UL) {
+			el = ticks - last;
+			last += el;
+			left = el >= left ? 0 : left - el;
+		}
+	}
+}
+
+static long s_clock(u16 *a)
+{
+	struct timespec t;
+	u32 tk;
+	u16 s = spl(0340);
+	if (a[0] == CLOCK_REALTIME) {
+		t.tv_sec = now;
+		tk = ticks % HZ;
+	} else {
+		tk = (u32)tickhi << 16 | ticks;
+		t.tv_sec = tk / HZ;
+		tk %= HZ;
+	}
+	spl(s);
+	if (a[0] > CLOCK_MONOTONIC)
+		return -EINVAL;
+	t.tv_nsec = (long)tk * (1000000000L / HZ);
+	return copyout(a[1], &t, sizeof t);
+}
+
+static long s_fcntl(u16 *a)
+{
+	struct file *f = getf(a[0]);
+	u16 fd;
+	if (!f)
+		return -EBADF;
+	switch (a[1]) {
+	case F_DUPFD:
+		for (fd = a[2]; fd < NOFILE; fd++)
+			if (!cur->of[fd]) {
+				cur->of[fd] = f;
+				f->ref++;
+				return fd;
+			}
+		return -EMFILE;
+	case F_GETFD:
+	case F_SETFD:		/* close-on-exec is not kept */
+		return 0;
+	case F_GETFL:
+		return ((f->mode & 3) - 1) | (f->mode & 4 ? O_APPEND : 0) |
+		       (f->mode & F_NONBLOCK ? O_NONBLOCK : 0);
+	case F_PTYUNIT:		/* which pty a master holds, for ptsname */
+		return f->mode & F_PTY ? f->gen : -ENOTTY;
+	case F_SETFL:
+		f->mode = (f->mode & ~(4 | F_NONBLOCK)) | (a[2] & O_APPEND ? 4 : 0) |
+			  (a[2] & O_NONBLOCK ? F_NONBLOCK : 0);
+		return 0;
+	}
+	return -EINVAL;
 }
 
 static long s_pipe(u16 *a)
@@ -676,6 +780,11 @@ static long s_getproc(u16 *a)
 	return copyout(a[1], &pi, sizeof pi);
 }
 
+static long s_machinfo(u16 *a)
+{
+	return copyout(a[0], &mach, sizeof mach);
+}
+
 static long s_getmem(u16 *a)
 {
 	struct minfo m;
@@ -705,7 +814,7 @@ static long s_mount(u16 *a)
 	rdev = (ip->d.mode & S_IFMT) == S_IFCHR ? (u16)ip->d.addr[0] : 0;
 	iunlock(ip);
 	iput(ip);
-	if (rdev >> 8 != 3 || (rdev & 0377) >= NRL)
+	if (rdev >> 8 != 3 || (rdev & 0377) >= NDISK - 1)
 		return -ENODEV;
 	memset(name, 0, sizeof name);
 	if ((err = ustr(name, a[1], sizeof name)) < 0)
@@ -727,12 +836,12 @@ static long s_umount(u16 *a)
 {
 	if (cur->euid)
 		return -EPERM;
-	return a[0] < NRL ? fsumount(a[0] + 1) : -EINVAL;
+	return a[0] < NDISK - 1 ? fsumount(a[0] + 1) : -EINVAL;
 }
 static long s_getmnt(u16 *a)
 {
 	struct mnt m;
-	if (a[0] >= NRL)
+	if (a[0] >= NDISK - 1)
 		return -EINVAL;
 	mntinfo(a[0] + 1, &m);
 	return copyout(a[1], &m, sizeof m);
@@ -781,6 +890,7 @@ static long s_halt(u16 *a)
 	bflush(-1);
 	rpwait();
 	rlwait();
+	rkwait();
 	spl(0340);
 	printf("\nsystem halted\n");
 	for (;;)
@@ -796,6 +906,7 @@ static long (*const sysent[NSYSCALL])(u16 *) = {
 	s_mkdir, s_rmdir, s_setpgrp, s_getproc, s_halt,
 	s_getmem, s_mount, s_umount, s_getmnt,
 	s_execve, s_getdf, s_modload, s_modunload, s_getmod,
+	s_kpoll, s_fcntl, s_sock, s_clock, s_machinfo,
 };
 
 void syscall(struct frame *f)
@@ -822,7 +933,7 @@ void syscall(struct frame *f)
 	} else {
 		f->ps &= ~1;
 		f->r0 = (u16)r;
-		if (no == SYS_lseek || no == SYS_time) {	/* 32-bit */
+		if (no == SYS_lseek || no == SYS_ktime) {	/* 32-bit */
 			f->r0 = (u16)(r >> 16);
 			f->r1 = (u16)r;
 		}

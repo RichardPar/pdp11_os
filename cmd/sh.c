@@ -19,7 +19,7 @@ static volatile int intr;		/* ^C at an interactive shell */
 
 static void err(const char *a, const char *b)
 {
-	fprintf(2, "%s: %s\n", a, b);
+	fdprintf(2, "%s: %s\n", a, b);
 	status = 1;
 }
 
@@ -536,7 +536,7 @@ static void readvars(char **av)
 {
 	char b[300], v[340], *p = b, *e;
 	int i;
-	status = getline(0, b, sizeof b) < 0;
+	status = fdgetline(0, b, sizeof b) < 0;
 	if (status)
 		b[0] = 0;
 	for (i = 0; av[i]; i++) {
@@ -641,7 +641,7 @@ static void report(int pid, int st)
 	if (s == SIGINT && interactive)
 		intr = 1;
 	if (s && s != SIGINT && s != SIGPIPE)
-		fprintf(2, "%d: killed by signal %d\n", pid, s);
+		fdprintf(2, "%d: killed by signal %d\n", pid, s);
 }
 
 static void pipeline(int a, int b, int bg)
@@ -720,7 +720,7 @@ static void pipeline(int a, int b, int bg)
 	if (pid <= 0)
 		return;
 	if (bg) {
-		fprintf(2, "%d\n", pid);
+		fdprintf(2, "%d\n", pid);
 		status = 0;
 		return;
 	}
@@ -1157,7 +1157,7 @@ static void bigpipe(char *s, int bg)
 	if (pid <= 0)
 		return;
 	if (bg) {
-		fprintf(2, "%d\n", pid);
+		fdprintf(2, "%d\n", pid);
 		status = 0;
 		return;
 	}
@@ -1243,13 +1243,13 @@ static void source(int fd, int prompt)
 
 	for (;;) {
 		if (prompt)
-			fprintf(2, more ? "> " : geteuid() ? "$ " : "# ");
+			fdprintf(2, more ? "> " : geteuid() ? "$ " : "# ");
 		n = sizeof text - tlen;
 		if (n < 514) {
 			err("sh", "too much text in one construct");
 			break;
 		}
-		n = getline(fd, text + tlen, 512);
+		n = fdgetline(fd, text + tlen, 512);
 		if (prompt && intr) {		/* ^C: start again */
 			intr = 0;
 			tlen = old;
@@ -1324,6 +1324,6 @@ int main(int argc, char **argv)
 	}
 	source(fd, interactive);
 	if (interactive)
-		fprintf(2, "logout\n");
+		fdprintf(2, "logout\n");
 	return status;
 }

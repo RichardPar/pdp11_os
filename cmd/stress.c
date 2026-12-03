@@ -3,7 +3,7 @@
 
 static volatile int got;
 static void on(int s) { got = s; }
-static void die(const char *s) { fprintf(2, "FAIL %s (%s)\n", s, strerror(errno)); exit(1); }
+static void die(const char *s) { fdprintf(2, "FAIL %s (%s)\n", s, strerror(errno)); exit(1); }
 
 static int childsig(int what)
 {

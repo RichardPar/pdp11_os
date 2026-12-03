@@ -5,7 +5,7 @@ O := build
 KSRC_C := $(wildcard sys/kern/*.c sys/dev/*.c)
 KOBJ   := $O/sys/machine/low.o $O/lib/libc/mem.o $(KSRC_C:%.c=$O/%.o)	# low.o first
 LIBGCC  = $(shell $(CC) $(CPUFLAGS) -print-libgcc-file-name)
-LIBOBJ := $(patsubst %,$O/lib/libc/%.o,libc pw sys stubs mem rd ip)
+LIBOBJ := $(patsubst %,$O/lib/libc/%.o,libc pw sys stubs mem rd stdio scanf malloc exit system stdlib str ctype unix time time0 assert socket)
 CMDS   := $(basename $(notdir $(wildcard cmd/*.c)))
 ETCBIN := init getty
 SUID   := passwd su
@@ -17,6 +17,10 @@ FSFILES = $(foreach c,$(ETCBIN),/etc/$c:0755=$O/cmd/$c) \
           $(foreach m,$(MODS),/lib/$m.mod:0644=$O/$m.mod)
 MODS   := $(basename $(notdir $(wildcard sys/mod/*.c)))
 HDRS   := $(shell find include sys -name '*.h') $(wildcard $(CC))
+# lwIP 2.2.1, for netd: see lib/lwip/README
+LWIPOBJ := $(patsubst %.c,$O/%.o,$(shell find lib/lwip/src -name '*.c'))
+LWIPINC := -Ilib/lwip/port -Ilib/lwip/src/include
+LWIPHDR := $(shell find lib/lwip -name '*.h')
 
 INI ?= sim/boot.ini
 
@@ -30,6 +34,12 @@ $O/%.o: %.s | check-cross
 $O/sys/%.o: sys/%.c $(HDRS) config.mk | check-cross
 	@mkdir -p $(@D)
 	$(CC) $(KCFLAGS) -c -o $@ $<
+$O/lib/lwip/%.o: lib/lwip/%.c $(LWIPHDR) $(HDRS) config.mk | check-cross
+	@mkdir -p $(@D)
+	$(CC) $(COMMON) $(LWIPINC) -c -o $@ $<
+$O/cmd/netd.o: cmd/netd.c $(LWIPHDR) $(HDRS) config.mk | check-cross
+	@mkdir -p $(@D)
+	$(CC) $(COMMON) $(LWIPINC) -c -o $@ $<
 $O/%.o: %.c $(HDRS) config.mk | check-cross
 	@mkdir -p $(@D)
 	$(CC) $(COMMON) -c -o $@ $<
@@ -61,6 +71,11 @@ $O/lib/libc/stubs.o: $O/lib/libc/stubs.s
 $O/libc.a: $(LIBOBJ)
 	rm -f $@
 	$(AR) rcs $@ $^
+$O/liblwip.a: $(LWIPOBJ)
+	rm -f $@
+	$(AR) rcs $@ $^
+$O/cmd/netd: $O/cmd/netd.o $O/lib/crt/crt0.o $O/liblwip.a $O/libc.a
+	$(LD) -z -Ttext 0 -e _start -s -o $@ $O/lib/crt/crt0.o $< $O/liblwip.a $O/libc.a $(LIBGCC)
 $O/cmd/%: $O/cmd/%.o $O/lib/crt/crt0.o $O/libc.a
 	$(LD) -z -Ttext 0 -e _start -s -o $@ $O/lib/crt/crt0.o $< $O/libc.a $(LIBGCC)
 
@@ -137,11 +152,13 @@ check: check-host all $O/cctest.host $O/big.img
 	python3 tests/login.py $(SIMH) --script
 	python3 tests/login.py $(SIMH) --text
 	python3 tests/login.py $(SIMH) --rl --fsck
+	python3 tests/login.py $(SIMH) --rp
 	python3 tests/login.py $(SIMH) --net
 	python3 tests/login.py $(SIMH) --net --big
 	python3 tests/login.py $(SIMH) --net --ip
 	python3 tests/login.py $(SIMH) --net --tcp
 	python3 tests/login.py $(SIMH) --net --nat --telnet
+	python3 tests/login.py $(SIMH) --net --nat --sock
 clean:
 	rm -rf $O
 

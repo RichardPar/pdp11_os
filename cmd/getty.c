@@ -33,7 +33,7 @@ int main(int argc, char **argv)
 	for (;;) {
 		issue(argc > 1 ? argv[1] : "?");
 		printf("login: ");
-		if (getline(0, name, sizeof name) < 0)
+		if (fdgetline(0, name, sizeof name) < 0)
 			return 0;
 		if (!name[0] || name[0] == '-')
 			continue;

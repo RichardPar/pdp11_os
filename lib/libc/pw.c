@@ -19,7 +19,7 @@ static int lookup(const char *name, unsigned uid, struct passwd *pw)
 	int fd = open("/etc/passwd", O_RDONLY), ok = 0;
 	if (fd < 0)
 		return 0;
-	while (!ok && getline(fd, line, sizeof line) >= 0) {
+	while (!ok && fdgetline(fd, line, sizeof line) >= 0) {
 		p = line;
 		n = field(&p);
 		if (!*n)
@@ -140,7 +140,7 @@ int pwcheck(const char *user, const char *pw)
 	char line[120], out[65], *p, *salt, *hash;
 	int fd = open("/etc/shadow", O_RDONLY), ok = 0, found = 0, i;
 	if (fd >= 0) {
-		while (!found && getline(fd, line, sizeof line) >= 0) {
+		while (!found && fdgetline(fd, line, sizeof line) >= 0) {
 			p = line;
 			if (strcmp(field(&p), user))
 				continue;
@@ -163,13 +163,13 @@ int pwcheck(const char *user, const char *pw)
 int getpass(const char *prompt, char *b, int max)
 {
 	int f = gtty(0), n;
-	fprintf(1, "%s", prompt);
+	fdprintf(1, "%s", prompt);
 	if (f >= 0)
 		stty(0, f & ~T_ECHO);
-	n = getline(0, b, max);
+	n = fdgetline(0, b, max);
 	if (f >= 0)
 		stty(0, f);
-	fprintf(1, "\n");
+	fdprintf(1, "\n");
 	return n;
 }
 
@@ -194,7 +194,7 @@ int pwedit(const char *path, int mode, const char *user, const char *line)
 		return -1;
 	if ((in = open(path, O_RDONLY)) < 0)
 		bad = 1;
-	while (!bad && getline(in, l, sizeof l) >= 0)
+	while (!bad && fdgetline(in, l, sizeof l) >= 0)
 		if (strncmp(l, user, n) || l[n] != ':')
 			bad = putline(out, l) < 0;
 		else if (line) {
@@ -225,14 +225,14 @@ int newpass(const char *user)
 	u32 r;
 
 	if ((n = getpass("New password: ", pw, sizeof pw)) < 4 || n > 23) {
-		fprintf(2, "use 4 to 23 characters\n");
+		fdprintf(2, "use 4 to 23 characters\n");
 		return -1;
 	}
 	if (getpass("Again: ", pw2, sizeof pw2) < 0 || strcmp(pw, pw2)) {
-		fprintf(2, "passwords do not match\n");
+		fdprintf(2, "passwords do not match\n");
 		return -1;
 	}
-	r = time() * 69069UL + getpid();
+	r = time(0) * 69069UL + getpid();
 	for (i = 0; i < 8; i++) {
 		r = r * 69069UL + 1;
 		salt[i] = "0123456789abcdefghijklmnopqrstuv"[(int)(r >> 27)];
@@ -244,7 +244,7 @@ int newpass(const char *user)
 	strcat(line, ":");
 	pwhash(line + strlen(line), salt, pw);
 	if (pwedit("/etc/shadow", 0600, user, line) < 0) {
-		fprintf(2, "password file busy or disk full, unchanged\n");
+		fdprintf(2, "password file busy or disk full, unchanged\n");
 		return -1;
 	}
 	return 0;

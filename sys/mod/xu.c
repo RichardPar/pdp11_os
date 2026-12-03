@@ -257,6 +257,16 @@ static void drain(void)
 	}
 }
 
+static int ready(int slot)
+{
+	u16 s = spl(0340);
+	int r;
+	drain();
+	r = q[slot].len != 0;
+	spl(s);
+	return r;
+}
+
 /* One frame, without its CRC; 0 if a pseudo-terminal has had output since
  * this opener last looked. */
 static int read(int slot, u32 to, u16 n)
@@ -331,4 +341,4 @@ static void info(struct modinfo *m)
 	m->open = users;
 }
 
-const struct module module = { "xu", start, stop, intr, open, close, read, write, info };
+const struct module module = { "xu", start, stop, intr, open, close, read, write, ready, info };

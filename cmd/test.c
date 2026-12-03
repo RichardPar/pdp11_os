@@ -8,7 +8,7 @@ static int n, i;
 
 static void bad(const char *s)
 {
-	fprintf(2, "test: %s\n", s);
+	fdprintf(2, "test: %s\n", s);
 	exit(2);
 }
 

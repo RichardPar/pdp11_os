@@ -11,6 +11,56 @@
 #define O_CREAT 0100
 #define O_TRUNC 0200
 #define O_EXCL 0400
+#define O_NONBLOCK 04000	/* reads and writes that would wait fail with EAGAIN */
+
+struct timespec { u32 tv_sec; long tv_nsec; };
+#define CLOCK_REALTIME 0
+#define CLOCK_MONOTONIC 1
+
+/* fcntl */
+#define F_DUPFD 0
+#define F_GETFD 1
+#define F_SETFD 2
+#define F_GETFL 3
+#define F_SETFL 4
+#define F_PTYUNIT 100	/* which pty a master descriptor holds */
+#define FD_CLOEXEC 1
+
+/* poll */
+struct pollfd { int fd; short events, revents; };
+#define POLLIN 1
+#define POLLPRI 2
+#define POLLOUT 4
+#define POLLERR 010
+#define POLLHUP 020
+#define POLLNVAL 040
+
+/* sock(op, ...): the socket calls, and the socket server's (netd) */
+#define SOCK_NEW 0	/* (op, SF_DGRAM or 0, request, n) -> fd */
+#define SOCK_ASK 1	/* (op, fd, buf, n, 0, room): request in, reply out */
+#define SOCK_RECV 2	/* (op, fd, buf, n, address or 0) */
+#define SOCK_SEND 3
+#define SOCK_NREAD 4	/* (op, fd): bytes, or the next datagram's length */
+#define SOCK_SERVE 10	/* (op) -> the server's control fd */
+#define SOCK_EVENTS 11	/* (op, ctl) -> mask of sockets wanting attention */
+#define SOCK_SPARE 12	/* (op, ctl, 0, 0, SF_DGRAM or 0) -> socket, for accept */
+#define SOCK_STAT 13	/* (op, ctl, struct sockstat *, n, socket) */
+#define SOCK_TAKE 14	/* (op, ctl, buf, n, socket): op, uid, length, data */
+#define SOCK_REPLY 15	/* (op, ctl, buf, n, socket): rval, socket + 1 or 0, length, data */
+#define SOCK_PULL 16	/* (op, ctl, buf, n, socket, 1 look / 2 drop): outgoing data, or one record */
+#define SOCK_PUSH 17	/* (op, ctl, buf, n, socket): incoming data, or one record */
+#define SOCK_FLAGS 18	/* (op, ctl, 0, clear, socket, set | error << 8) */
+#define SOCK_FREE 19	/* (op, ctl, 0, 0, socket) */
+/* socket flags, set by the server */
+#define SF_DGRAM 1	/* records: length, 8 bytes of address, data */
+#define SF_CONN 2	/* may write */
+#define SF_EOF 4	/* nothing more will come */
+#define SF_WSHUT 010	/* writing is over */
+#define SF_ACCEPT 020	/* a connection waits */
+struct sockstat {
+	u8 state, req;	/* state: 1 open, 2 spare, 3 closed by its owner; req: 1 posted */
+	u16 ocnt, iroom, flags, next;	/* next: bytes to pull, or the next record's */
+};
 
 #define S_IFMT 0170000
 #define S_IFREG 0100000
@@ -53,6 +103,29 @@ struct minfo {		/* sizes in KB */
 	u16 bufs, valid, dirty;
 	u16 procs, nproc, texts, ntext, files, nfile, inodes, ninode;
 };
+
+struct machinfo {	/* what the kernel found at boot: sysinfo */
+	u8 cpu;		/* M_* */
+	u8 fpu;		/* an FP11 */
+	u16 sysid;	/* the system ID register, if any */
+	u16 mem;	/* KB */
+	u16 ktext, kdata;	/* kernel, bytes */
+	u16 dev;	/* D_* */
+	u8 kl, dz;	/* KL11s besides the console; DZ11 lines */
+	u8 nproc, npty;
+	u16 hz;
+};
+#define M_1170 1	/* system ID and memory system error registers */
+#define M_J11 2		/* a maintenance register only: a J-11 board */
+#define M_OTHER 3
+#define D_CACHE 1	/* cache control register */
+#define D_UBMAP 2	/* UNIBUS map */
+#define D_RP 4		/* RH70 and RP disks */
+#define D_RL 010	/* RL11 */
+#define D_DZ 020	/* DZ11 */
+#define D_XU 040	/* DELUA/DEUNA Ethernet */
+#define D_CLOCK 0100	/* KW11-L */
+#define D_RK 0200	/* RK11 */
 
 struct modinfo {		/* the loaded network driver */
 	char name[DIRSIZ];

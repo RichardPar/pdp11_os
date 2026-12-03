@@ -435,7 +435,7 @@ static int lost(unsigned ino)
 		d->mode = S_IFDIR | 0700;
 		d->nlink = 2;
 		d->size = 32;
-		d->mtime = time();
+		d->mtime = time(0);
 		d->addr[0] = b;
 		puti();
 		st[n] = T_DIR | REACHED | DONE;
@@ -549,7 +549,7 @@ int main(int argc, char **argv)
 	else if (argc == 3 && !strcmp(argv[1], "-p"))
 		fix = p = 1;
 	else if (argc != 2 || argv[1][0] == '-') {
-		fprintf(2, "usage: fsck [-y | -p] device\n");
+		fdprintf(2, "usage: fsck [-y | -p] device\n");
 		return 2;
 	}
 	dev = argv[argc - 1];
@@ -560,7 +560,7 @@ int main(int argc, char **argv)
 	}
 	if (stat(dev, &s) < 0 || (fd = open(dev, fix ? O_RDWR : O_RDONLY)) < 0) {
 		if (errno == EBUSY)
-			fprintf(2, "%s: in use; unmount it first (the root disk is repaired at boot)\n", dev);
+			fdprintf(2, "%s: in use; unmount it first (the root disk is repaired at boot)\n", dev);
 		else
 			perror(dev);
 		return 2;

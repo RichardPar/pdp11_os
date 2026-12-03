@@ -6,7 +6,7 @@
 
 static int die(const char *a, const char *b)
 {
-	fprintf(2, "user: %s: %s\n", a, b);
+	fdprintf(2, "user: %s: %s\n", a, b);
 	exit(1);
 }
 
@@ -29,7 +29,7 @@ static int shadow(const char *name, char *l, int max)
 	int fd = open(SH, O_RDONLY), n = strlen(name), ok = 0;
 	if (fd < 0)
 		return 0;
-	while (!ok && getline(fd, l, max) >= 0)
+	while (!ok && fdgetline(fd, l, max) >= 0)
 		ok = !strncmp(l, name, n) && l[n] == ':';
 	close(fd);
 	return ok;
@@ -42,7 +42,7 @@ static void list(void)
 	if (fd < 0)
 		die(PW, strerror(errno));
 	printf("USER       UID HOME             STATE    NAME\n");
-	while (getline(fd, l, sizeof l) >= 0) {
+	while (fdgetline(fd, l, sizeof l) >= 0) {
 		const char *st = "-";
 		split(l, f, 7);
 		if (!*f[0])
@@ -69,7 +69,7 @@ static unsigned newuid(void)
 	int fd = open(PW, O_RDONLY);
 	if (fd < 0)
 		die(PW, strerror(errno));
-	while (getline(fd, l, sizeof l) >= 0) {
+	while (fdgetline(fd, l, sizeof l) >= 0) {
 		split(l, f, 7);
 		if ((u = (unsigned)atol(f[2])) > max)
 			max = u;
@@ -264,7 +264,7 @@ int main(int argc, char **argv)
 			return 0;
 		}
 	}
-	fprintf(2, "usage: user list\n       user add name [full name]\n"
+	fdprintf(2, "usage: user list\n       user add name [full name]\n"
 		"       user del [-r] name       (-r: remove the home directory too)\n"
 		"       user lock name\n       user unlock name\n");
 	return 1;

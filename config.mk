@@ -10,7 +10,12 @@ LD := $(CROSS)ld
 AR := $(CROSS)ar
 
 CPUFLAGS := -msplit -msoft-float
-COMMON   := $(CPUFLAGS) -Os -std=gnu11 -ffreestanding -fno-builtin -fno-common \
+# -mlra: gcc 14's older register allocator, its default for the PDP-11, can
+# lose count of the arguments pushed for a call and then address the caller's
+# arguments at the wrong stack offset (seen in sys/kern/sock.c, where it wrote
+# a socket's data over the kernel), and crashes compiling sscanf.  LRA does
+# neither.
+COMMON   := $(CPUFLAGS) -Os -mlra -std=gnu11 -ffreestanding -fno-builtin -fno-common \
             -fno-jump-tables -fno-tree-loop-distribute-patterns \
             -fno-delete-null-pointer-checks -fno-strict-aliasing -Wall -Wextra \
             -I$(TOP)/include

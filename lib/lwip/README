@@ -1,0 +1,10 @@
+lwIP 2.2.1 (STABLE-2_2_1_RELEASE, https://github.com/lwip-tcpip/lwip),
+BSD-licensed: see COPYING.  Only the IPv4 core, DHCP, DNS and Ethernet are
+kept.  netd links it; port/ holds the PDP-11 port and netd's options.
+
+Two changes to lwIP itself, each marked "pdp11_os":
+- src/include/lwip/def.h: PP_HTONL is defined only if the port has not,
+  because a PDP-11 long keeps its high word first, so network order is not
+  the byte reversal lwIP assumes.
+- src/core/dns.c: a check that an answer's length does not wrap a 16-bit
+  offset did its sum in an int, which on the PDP-11 is 16 bits and wraps.

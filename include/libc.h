@@ -1,4 +1,4 @@
-/* The whole C library interface. */
+/* The C library: the standard headers, and calls of this system's own. */
 #ifndef LIBC_H
 #define LIBC_H
 #include <sys/types.h>
@@ -6,57 +6,47 @@
 #include <errno.h>
 #include <signal.h>
 #include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include <fcntl.h>
+#include <time.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
 
-#define NULL ((void *)0)
-
-/* system calls */
-void _exit(int) __attribute__((noreturn));
-int fork(void), wait(int *);
-int execve(const char *, char *const *argv, char *const *envp);
-int read(int, void *, unsigned), write(int, const void *, unsigned);
-int open(const char *, int, ...), close(int), dup(int), dup2(int, int), pipe(int *);
-int link(const char *, const char *), unlink(const char *);
-int mkdir(const char *, int), rmdir(const char *), chdir(const char *);
-int mknod(const char *, int, int), chmod(const char *, int), chown(const char *, int, int);
-int stat(const char *, struct stat *), fstat(int, struct stat *);
-long lseek(int, long, int);
-long time(void);
-int stime(long), brk(void *);
-int getpid(void), getppid(void), setpgrp(void), kill(int, int);
-unsigned getuid(void), geteuid(void), getgid(void);
-int setuid(unsigned), setgid(unsigned), umask(int);
-unsigned alarm(unsigned);
-int pause(void), sleep(unsigned), sync(void), halt(void);
+/* system calls of this system */
+int execv(const char *, char *const *);	/* passes environ */
+int stime(long);
 int gtty(int), stty(int, int);
-int getproc(int, struct pinfo *), getmem(struct minfo *);
+int getproc(int, struct pinfo *), getmem(struct minfo *), machinfo(struct machinfo *);
 int mount(const char *dev, const char *dir), umount(int unit), getmnt(int unit, struct mnt *);
 int modload(const char *), modunload(void), getmod(struct modinfo *);
 int getdf(int disk, struct dfree *);
+int halt(void);
+long ktime(void);			/* time() */
+int ssig(int, unsigned);
+int kpoll(struct pollfd *, unsigned n, long ms);	/* ms -1: for ever */
+int sock(int op, ...);
+struct ifinfo;
+int ifget(struct ifinfo *), ifset(const struct ifinfo *);	/* <sys/sockreq.h> */
+int clockget(int which, struct timespec *);	/* clock_gettime */
 
 /* library */
 extern char **environ;
-int execv(const char *, char *const *);	/* passes environ */
-char *getenv(const char *);
-void exit(int) __attribute__((noreturn));
-void *memcpy(void *, const void *, unsigned), *memset(void *, int, unsigned);
-unsigned strlen(const char *);
-int strcmp(const char *, const char *), strncmp(const char *, const char *, unsigned);
-char *strcpy(char *, const char *), *strncpy(char *, const char *, unsigned);
-char *strcat(char *, const char *), *strchr(const char *, int);
-long atol(const char *);
-int atoi(const char *), octal(const char *);
-void putchar(int), flush(void);
-int printf(const char *, ...) __attribute__((format(printf, 1, 2)));
-int fprintf(int fd, const char *, ...) __attribute__((format(printf, 2, 3)));
-const char *strerror(int);
-void perror(const char *);
-int getline(int fd, char *, int max);	/* length, or -1 at EOF; strips \n */
+extern void (*__stdio_flush)(void);
+void flush(void);			/* fflush(stdout) */
+int fdprintf(int fd, const char *, ...) __attribute__((format(printf, 2, 3)));
+int octal(const char *);
+char *basename(char *);
+int fdgetline(int fd, char *, int max);	/* length, or -1 at EOF; strips \n */
 struct rd { int fd, n, i; char b[512]; };	/* buffered input */
 int rdopen(struct rd *, const char *), rdline(struct rd *, char *, int max);
 void rdclose(struct rd *);
 int copyfd(int from, int to);
-char *ctime(long);			/* UTC, no newline */
-char *basename(char *);
+char *timestr(long);			/* UTC, no newline */
+char *ttyline(unsigned minor, char *buf);	/* terminal name in /dev */
+char *diskname(unsigned minor, char *buf);	/* rl0-3, rk0-7, rp1-7 */
 int putline(int fd, const char *);	/* adds \n; -1 unless all written */
 
 struct passwd { char name[16], home[40], shell[40]; unsigned uid, gid; };

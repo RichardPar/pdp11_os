@@ -10,14 +10,14 @@ static void key(void)
 {
 	char c;
 	flush();
-	fprintf(2, "--More--");
+	fdprintf(2, "--More--");
 	stty(2, T_RAW);
 	do
 		if (read(2, &c, 1) != 1)
 			c = 'q';
 	while (c != ' ' && c != '\r' && c != '\n' && c != 'q' && c != 3);
 	stty(2, flags);
-	fprintf(2, "\r        \r");
+	fdprintf(2, "\r        \r");
 	if (c == 'q' || c == 3)
 		exit(0);
 	row = c == ' ' ? 0 : ROWS - 1;

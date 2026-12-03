@@ -35,7 +35,7 @@ static void show(char *path, char *name)
 			printf("%4u,%3u ", st.st_rdev >> 8, st.st_rdev & 0377);
 		else
 			printf("%8lu ", st.st_size);
-		printf("%.12s ", ctime(st.st_mtime) + 4);
+		printf("%.12s ", timestr(st.st_mtime) + 4);
 	}
 	printf("%s\n", name);
 }

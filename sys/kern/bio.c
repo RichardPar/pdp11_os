@@ -17,16 +17,13 @@ static void bio(struct buf *b, int write)
 {
 	u16 s = spl(0340);
 	b->flags = (b->flags & ~(B_WRITE | B_ERR)) | B_IO | (write ? B_WRITE : 0);
-	if (b->dev)
-		rlstart(b);
-	else
-		rpstart(b);
+	packstart(b);
 	while (b->flags & B_IO)
 		sleep(b, 0);
 	spl(s);
 	if (b->flags & B_ERR)
-		printf("%s%d: hard error, block %lu %s\n", b->dev ? "rl" : "rp",
-		       b->dev ? b->dev - 1 : 0, b->blk + FSBASE, write ? "write" : "read");
+		printf("%s%d: hard error, block %lu %s\n", !b->dev || b->dev > NRL + NRK ? "rp" : b->dev <= NRL ? "rl" : "rk",
+		       !b->dev || b->dev > NRL + NRK ? rpunit(b->dev) : b->dev <= NRL ? b->dev - 1 : b->dev - 1 - NRL, b->blk + FSBASE, write ? "write" : "read");
 	else if (write)
 		b->flags &= ~B_DIRTY;
 }

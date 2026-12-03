@@ -107,7 +107,7 @@ have:
 	pat = argv[i++];
 	for (p = pat; *p; p = (char *)one(p))
 		if (*p == '[' && one(p)[-1] != ']') {
-			fprintf(2, "grep: missing ]\n");
+			fdprintf(2, "grep: missing ]\n");
 			return 2;
 		}
 	many = argc - i > 1;
@@ -145,6 +145,6 @@ have:
 	} while (++i < argc);
 	return bad ? 2 : rc;
 usage:
-	fprintf(2, "usage: grep [-vinclq] pattern [file...]\n");
+	fdprintf(2, "usage: grep [-vinclq] pattern [file...]\n");
 	return 2;
 }

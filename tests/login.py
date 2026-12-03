@@ -61,6 +61,8 @@ if '--net' in sys.argv:       # a DELUA, joined to a UDP socket here if simh has
             telport = u.getsockname()[1]
         xu = re.sub(r'attach xu .*', f'attach xu nat:tcp={telport}:10.0.2.15:23', xu)
     ini = re.sub(r'(?m)^boot ', xu + 'boot ', ini)
+if '--rp' in sys.argv:        # more RP06 drives on the RH70: two packs, an empty drive
+    ini = ini.replace('boot rp0', f'set rp1 rp06\nattach -n rp1 {tmp}/rp1.dsk\nset rp2 rp06\nattach -n rp2 {tmp}/rp2.dsk\nset rp3 rp04\nboot rp0')
 if '--tcp' in sys.argv:       # it times retransmission; simh's idling stalls the clock
     ini = ini.replace('set cpu idle', 'set cpu noidle')
 open(f'{tmp}/boot.ini', 'w').write(ini)
@@ -356,7 +358,7 @@ def serial():
           out.count('guest') == len(ls), out)
     out = con.cmd('ps')
     check('ps names the lines; no process for absent ones',
-          all(f'ttyS{i}' in out for i in (1, 2, 3)) and out.count(' init') == (8 if both else 2) + 4, out)   # + one waiting on each ttyp
+          all(f'ttyS{i}' in out for i in (1, 2, 3)) and out.count(' init') == (8 if both else 2), out)
     for l in ls:
         l.cmd('ls -l /bin > f$$; cat f$$ | wc; rm f$$', r'\d+ +\d+ +\d+')
     for l in ls[-3:]:
@@ -472,7 +474,7 @@ def rl():
     con.cmd('ls -l /mnt/f; cat /mnt/f', r'-rw-r----- .*guest(?s:.*)moved')
     con.cmd('ls /root/f', 'no such')
     con.cmd('cd /mnt; umount /mnt; cd /', 'busy')
-    con.cmd('cat /bin/* > /tmp/x; cat /tmp/x /tmp/x /tmp/x > /mnt/big', '^$')
+    con.cmd('cat /bin/* > /tmp/x; cat /tmp/x /tmp/x > /mnt/big', '^$')   # two copies must fit an RL01
     con.cmd('cp /mnt/big /mnt1/big', '^$')
     con.cmd('mkdir /mnt1/w; cd /mnt1/w; stress; cd /', 'all passed', 180)
     # both packs and the RP06 at once, from three processes
@@ -601,7 +603,8 @@ def tools():
     free = int(r['rl0'][3])
     con.cmd('cat /bin/* > /mnt/big; mkdir /mnt/a; mkdir /mnt/a/b; cp /bin/ls /mnt/a/b/ls', '^$')
     used = free - int(con.cmd('df').split('rl0')[1].split()[2])
-    check('df sees files', 100 < used < 1000, used)
+    size = int(con.cmd('cat /bin/* | wc').split()[2]) // 1024     # KB in /bin, as written to big
+    check('df sees files', size < used < size + 100, (used, size))
     con.cmd('rm /mnt/a', 'is a directory')
     con.cmd('rm -r /mnt/a /mnt/big; ls /mnt', '^$')
     check('rm gives the space back', int(con.cmd('df').split('rl0')[1].split()[2]) == free)
@@ -1110,11 +1113,11 @@ def iptest():
     con = sim = Console()
     con.login('root', 'root')
     con.expect(rb'# $')
-    con.cmd('ping 10.0.2.2', 'no network driver loaded')
-    con.cmd('ping 10.0.2.256; ping 1.2.3; ping 10.0.2.2 0', r'usage(?s:.*)usage(?s:.*)usage')
-    con.cmd('modload /lib/xu.mod', '^$')
+    con.cmd('ping 10.0.2.2', r'^ping: network is down')
+    con.cmd('ping; ping -c 0 10.0.2.2; ping 10.0.2.2 3', r'usage(?s:.*)usage(?s:.*)usage')
+    con.cmd('modload /lib/xu.mod && netd', '^$')
     if '--nat' in sys.argv:
-        con.cmd('ping 10.0.2.2 3', r'64 bytes from 10.0.2.2: seq 1 (?s:.*)3 sent, 3 received')
+        con.cmd('ping -c 3 10.0.2.2', r'64 bytes from 10.0.2.2: seq 1 (?s:.*)3 sent, 3 received', timeout=20)
     else:
         me, mymac = bytes([10, 0, 2, 15]), bytes.fromhex('08002b010203')
         ip, mac = bytes([10, 0, 2, 2]), bytes.fromhex('020000000001')
@@ -1157,20 +1160,18 @@ def iptest():
             serve(secs, rb'\n# $', **k)
             out, con.buf = con.buf.decode(), b''
             return out
-        out = run('ping 10.0.2.2 3')
+        out = run('ping -c 3 10.0.2.2')
         check('ping a neighbour', '3 sent, 3 received' in out and 'seq 3 ttl 64' in out, out)
         check('one ARP request is enough', [x for x in log if x[0] == 'arp'] == [('arp', ip)], log)
         log.clear()
-        out = run('ping 192.168.7.9 1')
-        check('a far address goes by the gateway', '1 sent, 1 received' in out and ('arp', ip) in log and
-              any(x[0] == 8 and x[1] == bytes([192, 168, 7, 9]) for x in log), (out, log))
-        out = run('ping 10.0.2.77 1')
-        check('no answer to ARP', 'no answer to ARP' in out and '1 sent, 0 received' in out, out)
-        out = run('ping 10.0.2.2 2', answer=False)
+        out = run('ping -c 1 192.168.7.9')
+        check('a far address goes by the gateway', '1 sent, 1 received' in out and      # its MAC address, already known
+              any(x[0] == 8 and x[1] == bytes([192, 168, 7, 9]) and x[2] == mac for x in log), (out, log))
+        out = run('ping -c 1 10.0.2.77')
+        check('no answer to ARP', '1 sent, 0 received' in out, out)
+        out = run('ping -c 2 10.0.2.2', answer=False)
         check('no answer to ping', '2 sent, 0 received' in out, out)
-        # answering
-        con.send('ping -l\r')
-        time.sleep(1)
+        # answering: netd does
         log.clear()
         tx(b'\xff' * 6 + mac + bytes.fromhex('08060001080006040001') + mac + ip + bytes(6) + me)
         net.settimeout(5)
@@ -1188,8 +1189,6 @@ def iptest():
         r = [x for x in log if x[0] == 0]
         check('answers good pings only, up to a full frame', [struct.unpack('>H', x[3][6:8])[0] for x in r] == [6, 7, 8] and
               [len(x[3]) for x in r] == [64, 9, 1480] and all(ipsum(x[3]) == 0 for x in r), [(x[0], len(x[3]), x[3][:10]) for x in r])
-        con.send('\x03')
-        con.expect(rb'# $')
     con.send('halt\r')
     con.expect(rb'system halted')
 
@@ -1201,8 +1200,7 @@ def telnat():
     con = sim = Console()
     con.login('root', 'root')
     con.expect(rb'# $')
-    con.cmd('netd', 'no network driver')
-    con.cmd('modload /lib/xu.mod && netd; ping 10.0.2.2 2; lsmod', r'2 sent, 2 received(?s:.*)1 open')
+    con.cmd('modload /lib/xu.mod && netd && telnetd; lsmod', r'1 open')
     def tel(name):
         return Tel(name, telport)
     a = tel('telnet a')
@@ -1232,28 +1230,20 @@ def telnat():
     a.send('\x04')
     a.expect(rb'# $')
     a.cmd('wc /tmp/paste; uniq /tmp/paste | wc', r'^ +40 (?s:.*) +40 ')
-    c, d = tel('c'), tel('d')
-    c.expect(rb'login: ')
-    d.expect(rb'login: ')
-    check('four at once', True)
-    c.s.setblocking(True)
-    e = socket.create_connection(('127.0.0.1', telport))
-    e.settimeout(15)
-    try:
-        refused = e.recv(100) == b''
-    except ConnectionResetError:
-        refused = True
-    check('a fifth is refused', refused)
-    e.close()
-    c.s.setblocking(False)
-    d.close()
+    more = [tel(f'more {i}') for i in range(6)]
+    for i, m in enumerate(more):
+        m.login('guest', 'guest')
+        m.expect(rb'\$ $')
+    check('eight at once, past the old four', True)
+    more[5].cmd('who | wc', r'^ +9 ')        # and the console
+    for m in more:
+        m.close()
     # logging out closes the connection
     b.send('echo bye; exit\r')
     b.expect(rb'\nbye\r*\n')
     b.s.settimeout(15)
     check('logout closes the connection', b.s.recv(100) == b'')
     b.close()
-    c.close()
     # losing the connection ends the session
     a.send('sleep 777\r')
     time.sleep(1)
@@ -1277,6 +1267,83 @@ def telnat():
     rc, out = hostfsck(disk)
     check('fsck', rc == 0, out)
 
+def rptest():
+    """RH70 units 1-7: big packs to mount, used at once."""
+    global sim
+    con = sim = Console()
+    con.login('root', 'root')
+    con.expect(rb'# $')
+    con.cmd('mkfs /dev/rp1; mkfs /dev/rp2', r'rp1: 340414 blocks(?s:.*)rp2: 340414 blocks', 120)
+    con.cmd('mkfs /dev/rp3; mkfs /dev/rp4', r'rp3: drive not ready(?s:.*)rp4: no such device')
+    con.cmd('mkdir /a /b; mount /dev/rp1 /a; mount /dev/rp2 /b; mount', r'/dev/rp1 on /a, 340414 blocks\r*\n/dev/rp2 on /b, 340414')
+    con.cmd('cat /bin/* > /tmp/x; cat /tmp/x /tmp/x /tmp/x /tmp/x /tmp/x > /a/big', '^$', 300)
+    con.cmd('cp /a/big /b/big & cp /a/big /b/c & cat /a/big > /a/d; wait', None, 300)
+    sums = [con.cmd(f'wc {f}').split()[:3] for f in ('/a/big', '/b/big', '/b/c', '/a/d')]
+    check('copies agree', all(x == sums[0] for x in sums) and int(sums[0][2]) > 4000000, sums)
+    con.cmd('df', r'rp1 +170207 .*/a\r*\nrp2 +170207 .*/b')
+    con.cmd('umount /a; umount /dev/rp2; fsck /dev/rp1; fsck /dev/rp2', r'rp1: 3 files.*no problems\r*\n.*rp2: 3 files.*no problems', 300)
+    con.cmd('mount /dev/rp1 /a; wc /a/big; umount /a', r'^ +%s ' % sums[0][0], 60)
+    con.send('halt\r')
+    con.expect(rb'system halted')
+    rc, out = hostfsck(disk)
+    check('fsck', rc == 0, out)
+
+def socktest():
+    """Programs written to the standard socket calls, over simh's NAT: UDP to
+    an NTP server here, TCP out to a server here and in through the NAT's
+    forwarded port, names, the interface, and sysinfo."""
+    global sim
+    import threading
+    if not wire:
+        return print('skip  sockets: this simh has no Ethernet support')
+    u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    u.bind(('127.0.0.1', 0))
+    def ntp():
+        while True:
+            d, a = u.recvfrom(100)
+            if len(d) == 48 and d[0] & 7 == 3:
+                t = int(time.time()) + 2208988800
+                u.sendto(bytes([0x24, 2, 0, 0]) + bytes(36) + struct.pack('>II', t, 0), a)
+    threading.Thread(target=ntp, daemon=True).start()
+    ls = socket.socket()
+    ls.bind(('127.0.0.1', 0))
+    ls.listen(1)
+    got = []
+    def server():
+        c, _ = ls.accept()
+        d = b''
+        while (k := c.recv(4096)):
+            d += k
+        got.append(d)
+        c.sendall(b'thanks for %d bytes\n' % len(d))
+        c.close()
+    threading.Thread(target=server, daemon=True).start()
+    con = sim = Console()
+    con.login('root', 'root')
+    con.expect(rb'# $')
+    con.cmd('sysinfo', r'cpu +PDP-11/70(?s:.*)fpu +FP11(?s:.*)memory +4088 KB(?s:.*)DZ11 \(8 lines\)(?s:.*)network +DELUA')
+    con.cmd('modload /lib/xu.mod && netd; ifconfig', r'eth0: up\r*\n +inet 10\.0\.2\.15 netmask 255\.255\.255\.0 gw 10\.0\.2\.2')
+    con.cmd('date 199001010000; ntpdate -q 10.0.2.2:%d' % u.getsockname()[1], r'offset \d{6,} s\r*\n$', timeout=20)
+    con.cmd('ntpdate 10.0.2.2:%d; date' % u.getsockname()[1], r'clock set\r*\n.* %d ' % time.gmtime().tm_year, timeout=20)
+    check('ntpdate sets the clock', True)
+    con.cmd('ls -l /bin > /tmp/l; wc /tmp/l; nc 10.0.2.2 %d < /tmp/l' % ls.getsockname()[1], r'thanks for \d+ bytes', timeout=30)
+    check('nc sends a file and reads the answer', got and got[0].count(b'\n') > 40 and b'sysinfo' in got[0], got)
+    con.send('nc -l 23 > /tmp/in\r')
+    time.sleep(2)
+    t = socket.create_connection(('127.0.0.1', telport))
+    t.sendall(b'from outside\n' * 100)
+    t.close()
+    con.expect(rb'# $', 20)
+    con.cmd('wc /tmp/in; uniq /tmp/in', r'^ +100 +200 +1300\b(?s:.*)\nfrom outside\r*\n$')
+    check('nc -l takes a connection in', True)
+    con.cmd('host 10.0.2.2; host no.such.name.invalid', r'10.0.2.2 has address 10.0.2.2\r*\nno.such.name.invalid: ', timeout=40)
+    con.cmd('ifconfig eth0 10.0.2.16; ifconfig; sysinfo | grep network', r'inet 10\.0\.2\.16(?s:.*)driver xu loaded, 10\.0\.2\.16')
+    con.cmd('ifconfig eth0 10.0.2.15; ping -c 1 10.0.2.2', r'1 sent, 1 received', timeout=20)
+    con.cmd('ifconfig eth0 0.0.0.0 gw 0.0.0.0 dhcp; sleep 6; ifconfig', r'eth0: up, dhcp\r*\n +inet 10\.0\.2\.15 netmask 255\.255\.255\.0 gw 10\.0\.2\.2 dns 10\.0\.2\.3', timeout=20)
+    check('DHCP from the NAT', True)
+    con.send('halt\r')
+    con.expect(rb'system halted')
+
 def tcptest():
     """TCP against a peer here that loses, repeats and reorders segments."""
     global sim
@@ -1285,7 +1352,7 @@ def tcptest():
     con = sim = Console()
     con.login('root', 'root')
     con.expect(rb'# $')
-    con.cmd('modload /lib/xu.mod && netd', '^$')
+    con.cmd('modload /lib/xu.mod && netd && telnetd', '^$')
     me, mymac = bytes([10, 0, 2, 15]), bytes.fromhex('08002b010203')
     ip, mac = bytes([10, 0, 2, 2]), bytes.fromhex('020000000001')
     def tx(port, seq, ack, flags, data=b'', win=4000, dport=23, bad=0):
@@ -1317,7 +1384,7 @@ def tcptest():
     check('other ports answer RST', r and r[2] == 0x14 and r[1] == 101, r)
     tx(5000, 100, 555, 0x10)
     r = rx()
-    check('a stray ACK gets RST', r and r[2] == 4 and r[0] == 555, r)
+    check('a stray ACK gets RST', r and r[2] & 4 and r[0] == 555, r)     # lwIP sets ACK too
     tx(5001, 100, 0, 2, bad=1)
     check('a bad checksum is ignored', rx(2) is None)
     seq = 0xfffffff0                        # wraps soon
@@ -1363,8 +1430,13 @@ def tcptest():
     pull(rb'# $')
     check('telnet options are refused and not typed', b'\xff\xfc\x18' in got, got)
     got = b''
-    tx(5001, seq, una, 0x18, b'cat /etc/rc /etc/ttys /etc/rc\r', win=0)       # no room here
-    seq += 30
+    # no room here.  The window closes on a segment further on, as a stack
+    # takes no window update from one that repeats the last's numbers.
+    tx(5001, seq, una, 0x18, b'c')
+    seq += 1
+    time.sleep(0.3)
+    tx(5001, seq, una, 0x18, b'at /etc/rc /etc/ttys /etc/rc\r', win=0)
+    seq += 29
     n = 0
     t0 = time.time()
     while time.time() - t0 < 6:
@@ -1372,8 +1444,8 @@ def tcptest():
         n += len(r[4]) if r else 0
     check('a closed window gets single-byte probes', 1 <= n <= 8, n)
     tx(5001, seq, una, 0x10)
-    pull(rb'ttyp3\r\n(?s:.*)\n# $')
-    check('and all the output once it opens', got.count(b'Run by init') == 2 and got.count(b'ttyp3') == 1, got)
+    pull(rb'ttyS3\r\n(?s:.*)\n# $')
+    check('and all the output once it opens', got.count(b'Run by init') == 2 and got.count(b'ttyS3') == 1, got)
     tx(5001, seq + 9, una, 4)                         # RST with the wrong number
     tx(5001, seq, una, 0x18, b'echo alive\r')
     seq += 11
@@ -1397,7 +1469,7 @@ def tcptest():
     con.expect(rb'system halted')
 
 try:
-    telnat() if '--telnet' in sys.argv else tcptest() if '--tcp' in sys.argv else iptest() if '--ip' in sys.argv else nettest() if '--net' in sys.argv else fscktest() if '--fsck' in sys.argv else texttools() if '--text' in sys.argv else script() if '--script' in sys.argv else tools() if '--tools' in sys.argv else rlboot3() if '--rlboot3' in sys.argv else badboot() if '--badboot' in sys.argv else rl() if '--rl' in sys.argv else upgrade() if '--upgrade' in sys.argv else serial() if kl or both else main()
+    telnat() if '--telnet' in sys.argv else socktest() if '--sock' in sys.argv else rptest() if '--rp' in sys.argv else tcptest() if '--tcp' in sys.argv else iptest() if '--ip' in sys.argv else nettest() if '--net' in sys.argv else fscktest() if '--fsck' in sys.argv else texttools() if '--text' in sys.argv else script() if '--script' in sys.argv else tools() if '--tools' in sys.argv else rlboot3() if '--rlboot3' in sys.argv else badboot() if '--badboot' in sys.argv else rl() if '--rl' in sys.argv else upgrade() if '--upgrade' in sys.argv else serial() if kl or both else main()
     print(f'login test: all {passed} checks passed')
 except AssertionError as e:
     print('FAIL', e)

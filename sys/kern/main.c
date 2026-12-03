@@ -5,6 +5,39 @@
 u16 kclicks, topclick;
 
 u8 rootdev;
+struct machinfo mach;
+
+/* What is fitted, for sysinfo. */
+static void survey(u16 top)
+{
+	extern char etext[], edata[];
+	static volatile u16 *const at[] = {
+		(u16 *)0177746, (u16 *)0170200, (u16 *)0176700, (u16 *)0174400,
+		(u16 *)0160100, (u16 *)0174510, (u16 *)0177546, (u16 *)0177404 };
+	int i;
+	for (i = 0; i < 8; i++)
+		if (probe(at[i]))
+			mach.dev |= 1 << i;
+	/* the 11/70: a system ID register and memory system error registers;
+	 * a J-11 board: a maintenance register without them */
+	if (probe((u16 *)0177764) && probe((u16 *)0177740)) {
+		mach.cpu = M_1170;
+		mach.sysid = *(volatile u16 *)0177764;
+	} else if (probe((u16 *)0177750))
+		mach.cpu = M_J11;
+	else
+		mach.cpu = M_OTHER;
+	mach.fpu = fpprobe();
+	mach.mem = top >> 4;
+	mach.ktext = (u16)etext;
+	mach.kdata = (u16)edata;
+	for (i = 1; i < 4; i++)
+		mach.kl += probe((u16 *)(0176470 + (i << 3)));
+	mach.dz = mach.dev & D_DZ ? 8 : 0;
+	mach.nproc = NPROC;
+	mach.npty = NPTY;
+	mach.hz = HZ;
+}
 
 void kmain(u16 tclicks, u16 dev);
 void kmain(u16 tclicks, u16 dev)
@@ -19,9 +52,11 @@ void kmain(u16 tclicks, u16 dev)
 	printf("\npdp11_os\n");
 	memfree(first, top - first);
 	printf("mem %lu KB\n", (u32)top >> 4);
+	survey(top);
 	binit();
 	rpinit();
 	rlinit();
+	rkinit();
 	klinit();
 	dzinit();
 	ptyinit();

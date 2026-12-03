@@ -8,7 +8,7 @@ static unsigned top;			/* disk we started on */
 
 static void fail(const char *why)
 {
-	fprintf(2, "%s: %s\n", path, why);
+	fdprintf(2, "%s: %s\n", path, why);
 	rc = 1;
 }
 
@@ -94,7 +94,7 @@ int main(int argc, char **argv)
 		goto usage;
 	for (; i < argc; i++) {
 		if (strlen(argv[i]) >= sizeof path) {
-			fprintf(2, "rm: path too long\n");
+			fdprintf(2, "rm: path too long\n");
 			rc = 1;
 			continue;
 		}
@@ -110,6 +110,6 @@ int main(int argc, char **argv)
 	}
 	return rc;
 usage:
-	fprintf(2, "usage: rm [-rf] file...\n");
+	fdprintf(2, "usage: rm [-rf] file...\n");
 	return 1;
 }

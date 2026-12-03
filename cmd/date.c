@@ -12,7 +12,7 @@ int main(int argc, char **argv)
 			;
 		if (i != n || (n != 12 && n != 14) || (y = num(s, 4)) < 1970 || y > 2037 ||
 		    (m = num(s + 4, 2)) < 1 || m > 12) {
-			fprintf(2, "usage: date [YYYYMMDDhhmm[ss]]\n");
+			fdprintf(2, "usage: date [YYYYMMDDhhmm[ss]]\n");
 			return 1;
 		}
 		t = (y - 1970) * 365L + (y - 1969) / 4 + cum[m - 1] + (m > 2 && y % 4 == 0)
@@ -23,6 +23,6 @@ int main(int argc, char **argv)
 			return 1;
 		}
 	}
-	printf("%s UTC\n", ctime(time()));
+	printf("%s UTC\n", timestr(time(0)));
 	return 0;
 }

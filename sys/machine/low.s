@@ -16,6 +16,8 @@
 	.word	t120, 0340
 	.org	0160
 	.word	t160, 0340
+	.org	0220
+	.word	t220, 0340
 	.org	0240
 	.word	t240, 0340, t244, 0340, t250, 0340, t254, 0340
 	.org	0300
@@ -94,6 +96,7 @@ t100:	T 0100
 t114:	T 0114
 t120:	T 0120
 t160:	T 0160
+t220:	T 0220
 t240:	T 0240
 t244:	T 0244
 t250:	T 0250
@@ -173,6 +176,18 @@ _probe:
 	mov	$1f, _nofault
 	mov	2(sp), r0
 	tst	(r0)
+	clr	_nofault
+	mov	$1, r0
+	rts	pc
+1:	clr	r0
+	rts	pc
+
+/* int fpprobe(void): is there an FP11?  Without one, setd is a reserved
+ * instruction, which trap() also resumes at nofault. */
+	.globl	_fpprobe
+_fpprobe:
+	mov	$1f, _nofault
+	setd
 	clr	_nofault
 	mov	$1, r0
 	rts	pc
