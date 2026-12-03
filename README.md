@@ -21,6 +21,7 @@ serial lines and on up to 3 extra KL11s.
 | `make net` | `sim/net.ini` | as `run`, plus a DELUA on simh's NAT; `telnet localhost 2323` logs in |
 | `make rl02` | `sim/rl02.ini` | as `run`, plus RL02 packs `run/rl0.img`, `run/rl1.img` |
 | `make full` | `sim/full.ini` | everything: a second RP06 (`run/rp1.img`), two RL02s, two RK05s (`run/rk0.img`, `run/rk1.img`), the DZ11 and the DELUA |
+| `make lan` | `sim/lan.ini` | as `full`, but the DELUA is on `tap0`: the PDP-11 on your LAN (see below) |
 | `make run-rl` | `sim/rlboot.ini` | root on an RL02, no RP06 |
 | `make run INI=sim/pdp2011.ini` | `sim/pdp2011.ini` | KL11s instead of the DZ11, as on PDP2011 |
 
@@ -161,6 +162,27 @@ memory and the process table allow: a pty's queues are allocated when it is
 first used. Logging out closes the connection, and losing the connection
 hangs up the session. `sim/net.ini` and `sim/full.ini` forward port 2323
 on the host to it: `telnet localhost 2323`.
+
+### On your LAN
+
+simh's NAT hides the PDP-11 behind this machine, and does not forward ping to
+other hosts unless `net.ipv4.ping_group_range` allows it. To give the PDP-11
+an address of its own on your LAN instead:
+
+    sudo tools/lan-tap.sh up 192.168.10.211   # a free address, outside DHCP's range
+    make lan
+
+The script prints the `ifconfig` line to type on the PDP-11, and how to keep
+it in `/etc/net`. Then any machine on the LAN can `ping` or `telnet` the
+PDP-11, and it can reach them. `sudo tools/lan-tap.sh down` undoes it all.
+
+It works over Wi-Fi, where bridging cannot (an access point drops frames from
+any MAC address but its client's own). This machine routes instead: it answers
+ARP for the PDP-11's address on the LAN (proxy ARP) and forwards its packets to
+`tap0`. It turns on IP forwarding and, if `ufw` is active, allows routing
+through `tap0`. The address must be set by hand on the PDP-11, because the
+router's DHCP cannot reach it. A firewall on this machine still applies to the
+PDP-11's connections to this machine itself.
 
 Limits: IPv4 only; `int` is 16 bits; a program has 64 KB of code and 56 KB
 of data; no threads, `MSG_PEEK` or close-on-exec; `printf` has no floating
