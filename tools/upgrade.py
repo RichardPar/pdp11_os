@@ -19,7 +19,8 @@ class Image:
     """Read-only view: self.files maps path -> (ino, mode, uid, gid, mtime, data/rdev)."""
     def __init__(self, path):
         self.f = open(path, 'rb')
-        self.itab = self.longs(self.rd(0))[4]
+        sb = self.longs(self.rd(0))
+        self.itab, self.size = sb[4], (sb[1], sb[2])
         self.files = {}
         self.walk('/', 1)
     def rd(self, b):
@@ -77,8 +78,8 @@ def merge(old, new):
         out['/etc/ttys'] = e[:5] + (('\n'.join(o) + '\n').encode('latin1'),)
     return out
 
-def build(tree, path):
-    fs, inos = mkfs.FS(), {}
+def build(tree, path, size):
+    fs, inos = mkfs.FS(size), {}
     for p in sorted(tree, key=lambda p: [x for x in p.split('/') if x]):
         ino, mode, uid, gid, mtime, data = tree[p]
         if ino in inos:
@@ -116,11 +117,13 @@ def main(run, newimg):
     rc, out = fsck(run)
     if rc:
         sys.exit(f'{out}upgrade: {run} is damaged; nothing changed')
-    old = Image(run).files
-    new = Image(newimg).files
+    old, new = Image(run), Image(newimg)
+    if os.path.getsize(run) != os.path.getsize(newimg) or old.size != new.size:
+        sys.exit(f'upgrade: {run} and {newimg} are for different disks; nothing changed')
+    size, old, new = new.size, old.files, new.files
     tree = merge(old, new)
     tmp = run + '.tmp'
-    build(tree, tmp + '.fs')
+    build(tree, tmp + '.fs', size)
     with open(newimg, 'rb') as n, open(tmp + '.fs', 'rb') as f, open(tmp, 'wb') as o:
         o.write(n.read(FSBASE * BLK))
         while d := f.read(1 << 16):

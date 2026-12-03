@@ -23,7 +23,7 @@
 struct stat {
 	u16 st_ino, st_mode, st_nlink, st_uid, st_gid, st_rdev;
 	u32 st_size, st_mtime;
-	u16 st_dev;	/* disk: 0 root, 1-4 rl0-rl3 */
+	u16 st_dev;	/* disk: 0 rp0, 1-4 rl0-rl3 */
 };
 
 #define DIRSIZ 14

@@ -1,15 +1,13 @@
 #!/usr/bin/env python3
-"""mkfs.py OUT MANIFEST INITIAL_PASSWORDS [IMAGE_PATH:MODE=HOST_FILE ...]
+"""mkfs.py [--rl02] OUT MANIFEST INITIAL_PASSWORDS [IMAGE_PATH:MODE=HOST_FILE ...]
 
 Builds the root filesystem.  OUT is truncated after the last used block."""
 import hashlib, secrets, struct, sys, time
 
 BLK = 512
-NBLOCKS = 815 * 19 * 22 - 256
-NINODES = 8192
 BMAP = 1
-ITAB = BMAP + (NBLOCKS + 4095) // 4096
-DATA = ITAB + NINODES // 8
+RP06 = (815 * 19 * 22 - 256, 8192)      # blocks, inodes
+RL02 = (20480 - 20 - 256, 2048)         # the last track is the bad-sector list
 MAGIC = 0x50444631
 
 def u32(v):                     # PDP-11 order: high word first
@@ -23,8 +21,11 @@ def pwhash(salt, pw):           # must match lib/libc/pw.c
     return h.hex()
 
 class FS:
-    def __init__(self):
-        self.blocks, self.next, self.inodes, self.dirs = {}, DATA, {}, {}
+    def __init__(self, size=RP06):
+        self.nblocks, self.ninodes = size
+        self.itab = BMAP + (self.nblocks + 4095) // 4096
+        self.data = self.itab + self.ninodes // 8
+        self.blocks, self.next, self.inodes, self.dirs = {}, self.data, {}, {}
         self.now = int(time.time())
 
     def put(self, data):
@@ -49,7 +50,7 @@ class FS:
 
     def add(self, path, mode, uid, gid, addr=(), size=0, mtime=None):
         ino = len(self.inodes) + 1
-        if ino >= NINODES:
+        if ino >= self.ninodes:
             sys.exit('mkfs: too many files')
         self.inodes[ino] = [mode, 1, uid, gid, size, list(addr), mtime or self.now]
         if path == '/':
@@ -81,18 +82,18 @@ class FS:
             data = b''.join(struct.pack('<H14s', i, n.encode()) for n, i in ents)
             ino = self.inodes[ents[0][1]]
             ino[4], ino[5] = len(data), self.store(data)
-        if self.next > NBLOCKS:
+        if self.next > self.nblocks:
             sys.exit('mkfs: disk full')
         img = bytearray(self.next * BLK)
-        img[:28] = b''.join(map(u32, (MAGIC, NBLOCKS, NINODES, BMAP, ITAB, DATA, self.now)))
+        img[:28] = b''.join(map(u32, (MAGIC, self.nblocks, self.ninodes, BMAP, self.itab, self.data, self.now)))
         for b in range(self.next):
             img[BMAP * BLK + b // 8] |= 1 << b % 8
-        for b in range(NBLOCKS, (ITAB - BMAP) * 4096):
+        for b in range(self.nblocks, (self.itab - BMAP) * 4096):
             img[BMAP * BLK + b // 8] |= 1 << b % 8
         for n, (mode, nl, uid, gid, size, addr, mtime) in self.inodes.items():
             d = struct.pack('<4H', mode, nl, uid, gid) + u32(size) + u32(mtime)
             d += b''.join(map(u32, (addr + [0] * 12)[:12]))
-            img[ITAB * BLK + n * 64:ITAB * BLK + n * 64 + 64] = d
+            img[self.itab * BLK + n * 64:self.itab * BLK + n * 64 + 64] = d
         for b, d in self.blocks.items():
             img[b * BLK:b * BLK + BLK] = d
         with open(out, 'wb') as f:
@@ -101,8 +102,8 @@ class FS:
 def lines(path):
     return [l.strip() for l in open(path) if l.strip() and l[0] != '#']
 
-def main(out, manifest, pwfile, *extra):
-    fs = FS()
+def main(size, out, manifest, pwfile, *extra):
+    fs = FS(size)
     for l in lines(manifest):
         path, mode, uid, gid, kind = l.split()
         mode, uid, gid = int(mode, 8), int(uid), int(gid)
@@ -124,9 +125,10 @@ def main(out, manifest, pwfile, *extra):
         path, mode = dst.split(':')
         fs.file(path, int(mode, 8), 0, 0, open(src, 'rb').read())
     fs.write(out)
-    print(f'{out}: {len(fs.inodes)} files, {fs.next - DATA} data blocks')
+    print(f'{out}: {len(fs.inodes)} files, {fs.next - fs.data} data blocks')
 
 if __name__ == '__main__':
-    if len(sys.argv) < 4:
+    args = [a for a in sys.argv[1:] if a != '--rl02']
+    if len(args) < 3:
         sys.exit(__doc__)
-    main(*sys.argv[1:])
+    main(RL02 if '--rl02' in sys.argv else RP06, *args)

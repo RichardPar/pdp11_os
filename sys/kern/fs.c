@@ -35,8 +35,10 @@ static void bput(int dev, u32 blk, u16 off, const void *k, u16 n)
 
 void fsinit(void)
 {
-	struct fs *f = fs;
-	bget(0, 0, 0, f, SBSIZE);
+	struct fs *f = &fs[rootdev];
+	if (rootdev && rlopen(rootdev - 1, 1))
+		panic("root disk not ready or write protected");
+	bget(rootdev, 0, 0, f, SBSIZE);
 	if (f->magic != MAGIC)
 		panic("bad root filesystem");
 	f->rotor = f->data;
@@ -496,7 +498,7 @@ static struct inode *walk(const char *p, char *name, int *err)
 	*err = -ENOENT;
 	if (!*p)
 		return 0;
-	ip = *p == '/' ? iget(0, 1) : idup(cur->cwd);
+	ip = *p == '/' ? iget(rootdev, 1) : idup(cur->cwd);
 	if (!ip) {
 		*err = -ENFILE;
 		return 0;
@@ -519,7 +521,7 @@ static struct inode *walk(const char *p, char *name, int *err)
 		c[i] = 0;
 		while (*p == '/')
 			p++;
-		if (ip->dev && ip->ino == 1 && c[0] == '.' && c[1] == '.' && !c[2]) {
+		if (ip->dev != rootdev && ip->ino == 1 && c[0] == '.' && c[1] == '.' && !c[2]) {
 			np = idup(fs[ip->dev].on);	/* up out of a mounted disk */
 			iput(ip);
 			ip = np;

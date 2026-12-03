@@ -129,6 +129,7 @@ int rawio(int dev, u32 pa, u32 off, u16 n, int write);
 void brelse(struct buf *);
 void binfo(struct minfo *);
 /* fs.c */
+extern u8 rootdev;	/* disk booted from */
 void fsinit(void);
 void inodeinfo(struct minfo *);
 int fsbusy(int dev);

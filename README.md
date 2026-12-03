@@ -47,10 +47,17 @@ The kernel finds an RL11 at 17774400 (vector 160) with up to four drives,
     umount /mnt                   # ALWAYS before removing the pack
 
 A pack changed while mounted is refused, never overwritten; unmount and mount
-again. There is no bad-sector handling, and no booting from RL yet, though the
-layout leaves room for it. Packs can be checked with `tools/fsck.py` on the host.
+again. There is no bad-sector handling. Packs can be checked with `tools/fsck.py` on the host.
 Tested in simh only. PDP2011 always reports its drives as ready and never
 reports a changed pack, so there the protection above does not work.
+
+### Booting from an RL02
+
+`make run-rl` boots the whole system from an RL02 pack, `run/rlroot.img`, with no
+RP06 in the machine. `make fresh-rl` (ERASES it) and `make upgrade-rl` work like
+their RP06 counterparts. The pack can be in any drive: the disk booted from
+becomes the root. When the root is an RL pack, an RP06 cannot be mounted.
+`build/rlroot.img` is a plain 10 MB pack image.
 
 ## Looking at the system
 
@@ -86,7 +93,7 @@ copy it back over `run/disk.img` to undo, and delete it when you no longer need 
 
 | Path | Contents |
 |---|---|
-| `boot/` | RP06 boot block and second-stage loader |
+| `boot/` | RP06 and RL boot blocks, second-stage loader |
 | `sys/machine/low.s` | vectors, MMU start-up, traps, context switch |
 | `sys/kern/` | processes, memory, system calls, buffer cache, filesystem |
 | `sys/dev/` | KL11 (console), DZ11, RP06, RL11, device discovery, terminal line discipline |

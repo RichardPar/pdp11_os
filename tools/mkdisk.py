@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""mkdisk.py BOOT LOADER KERNEL FS IMAGE - assemble an RP06 image.
+"""mkdisk.py [--rl02] BOOT LOADER KERNEL FS IMAGE - assemble an RP06 or RL02 image.
 
 Block 0: boot block.  1-14: second-stage loader.  15: kernel header (magic,
 blocks, checksum).  16-255: kernel.  256-: root filesystem."""
@@ -7,6 +7,7 @@ import struct, sys
 
 BLK = 512
 RP06_BLOCKS = 815 * 19 * 22
+RL02_BLOCKS = 20480
 FSBASE = 256
 KTEXT_MAX = 65536 - 64          # kernel I space
 LOAD_MAX = 14 * BLK
@@ -24,7 +25,7 @@ def load(path, magic):
         sys.exit(f'{path}: truncated')
     return d[16:16 + text], d[16 + text:16 + text + data], bss
 
-def main(boot, loader, kern, fs, out):
+def main(blocks, boot, loader, kern, fs, out):
     t, d, _ = load(boot, 0o407)
     b = t + d
     if len(b) != BLK:
@@ -52,10 +53,11 @@ def main(boot, loader, kern, fs, out):
         f.seek(FSBASE * BLK)
         with open(fs, 'rb') as s:
             f.write(s.read())
-        f.truncate(RP06_BLOCKS * BLK)
+        f.truncate(blocks * BLK)
     print(f'{out}: kernel text {len(t)} data {len(d)} bss {bss}, loader {len(ld)}')
 
 if __name__ == '__main__':
-    if len(sys.argv) != 6:
+    args = [a for a in sys.argv[1:] if a != '--rl02']
+    if len(args) != 5:
         sys.exit(__doc__)
-    main(*sys.argv[1:])
+    main(RL02_BLOCKS if '--rl02' in sys.argv else RP06_BLOCKS, *args)

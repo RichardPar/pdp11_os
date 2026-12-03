@@ -26,6 +26,7 @@
 	.globl	start, _etext, _edata, _end, _kmain, _trap
 start:
 	mov	$0340, *$PS
+	mov	r0, r4			/* root disk, from the loader */
 	clr	*$0177572		/* MMU off: the loader left it on */
 	mov	$_etext, r5
 	add	$077, r5
@@ -68,6 +69,7 @@ start:
 4:	add	$4, r0
 	cmp	r0, $0400
 	blo	3b
+	mov	r4, -(sp)
 	mov	r5, -(sp)
 	jsr	pc, _kmain
 	halt

@@ -1,4 +1,5 @@
-/* Second-stage loader entry, at 0140000 with the MMU off.  Maps everything
+/* Second-stage loader entry, at 0140000 with the MMU off, r0 = disk number
+ * (0 rp0, 1-4 rl0-rl3), which is passed on to the kernel.  Maps everything
  * one to one (18-bit, no D space), then moves to 192 KB, still at virtual
  * 0140000, so that the kernel can be read to 0 whatever its size. */
 	.text
@@ -6,6 +7,8 @@
 start:
 	mov	$0340, *$0177776
 	mov	$0160000, sp
+	mov	r0, -(sp)		/* for the kernel */
+	mov	r0, -(sp)		/* for load() */
 	clr	*$0177572
 	clr	*$0172516
 	mov	$0172340, r0		/* kernel I page addresses */
@@ -26,6 +29,8 @@ start:
 	sob	r3, 2b
 	mov	$06000, *$0172354	/* the same code, at 192 KB */
 	jsr	pc, _load
+	tst	(sp)+
+	mov	(sp)+, r0
 	jmp	*$0			/* the kernel turns the MMU off first */
 _halt:
 	halt

@@ -7,7 +7,9 @@ simh = os.path.abspath(sys.argv[1])
 verbose = '-v' in sys.argv
 tmp = tempfile.mkdtemp(prefix='pdp11os-')
 disk = f'{tmp}/disk.img'
-subprocess.run(['cp', '--sparse=always', 'build/big.img' if '--big' in sys.argv else 'build/disk.img', disk], check=True)
+rlroot = '--rlroot' in sys.argv or '--rlboot3' in sys.argv
+built = 'build/big.img' if '--big' in sys.argv else 'build/rlroot.img' if rlroot else 'build/disk.img'
+subprocess.run(['cp', '--sparse=always', built, disk], check=True)
 with socket.socket() as s:
     s.bind(('127.0.0.1', 0))
     port = s.getsockname()[1]
@@ -15,13 +17,17 @@ with socket.socket() as s:
     s.bind(('127.0.0.1', 0))
     klport = s.getsockname()[1]
 kl, both = '--kl' in sys.argv, '--both' in sys.argv
-ini = open('sim/pdp2011.ini' if kl else 'sim/boot.ini').read().replace('run/disk.img', disk).replace(':2311', f':{port}')
+ini = open('sim/pdp2011.ini' if kl else 'sim/rlboot.ini' if rlroot else 'sim/boot.ini').read().replace('run/disk.img', disk).replace('run/rlroot.img', disk).replace(':2311', f':{port}')
 if both:                # add the KL11s to the DZ11 configuration
     kls = open('sim/pdp2011.ini').read().split('set dz disabled\n')[1].split('boot')[0]
     ini = ini.replace('boot rp0', kls + 'boot rp0')
 ini = ini.replace(':2312', f':{klport}')
 if '--nofpu' in sys.argv:     # not every machine has an FP11
     ini = ini.replace('set cpu idle', 'set cpu idle\nset cpu nofpp')
+if '--rlboot3' in sys.argv:   # drive 3, with a blank RL01 in drive 0
+    with open(f'{tmp}/rl0.img', 'wb') as f:
+        f.truncate(5242880)
+    ini = re.sub(r'\brl0\b', 'rl3', ini).replace('boot rl3', f'set rl0 rl01\nattach rl0 {tmp}/rl0.img\nboot rl3')
 if '--rl' in sys.argv:
     for n, size in ((0, 10485760), (1, 5242880), (2, 10485760), (9, 10485760)):
         with open(f'{tmp}/rl{n}.img', 'wb') as f:
@@ -358,7 +364,7 @@ def serial():
 def upgrade():
     """Change a system, upgrade it, and check that nothing was lost."""
     global sim
-    up = [sys.executable, 'tools/upgrade.py', disk, 'build/disk.img']
+    up = [sys.executable, 'tools/upgrade.py', disk, built]
     con = sim = Console()
     con.login('root', 'root')
     con.expect(rb'# $')
@@ -507,8 +513,31 @@ def badboot():
         sim.p.kill()
         sim.p.wait()
 
+def rlboot3():
+    """Root on drive 3; another pack mounted on it; no RP06."""
+    global sim
+    con = sim = Console()
+    boot = con.expect(rb'(?s)mem 4088 KB.*?root: .*?blocks').group(0).decode()
+    check('booted from drive 3', 'rl3: RL02' in boot and 'rl0: RL01' in boot and 'root: 20204' in boot, boot)
+    con.login('root', 'root')
+    con.expect(rb'# $')
+    con.cmd('mkfs -f /dev/rl3', 'busy')
+    con.cmd('mount /dev/rl3 /mnt', 'busy')
+    con.cmd('mkfs /dev/rl0; mount /dev/rl0 /mnt; cd /mnt; mkdir d; cd d; pwd', r'9964(?s:.*)/mnt/d')
+    con.cmd('cd ../..; pwd', r'^/\r*\n')
+    con.cmd('cat /bin/* > /mnt/x; cp /mnt/x /tmp/x; umount /mnt', '^$')
+    con.cmd('stress', 'all passed')
+    con.send('halt\r')
+    con.expect(rb'system halted')
+    time.sleep(0.5)
+    sim.p.kill()
+    sim.p.wait()
+    for f in (disk, f'{tmp}/rl0.img'):
+        r = subprocess.run([sys.executable, 'tools/fsck.py', f], capture_output=True, text=True)
+        check(f'fsck {os.path.basename(f)}', r.returncode == 0, r.stdout + r.stderr)
+
 try:
-    badboot() if '--badboot' in sys.argv else rl() if '--rl' in sys.argv else upgrade() if '--upgrade' in sys.argv else serial() if kl or both else main()
+    rlboot3() if '--rlboot3' in sys.argv else badboot() if '--badboot' in sys.argv else rl() if '--rl' in sys.argv else upgrade() if '--upgrade' in sys.argv else serial() if kl or both else main()
     print(f'login test: all {passed} checks passed')
 except AssertionError as e:
     print('FAIL', e)

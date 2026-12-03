@@ -17,6 +17,7 @@ start:
 	bpl	1b
 	bit	$040000, (r1)		/* TRE */
 	bne	2f
+	clr	r0			/* disk number */
 	jmp	*$0140000
 2:	halt
 	br	2b

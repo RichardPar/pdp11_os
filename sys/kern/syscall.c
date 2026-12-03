@@ -761,7 +761,7 @@ void syscall(struct frame *f)
 
 	if (!cur->cwd) {		/* first call of process 1 */
 		fsinit();
-		cur->cwd = iget(0, 1);
+		cur->cwd = iget(rootdev, 1);
 	}
 	FRAME = f;
 	memset(a, 0, sizeof a);

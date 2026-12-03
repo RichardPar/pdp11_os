@@ -24,6 +24,8 @@ static void rpcmd(u16 c)
 
 void rpinit(void)
 {
+	if (!probe(&RP->cs1))	/* booted from an RL pack, no RH70 */
+		return;
 	RP->cs2 = 040;		/* controller clear; unit 0 */
 	rpcmd(021);		/* read-in preset: sets volume valid */
 	RP->of = 010000;	/* 16-bit format */

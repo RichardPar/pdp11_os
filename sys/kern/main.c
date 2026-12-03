@@ -4,12 +4,15 @@
  * Not "main": gcc would insert a call to __main. */
 u16 kclicks, topclick;
 
-void kmain(u16 tclicks);
-void kmain(u16 tclicks)
+u8 rootdev;
+
+void kmain(u16 tclicks, u16 dev);
+void kmain(u16 tclicks, u16 dev)
 {
 	u16 first = tclicks + 01000 + KSTKCL;	/* text, 32K data, stack */
 	u16 top = *(volatile u16 *)0177760 + 1;	/* 11/70 size register */
 
+	rootdev = dev;
 	kclicks = first;
 	topclick = top;
 	cninit();

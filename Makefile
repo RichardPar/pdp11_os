@@ -17,7 +17,7 @@ HDRS   := $(shell find include sys -name '*.h') $(wildcard $(CC))
 
 INI ?= sim/boot.ini
 
-all: $O/disk.img
+all: $O/disk.img $O/rlroot.img
 
 $O/cmd/cctest.o: COMMON += -w
 
@@ -34,6 +34,8 @@ $O/%.o: %.c $(HDRS) config.mk | check-cross
 $O/unix: $(KOBJ)
 	$(LD) -z -Ttext 0 -e start -o $@ $(KOBJ) $(LIBGCC)
 $O/bootblk: $O/boot/rpboot.o
+	$(LD) -N -Ttext 0 -e start -o $@ $<
+$O/rlbootblk: $O/boot/rlboot.o
 	$(LD) -N -Ttext 0 -e start -o $@ $<
 # The loader shares I and D space.  0xc000 = 0140000 (ld -Ttext is always hex)
 $O/boot/load_c.o: boot/load.c config.mk | check-cross
@@ -59,6 +61,11 @@ $O/root.fs: $(CMDS:%=$O/cmd/%) tools/mkfs.py $(wildcard etc/*)
 	python3 tools/mkfs.py $@ etc/manifest etc/initial-passwords $(FSFILES)
 $O/disk.img: $O/unix $O/bootblk $O/loader $O/root.fs tools/mkdisk.py
 	python3 tools/mkdisk.py $O/bootblk $O/loader $O/unix $O/root.fs $@
+$O/rlroot.fs: $(CMDS:%=$O/cmd/%) tools/mkfs.py $(wildcard etc/*)
+	python3 tools/mkfs.py --rl02 $@ etc/manifest etc/initial-passwords $(FSFILES)
+# The same system on a bootable RL02 pack
+$O/rlroot.img: $O/unix $O/rlbootblk $O/loader $O/rlroot.fs tools/mkdisk.py
+	python3 tools/mkdisk.py --rl02 $O/rlbootblk $O/loader $O/unix $O/rlroot.fs $@
 # The same system with an oversized kernel, to test the loader.
 $O/unix.big: $(KOBJ) $O/tests/pad.o
 	$(LD) -z -Ttext 0 -e start -o $@ $(firstword $(KOBJ)) $O/tests/pad.o \
@@ -90,6 +97,18 @@ rl02: run/disk.img
 	@for i in 0 1; do [ -f run/rl$$i.img ] || truncate -s 10485760 run/rl$$i.img; done
 	$(SIMH) sim/rl02.ini
 
+# The system on an RL02 pack, run/rlroot.img: as run, fresh and upgrade.
+run/rlroot.img:
+	@$(MAKE) --no-print-directory fresh-rl
+fresh-rl: all
+	@mkdir -p run
+	cp --sparse=always $O/rlroot.img run/rlroot.img
+upgrade-rl: all
+	@[ -f run/rlroot.img ] || { echo "no run/rlroot.img yet: use 'make run-rl'" >&2; exit 1; }
+	python3 tools/upgrade.py run/rlroot.img $O/rlroot.img
+run-rl: run/rlroot.img
+	$(SIMH) sim/rlboot.ini
+
 check-host:
 	python3 tests/test_mkdisk.py
 $O/cctest.host: cmd/cctest.c
@@ -104,8 +123,11 @@ check: check-host all $O/cctest.host $O/big.img
 	python3 tests/login.py $(SIMH) --big
 	python3 tests/login.py $(SIMH) --badboot
 	python3 tests/login.py $(SIMH) --nofpu
+	python3 tests/login.py $(SIMH) --rlroot
+	python3 tests/login.py $(SIMH) --rlroot --upgrade
+	python3 tests/login.py $(SIMH) --rlboot3
 clean:
 	rm -rf $O
 
 .SECONDARY:
-.PHONY: all rl02 run fresh upgrade check check-host check-cross clean
+.PHONY: all run-rl fresh-rl upgrade-rl rl02 run fresh upgrade check check-host check-cross clean
