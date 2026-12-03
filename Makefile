@@ -65,8 +65,12 @@ run/disk.img:
 fresh: all
 	@mkdir -p run
 	cp --sparse=always $O/disk.img run/disk.img
+# Install the new kernel and programs, keeping accounts and files.
+upgrade: all
+	@[ -f run/disk.img ] || { echo "no run/disk.img yet: use 'make run'" >&2; exit 1; }
+	python3 tools/upgrade.py run/disk.img $O/disk.img
 run: run/disk.img
-	@[ ! $O/disk.img -nt run/disk.img ] || echo "note: build is newer than run/disk.img; 'make fresh' installs it (erases run/disk.img)"
+	@[ ! $O/disk.img -nt run/disk.img ] || echo "note: build is newer than run/disk.img; 'make upgrade' installs it"
 	$(SIMH) $(INI)
 
 check-host:
@@ -78,8 +82,9 @@ check: check-host all $O/cctest.host
 	python3 tests/login.py $(SIMH)
 	python3 tests/login.py $(SIMH) --kl
 	python3 tests/login.py $(SIMH) --both
+	python3 tests/login.py $(SIMH) --upgrade
 clean:
 	rm -rf $O
 
 .SECONDARY:
-.PHONY: all run fresh check check-host check-cross clean
+.PHONY: all run fresh upgrade check check-host check-cross clean

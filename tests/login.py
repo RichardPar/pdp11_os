@@ -340,8 +340,67 @@ def serial():
     r = subprocess.run([sys.executable, 'tools/fsck.py', disk], capture_output=True, text=True)
     check('fsck after halt', r.returncode == 0, r.stdout + r.stderr)
 
+def upgrade():
+    """Change a system, upgrade it, and check that nothing was lost."""
+    global sim
+    up = [sys.executable, 'tools/upgrade.py', disk, 'build/disk.img']
+    con = sim = Console()
+    con.login('root', 'root')
+    con.expect(rb'# $')
+    con.send('user add alice Alice Example\r')
+    for p in (rb'New password: ', rb'Again: '):
+        con.expect(p)
+        con.send('wonder1\r')
+    con.expect(rb'# $')
+    for c in ('echo private > /home/alice/note', 'chown alice /home/alice/note',
+              'chmod 600 /home/alice/note', 'ln /home/alice/note /home/alice/same',
+              'cp /bin/ls /tmp/a', 'cat /tmp/a /tmp/a /tmp/a /tmp/a /tmp/a /tmp/a > /tmp/b',
+              'cat /tmp/b /tmp/b /tmp/b > /root/big', 'echo MOTD2 > /etc/motd',
+              'echo broken > /bin/who', 'cp /bin/echo /bin/mine', 'chmod 4755 /bin/mine',
+              'echo console > /etc/ttys; echo "#tty0" >> /etc/ttys; rm /dev/ttyS1'):
+        con.cmd(c, r'^$')
+    size = con.cmd('wc /root/big')
+    check('test file needs a double indirect block', int(size.split()[2]) > 70144, size)
+    r = subprocess.run(up, capture_output=True, text=True)
+    check('refused while the system is running', r.returncode and 'in use' in r.stderr, r.stderr)
+    con.send('halt\r')
+    con.expect(rb'system halted')
+    time.sleep(0.5)
+    sim.p.kill()
+    sim.p.wait()
+    with open(disk, 'rb') as f:
+        before = f.read()
+    r = subprocess.run(up, capture_output=True, text=True)
+    check('upgrade runs', r.returncode == 0, r.stdout + r.stderr)
+    bak = [f for f in os.listdir(tmp) if f.startswith('disk-')]
+    with open(f'{tmp}/{bak[0]}', 'rb') as f:
+        check('the previous image is kept intact', len(bak) == 1 and f.read() == before)
+    con = sim = Console()
+    con.login('alice', 'wonder1')
+    con.expect(rb'MOTD2\r*\n\$ $')
+    check('account, password and motd survive', True)
+    con.cmd('cat note same', r'private\r*\nprivate')
+    con.cmd('ls -l', r'-rw------- +2 alice .* note\r*\n-rw------- +2 alice .* same')
+    con.send('exit\r')
+    con.login('root', 'root')
+    con.expect(rb'# $')
+    check('large file survives', con.cmd('wc /root/big') == size)
+    con.cmd('cat /tmp/b /tmp/b /tmp/b | wc', re.escape(' '.join(size.split()[:1])))
+    con.cmd('who', r'root +console')
+    con.cmd('ls -l /bin/mine', r'-rwsr-xr-x')
+    con.cmd('ls /dev', r'ttyS1')
+    con.cmd('cat /etc/ttys', r'^console\r*\n#tty0\r*\ntty1')
+    con.cmd('stress', 'all passed')
+    con.send('halt\r')
+    con.expect(rb'system halted')
+    time.sleep(0.5)
+    sim.p.kill()
+    sim.p.wait()
+    r = subprocess.run([sys.executable, 'tools/fsck.py', disk], capture_output=True, text=True)
+    check('fsck after halt', r.returncode == 0, r.stdout + r.stderr)
+
 try:
-    serial() if kl or both else main()
+    upgrade() if '--upgrade' in sys.argv else serial() if kl or both else main()
     print(f'login test: all {passed} checks passed')
 except AssertionError as e:
     print('FAIL', e)

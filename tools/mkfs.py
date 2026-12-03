@@ -34,17 +34,24 @@ class FS:
         return b
 
     def store(self, data):
-        blks = [self.put(data[i:i + BLK]) for i in range(0, len(data), BLK)]
-        addr = blks[:9]
-        if len(blks) > 9 + 128:
+        blks = []
+        for i in range(0, len(data), BLK):
+            d = data[i:i + BLK]
+            blks.append(self.put(d) if any(d) else 0)   # zeros become a hole
+        addr = (blks[:9] + [0] * 9)[:9]
+        ind = [self.put(b''.join(map(u32, blks[i:i + 128])))
+               for i in range(9, len(blks), 128)]
+        if len(ind) > 129:
             sys.exit('mkfs: file too big')
-        if len(blks) > 9:
-            addr.append(self.put(b''.join(map(u32, blks[9:]))))
+        addr.append(ind[0] if ind else 0)
+        addr.append(self.put(b''.join(map(u32, ind[1:]))) if ind[1:] else 0)
         return addr
 
-    def add(self, path, mode, uid, gid, addr=(), size=0):
+    def add(self, path, mode, uid, gid, addr=(), size=0, mtime=None):
         ino = len(self.inodes) + 1
-        self.inodes[ino] = [mode, 1, uid, gid, size, list(addr)]
+        if ino >= NINODES:
+            sys.exit('mkfs: too many files')
+        self.inodes[ino] = [mode, 1, uid, gid, size, list(addr), mtime or self.now]
         if path == '/':
             self.dirs['/'] = [('.', ino), ('..', ino)]
         else:
@@ -61,22 +68,29 @@ class FS:
             self.inodes[ino][1] += 1
         return ino
 
-    def file(self, path, mode, uid, gid, data):
-        self.add(path, 0o100000 | mode, uid, gid, self.store(data), len(data))
+    def file(self, path, mode, uid, gid, data, mtime=None):
+        return self.add(path, 0o100000 | mode, uid, gid, self.store(data), len(data), mtime)
+
+    def link(self, path, ino):
+        parent, name = path.rsplit('/', 1)
+        self.dirs[parent or '/'].append((name, ino))
+        self.inodes[ino][1] += 1
 
     def write(self, out):
         for ents in self.dirs.values():
             data = b''.join(struct.pack('<H14s', i, n.encode()) for n, i in ents)
             ino = self.inodes[ents[0][1]]
             ino[4], ino[5] = len(data), self.store(data)
+        if self.next > NBLOCKS:
+            sys.exit('mkfs: disk full')
         img = bytearray(self.next * BLK)
         img[:28] = b''.join(map(u32, (MAGIC, NBLOCKS, NINODES, BMAP, ITAB, DATA, self.now)))
         for b in range(self.next):
             img[BMAP * BLK + b // 8] |= 1 << b % 8
         for b in range(NBLOCKS, (ITAB - BMAP) * 4096):
             img[BMAP * BLK + b // 8] |= 1 << b % 8
-        for n, (mode, nl, uid, gid, size, addr) in self.inodes.items():
-            d = struct.pack('<4H', mode, nl, uid, gid) + u32(size) + u32(self.now)
+        for n, (mode, nl, uid, gid, size, addr, mtime) in self.inodes.items():
+            d = struct.pack('<4H', mode, nl, uid, gid) + u32(size) + u32(mtime)
             d += b''.join(map(u32, (addr + [0] * 12)[:12]))
             img[ITAB * BLK + n * 64:ITAB * BLK + n * 64 + 64] = d
         for b, d in self.blocks.items():

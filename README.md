@@ -9,6 +9,8 @@ serial lines and on up to 3 extra KL11s.
     make run                   # boot run/disk.img in simh; console on this terminal
     telnet localhost 2311      # in other terminals: serial lines tty0-tty7
     make check                 # full test: boots a scratch copy of the image
+    make upgrade               # new kernel and programs into run/disk.img, keeping
+                               # accounts and files; the old image is kept too
     make fresh                 # replace run/disk.img with the new build (ERASES it)
 
 Initial accounts are in `etc/initial-passwords`: `root`/`root`, `guest`/`guest`.
@@ -53,6 +55,15 @@ type `exit` first.
 
 Editor keys: arrows, Home/End, ^Y/^V or PgUp/PgDn, ^O save, ^X exit, ^W find,
 ^K cut line (repeat to collect several), ^U paste, ^L redraw. There is no undo.
+
+## Upgrading
+
+`make upgrade` (with the simulator stopped) keeps `/etc/passwd`, `/etc/shadow`,
+`/etc/motd`, `/etc/issue` and every file the build does not supply. Files the
+build does supply, such as `/bin/*`, are replaced, so your own changes to them are lost.
+`/etc/ttys` keeps your edits and gains new lines; comment a line out with `#`
+rather than deleting it. The previous image is kept as `run/disk-DATE-TIME.img`:
+copy it back over `run/disk.img` to undo, and delete it when you no longer need it.
 
 ## Layout
 

@@ -1,0 +1,155 @@
+#!/usr/bin/env python3
+"""upgrade.py RUN_IMAGE NEW_IMAGE
+
+Install the kernel and programs of NEW_IMAGE in RUN_IMAGE, keeping accounts,
+settings and files.  The filesystem is rebuilt and checked before anything
+is replaced, and the old image is kept beside it under a dated name.
+
+From the new build:  boot block, kernel, /dev, and every file it supplies.
+Kept from the old:   the files in KEEP, and everything the build does not supply."""
+import glob, os, struct, subprocess, sys, time
+import mkfs
+
+BLK, FSBASE = 512, 256
+KEEP = {'/etc/passwd', '/etc/shadow', '/etc/motd', '/etc/issue'}
+DROP = {'/etc/utmp'}
+DIR, CHR = 0o040000, 0o020000
+
+class Image:
+    """Read-only view: self.files maps path -> (ino, mode, uid, gid, mtime, data/rdev)."""
+    def __init__(self, path):
+        self.f = open(path, 'rb')
+        self.itab = self.longs(self.rd(0))[4]
+        self.files = {}
+        self.walk('/', 1)
+    def rd(self, b):
+        self.f.seek((FSBASE + b) * BLK)
+        return self.f.read(BLK).ljust(BLK, b'\0')
+    def longs(self, d):
+        w = struct.unpack(f'<{len(d) // 2}H', d)
+        return [w[i] << 16 | w[i + 1] for i in range(0, len(w), 2)]
+    def blocks(self, b, depth):
+        if depth == 0:
+            return [self.rd(b) if b else bytes(BLK)]
+        if b == 0:
+            return [bytes(BLK)] * 128 ** depth
+        return [x for p in self.longs(self.rd(b)) for x in self.blocks(p, depth - 1)]
+    def walk(self, path, ino):
+        e = self.rd(self.itab + ino // 8)[ino % 8 * 64:][:64]
+        mode, _, uid, gid = struct.unpack_from('<4H', e)
+        size, mtime, *a = self.longs(e[8:])
+        kind = mode & 0o170000
+        if kind == CHR:
+            data = a[0]
+        else:
+            n = (size + BLK - 1) // BLK
+            b = [x for p in a[:9] for x in self.blocks(p, 0)]
+            if n > 9:
+                b += self.blocks(a[9], 1)
+            if n > 9 + 128:
+                b += self.blocks(a[10], 2)
+            data = b''.join(b[:n])[:size]
+        self.files[path] = (ino, mode, uid, gid, mtime, data)
+        if kind == DIR:
+            for o in range(0, size, 16):
+                i, name = struct.unpack_from('<H14s', data, o)
+                name = name.rstrip(b'\0').decode('latin1')
+                if i and name not in ('.', '..'):
+                    self.walk(path.rstrip('/') + '/' + name, i)
+
+def merge(old, new):
+    """The upgraded tree, as path -> entry."""
+    out = dict(old)
+    for p in [p for p in old if p.startswith('/dev/') or p in DROP]:
+        del out[p]
+    for p, e in new.items():
+        if p in old and p in KEEP:
+            continue
+        if p in old and (old[p][1] ^ e[1]) & 0o170000:
+            sys.exit(f'upgrade: {p} is a different kind of file in the new build; move it first')
+        if p in old and e[1] & 0o170000 == DIR:
+            continue
+        out[p] = (None,) + e[1:]        # no hard links from the old tree
+    if '/etc/ttys' in old:              # keep edits, add lines for new hardware
+        o, n = (t['/etc/ttys'][5].decode('latin1').splitlines() for t in (old, new))
+        o += [l for l in n if l and l not in o and '#' + l not in o]
+        e = old['/etc/ttys']
+        out['/etc/ttys'] = e[:5] + (('\n'.join(o) + '\n').encode('latin1'),)
+    return out
+
+def build(tree, path):
+    fs, inos = mkfs.FS(), {}
+    for p in sorted(tree, key=lambda p: [x for x in p.split('/') if x]):
+        ino, mode, uid, gid, mtime, data = tree[p]
+        if ino in inos:
+            fs.link(p, inos[ino])
+            continue
+        if mode & 0o170000 == DIR:
+            fs.add(p, mode, uid, gid, mtime=mtime)
+        elif mode & 0o170000 == CHR:
+            fs.add(p, mode, uid, gid, [data], mtime=mtime)
+        else:
+            n = fs.file(p, mode & 0o7777, uid, gid, data, mtime)
+            if ino:
+                inos[ino] = n
+    fs.write(path)
+
+def fsck(path):
+    r = subprocess.run([sys.executable, os.path.join(os.path.dirname(__file__), 'fsck.py'), path],
+                       capture_output=True, text=True)
+    return r.returncode, r.stdout + r.stderr
+
+def inuse(path):
+    st = os.stat(path)
+    for fd in glob.glob('/proc/[0-9]*/fd/*'):
+        try:
+            s = os.stat(fd)
+        except OSError:
+            continue
+        if (s.st_dev, s.st_ino) == (st.st_dev, st.st_ino):
+            return fd.split('/')[2]
+
+def main(run, newimg):
+    pid = inuse(run)
+    if pid:
+        sys.exit(f'upgrade: {run} is in use by process {pid}; halt the system and quit simh first')
+    rc, out = fsck(run)
+    if rc:
+        sys.exit(f'{out}upgrade: {run} is damaged; nothing changed')
+    old = Image(run).files
+    new = Image(newimg).files
+    tree = merge(old, new)
+    tmp = run + '.tmp'
+    build(tree, tmp + '.fs')
+    with open(newimg, 'rb') as n, open(tmp + '.fs', 'rb') as f, open(tmp, 'wb') as o:
+        o.write(n.read(FSBASE * BLK))
+        while d := f.read(1 << 16):
+            if any(d):
+                o.write(d)
+            else:
+                o.seek(len(d), 1)
+        o.truncate(os.path.getsize(newimg))
+    os.remove(tmp + '.fs')
+    rc, out = fsck(tmp)
+    # read the result back and compare every file with what was intended
+    got = Image(tmp).files
+    same = got.keys() == tree.keys() and all(
+        got[p][1:5] == e[1:5] and (e[1] & 0o170000 == DIR or got[p][5] == e[5])
+        for p, e in tree.items())
+    if rc or not same:
+        sys.exit(f'{out}upgrade: the new image failed its check; {run} is unchanged (see {tmp})')
+    base, ext = os.path.splitext(run)
+    bak = f'{base}-{time.strftime("%Y%m%d-%H%M%S")}{ext}'
+    if os.path.exists(bak):
+        sys.exit(f'upgrade: {bak} exists; try again')
+    os.link(run, bak)
+    os.replace(tmp, run)
+    kept = [p for p in tree if p in old and p not in new]
+    print(f'{run} upgraded: {len(new)} files from the new build, {len(kept)} of your own kept')
+    print(f'kept settings: {" ".join(sorted(KEEP & old.keys()))}')
+    print(f'previous image: {bak}')
+
+if __name__ == '__main__':
+    if len(sys.argv) != 3:
+        sys.exit(__doc__)
+    main(*sys.argv[1:])
