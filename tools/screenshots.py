@@ -4,12 +4,13 @@ the console, and draw what the terminal showed as PNG files in docs/images.
 
     python3 tools/screenshots.py [simh] [scene...]
 
-simh defaults to SIMH from config.mk.  Scenes: boot system shell edit network
-decnet (default all).  The decnet scene needs cppdecnet's decnetd and dnfal
+simh defaults to SIMH from config.mk.  Scenes: boot system shell edit network web
+disks text decnet (default all).  The decnet scene needs cppdecnet's decnetd and dnfal
 (CPPDECNET, as for tests/login.py --decnet); it is skipped without them.
-Needs Pillow and the DejaVu Sans Mono font."""
+The web scene photographs httpd's pages with headless Chromium, and is skipped
+without it.  Needs Pillow and the DejaVu Sans Mono font."""
 
-import os, pty, re, shutil, socket, subprocess, sys, tempfile, threading, time
+import base64, os, pty, re, shutil, socket, subprocess, sys, tempfile, threading, time, urllib.request
 from PIL import Image, ImageDraw, ImageFont
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -251,8 +252,8 @@ def login(con):
 # ---- scenes ----
 
 def nat_session(simh, tmp, disk, scenes):
-    tel = free_port()
-    con = Console(simh, ini(tmp, disk, f'attach xu nat:tcp={tel}:10.0.2.15:23'))
+    tel, web = free_port(), free_port()
+    con = Console(simh, ini(tmp, disk, f'attach xu nat:tcp={tel}:10.0.2.15:23,tcp={web}:10.0.2.15:80'))
     try:
         start = 0
         login(con)
@@ -316,10 +317,51 @@ def nat_session(simh, tmp, disk, scenes):
             con.cmd('ps -t ttyp0')
             con.shot(s, 'console — TCP/IP: lwIP in netd, telnet logins', 'network.png')
             t.close()
+        if 'disks' in scenes:
+            s = con.mark()
+            con.cmd('mkfs /dev/rl0', 120)
+            con.cmd('mount /dev/rl0 /mnt; cp /etc/motd /etc/passwd /mnt; ls -l /mnt', 60)
+            con.cmd('df')
+            con.cmd('umount /mnt; fsck /dev/rl0', 120)
+            con.shot(s, 'console — disks: mkfs, mount, df, fsck', 'disks.png')
+        if 'text' in scenes:
+            con.cmd("echo 'for n in 1 2 3 4 5; do' > squares.sh")
+            con.cmd("echo '    echo \"$n squared is $(expr $n \\* $n)\"' >> squares.sh; echo done >> squares.sh")
+            s = con.mark()
+            con.cmd('cat squares.sh')
+            con.cmd('sh squares.sh')
+            con.cmd('cut -d: -f1,7 /etc/passwd | sort | head -n 5')
+            con.cmd('grep -n root /etc/passwd /etc/httpd')
+            con.cmd('ls /bin | cut -c1 | uniq -c | sort -rn | head -n 5')
+            con.shot(s, 'console — shell scripts and text tools', 'text.png')
+        if 'web' in scenes:
+            web_scene(con, web, tmp)
         con.send('halt\r')
         con.expect(rb'halted', 60)
     finally:
         con.close()
+
+
+def web_scene(con, port, tmp):
+    chrome = shutil.which('chromium') or shutil.which('google-chrome')
+    if not chrome:
+        return print('skip web: no chromium')
+    con.cmd('modload /lib/xu.mod; netd; httpd', settle=3)
+    for path, name, height in (('/', 'web-welcome.png', 970), ('/status', 'web-status.png', 1650)):
+        # fetched here first: a snap Chromium cannot see our files, and the
+        # status page's reload would keep it waiting
+        with urllib.request.urlopen(f'http://127.0.0.1:{port}{path}', timeout=90) as r:
+            page = r.read()
+        with urllib.request.urlopen(f'http://127.0.0.1:{port}/style.css', timeout=90) as r:
+            css = r.read()
+        page = re.sub(rb'<meta[^>]*refresh[^>]*>', b'', page)
+        page = page.replace(b'<link rel="stylesheet" href="/style.css">', b'<style>' + css + b'</style>')
+        url = 'data:text/html;base64,' + base64.b64encode(page).decode()
+        out = os.path.join(OUT, name)
+        subprocess.run([chrome, '--headless', '--disable-gpu', '--hide-scrollbars',
+                        f'--window-size=900,{height}', f'--screenshot={out}', url],
+                       check=True, capture_output=True, timeout=120)
+        print('wrote', os.path.relpath(out, ROOT))
 
 
 def decnet_session(simh, tmp, disk):
@@ -381,7 +423,7 @@ object --number 17 --name FAL --file {bin}/dnfal --argument {fal} --argument rw
 def main():
     simh = simh_path()
     scenes = [a for a in sys.argv[1:] if os.path.sep not in a] or \
-        ['boot', 'system', 'shell', 'edit', 'network', 'decnet']
+        ['boot', 'system', 'shell', 'edit', 'network', 'web', 'disks', 'text', 'decnet']
     os.makedirs(OUT, exist_ok=True)
     tmp = tempfile.mkdtemp(prefix='pdp11shots-')
     try:

@@ -147,6 +147,8 @@ end of a pipeline.
 
 ## Text
 
+![A shell script and text tools](images/text.png)
+
 Lines longer than 999 characters are split, except by `head`, `tail` and `tr`.
 
 ### echo
@@ -310,6 +312,8 @@ not run by hand.
 
 ## Disks
 
+![mkfs, mount, df and fsck](images/disks.png)
+
 Devices: `/dev/rp1`-`/dev/rp7` (RP04/05/06), `/dev/rl0`-`/dev/rl3`
 (RL01/02), `/dev/rk0`-`/dev/rk7` (RK05). `/dev/root` is the disk the system
 booted from.
@@ -410,6 +414,11 @@ may contain `..`. `-f` stays in the foreground and logs each request.
 
     httpd                       # port 80, /www
     httpd -p 8080 -r /home/guest/site
+
+| | |
+|---|---|
+| ![The welcome page](images/web-welcome.png) | ![The status page](images/web-status.png) |
+| `/` | `/status` |
 
 ### ifconfig
     ifconfig [eth0]                                       # show

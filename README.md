@@ -2,8 +2,8 @@
 
 A Unix-style multi-user operating system for a PDP-11/70 with 4 MB, written
 from scratch. It boots from an RP06 and takes logins on the console, on 8 DZ11
-serial lines and on up to 3 extra KL11s. It has TCP/IP (with telnet logins) and
-DECnet Phase IV on a DEUNA/DELUA Ethernet card.
+serial lines and on up to 3 extra KL11s. It has TCP/IP (with telnet logins and a
+small web server) and DECnet Phase IV on a DEUNA/DELUA Ethernet card.
 
 Every command and its options are in the **[command reference](docs/commands.md)**.
 
@@ -28,11 +28,19 @@ Every command and its options are in the **[command reference](docs/commands.md)
 | ![The editor](docs/images/edit.png) | ![TCP/IP](docs/images/network.png) |
 | `edit`, the full-screen editor | TCP/IP: `ifconfig`, `ping`, and a telnet login |
 
+| | |
+|---|---|
+| ![Making, mounting and checking a disk](docs/images/disks.png) | ![A shell script and text tools](docs/images/text.png) |
+| Disks: `mkfs`, `mount`, `df`, `fsck` | A shell script, and the text tools in pipelines |
+| ![httpd's welcome page](docs/images/web-welcome.png) | ![httpd's status page](docs/images/web-status.png) |
+| `httpd`'s welcome page, served by the PDP-11 | `/status`, made for each request |
+
 ![DECnet](docs/images/decnet.png)
 
 DECnet: `ncp`, a loop test, and files listed, read and copied on a cppdecnet
-node. These are the real console, drawn by `tools/screenshots.py`, which boots
-`build/disk.img` in simh and runs each session; run it again after a change.
+node. The terminal pictures show the real console, drawn by `tools/screenshots.py`,
+which boots `build/disk.img` in simh and runs each session; the web pictures are
+what `httpd` served, rendered by headless Chromium. Run it again after a change.
 
 ## simh configurations
 
