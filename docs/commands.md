@@ -345,6 +345,8 @@ unmounted:
       mount 'VAXXY"me secret"::[ME]' /vax
       edit /vax/login.com
 
+![Another node's files, mounted](images/mount.png)
+
 ### umount
 `umount device`, `umount directory`, `umount NODE::dir` *(root)*
 Unmount a disk. Always do this before removing a pack or stopping the
@@ -546,6 +548,8 @@ every CTERM message to a file in hex. **Ctrl-] q** ends the session from this
 end; Ctrl-] twice sends a Ctrl-].
 
     sethost vaxxy
+
+![A sethost session with the test program on a cppdecnet node](images/sethost.png)
 
 ### ctermd
 `ctermd [-f]` *(root)*

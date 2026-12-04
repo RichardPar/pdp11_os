@@ -5,7 +5,8 @@ the console, and draw what the terminal showed as PNG files in docs/images.
     python3 tools/screenshots.py [simh] [scene...]
 
 simh defaults to SIMH from config.mk.  Scenes: boot system shell edit network web
-disks text decnet (default all).  The decnet scene needs cppdecnet's decnetd and dnfal
+disks text decnet mount sethost (default all).  The last three need cppdecnet's
+decnetd and dnfal
 (CPPDECNET, as for tests/login.py --decnet); it is skipped without them.
 The web scene photographs httpd's pages with headless Chromium, and is skipped
 without it.  Needs Pillow and the DejaVu Sans Mono font."""
@@ -364,7 +365,7 @@ def web_scene(con, port, tmp):
         print('wrote', os.path.relpath(out, ROOT))
 
 
-def decnet_session(simh, tmp, disk):
+def decnet_session(simh, tmp, disk, scenes):
     bin = os.environ.get('CPPDECNET', os.path.expanduser('~/Source/Decnet/cppdecnet/build/release/bin'))
     if not os.path.exists(f'{bin}/decnetd') or not os.path.exists(f'{bin}/dnfal'):
         return print(f'skip decnet: no decnetd and dnfal in {bin} (set CPPDECNET)')
@@ -396,6 +397,7 @@ node 29.150 CPPNOD
 node 29.152 PDPOS
 circuit eth-0 Ethernet udp:{rport}:127.0.0.1:{b.getsockname()[1]} --t3 5
 object --number 17 --name FAL --file {bin}/dnfal --argument {fal} --argument rw
+chost TEST --file {sys.executable} --argument {os.path.join(ROOT, 'tests', 'ctermhost.py')}
 ''')
     env = dict(os.environ, HOME=tmp, XDG_STATE_HOME=tmp, XDG_CONFIG_HOME=tmp, XDG_CACHE_HOME=tmp)
     router = subprocess.Popen([f'{bin}/decnetd', '-L', 'warning', conf], stdout=subprocess.DEVNULL,
@@ -405,6 +407,28 @@ object --number 17 --name FAL --file {bin}/dnfal --argument {fal} --argument rw
         login(con)
         con.cmd('modload /lib/xu.mod && dnetd && netd')
         time.sleep(15)              # the router's hellos
+        if 'mount' in scenes:
+            s = con.mark()
+            con.cmd("mount 'CPPNOD::' /mnt; mount", 60)
+            con.cmd('ls -l /mnt', 90)
+            con.cmd('cat /mnt/readme.txt', 90)
+            con.cmd('grep 29 /mnt/nodes.txt | sort -r', 90)
+            con.cmd('cp /etc/motd /mnt/games; ls -l /mnt/games', 90)
+            con.cmd('umount /mnt', 60)
+            con.shot(s, "console — another node's files, mounted over DECnet", 'mount.png')
+        if 'sethost' in scenes:
+            s = con.mark()
+            con.send('sethost cppnod\r')
+            con.expect(rb'> ', 60)
+            con.send('hello from the PDP-11\r', slow=True)
+            con.expect(rb'characters.*\r*\n(?s:.*)> ', 60)
+            con.send('bye\r', slow=True)
+            con.expect(rb'(?s)Goodbye.*# $', 60)
+            con.shot(s, 'console — sethost: a CTERM session on another node', 'sethost.png')
+        if 'decnet' not in scenes:
+            con.send('halt\r')
+            con.expect(rb'halted', 60)
+            return
         s = con.mark()
         con.cmd('ncp show executor')
         con.cmd('loop cppnod count 10 length 300', 60)
@@ -423,17 +447,18 @@ object --number 17 --name FAL --file {bin}/dnfal --argument {fal} --argument rw
 def main():
     simh = simh_path()
     scenes = [a for a in sys.argv[1:] if os.path.sep not in a] or \
-        ['boot', 'system', 'shell', 'edit', 'network', 'web', 'disks', 'text', 'decnet']
+        ['boot', 'system', 'shell', 'edit', 'network', 'web', 'disks', 'text', 'decnet', 'mount', 'sethost']
     os.makedirs(OUT, exist_ok=True)
     tmp = tempfile.mkdtemp(prefix='pdp11shots-')
     try:
         disk = os.path.join(tmp, 'disk.img')
         shutil.copy(os.path.join(ROOT, 'build', 'disk.img'), disk)
-        if set(scenes) - {'decnet'}:
+        dn = {'decnet', 'mount', 'sethost'}
+        if set(scenes) - dn:
             nat_session(simh, tmp, disk, scenes)
-        if 'decnet' in scenes:
+        if dn & set(scenes):
             shutil.copy(os.path.join(ROOT, 'build', 'disk.img'), disk)
-            decnet_session(simh, tmp, disk)
+            decnet_session(simh, tmp, disk, scenes)
     finally:
         shutil.rmtree(tmp)
 

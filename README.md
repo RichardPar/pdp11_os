@@ -38,7 +38,18 @@ Every command and its options are in the **[command reference](docs/commands.md)
 ![DECnet](docs/images/decnet.png)
 
 DECnet: `ncp`, a loop test, and files listed, read and copied on a cppdecnet
-node. The terminal pictures show the real console, drawn by `tools/screenshots.py`,
+node.
+
+![Another node's files, mounted](docs/images/mount.png)
+
+`mount 'NODE::' /mnt`: ordinary commands on another node's files.
+
+![A sethost session](docs/images/sethost.png)
+
+`sethost`: a CTERM session, here with the test program
+`tests/ctermhost.py` on the cppdecnet node.
+
+The terminal pictures show the real console, drawn by `tools/screenshots.py`,
 which boots `build/disk.img` in simh and runs each session; the web pictures are
 what `httpd` served, rendered by headless Chromium. Run it again after a change.
 
