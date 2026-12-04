@@ -1,4 +1,4 @@
-/* mkfs [-f] device: make an empty filesystem on an RL01/RL02 pack.
+/* mkfs [-f] device: make an empty filesystem on a pack (RP, RL or RK).
  * Layout as tools/mkfs.py; blocks 0-255 are left for a boot block and kernel. */
 #include <libc.h>
 #define MAGIC 0x50444631L

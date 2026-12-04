@@ -2,7 +2,10 @@
 
 A Unix-style multi-user operating system for a PDP-11/70 with 4 MB, written
 from scratch. It boots from an RP06 and takes logins on the console, on 8 DZ11
-serial lines and on up to 3 extra KL11s.
+serial lines and on up to 3 extra KL11s. It has TCP/IP (with telnet logins) and
+DECnet Phase IV on a DEUNA/DELUA Ethernet card.
+
+Every command and its options are in the **[command reference](docs/commands.md)**.
 
     tools/build-toolchain.sh   # once; downloads, patches and builds pdp11-aout gcc
     make                       # build/disk.img
@@ -12,6 +15,7 @@ serial lines and on up to 3 extra KL11s.
     make upgrade               # new kernel and programs into run/disk.img, keeping
                                # accounts and files; the old image is kept too
     make fresh                 # replace run/disk.img with the new build (ERASES it)
+    make bridge                # with the Ethernet card on a TAP in a bridge (see below)
 
 ## simh configurations
 
@@ -43,6 +47,7 @@ Log in on the console as `root`, then:
     ping 10.0.2.2                   # the NAT's gateway
     host example.com                # by way of the NAT's DNS server
     ntpdate pool.ntp.org            # sets the clock, if the host is online
+    ncp show executor               # DECnet, once dnetd runs (see DECnet below)
     nc -l 5000                      # then on the host: echo hi | nc localhost 2325
 
 and from another terminal on the host, `telnet localhost 2323` for a login
@@ -206,7 +211,7 @@ through `tap0`. The address must be set by hand on the PDP-11, because the
 router's DHCP cannot reach it. A firewall on this machine still applies to the
 PDP-11's connections to this machine itself.
 
-Limits: IPv4 only; `int` is 16 bits; a program has 64 KB of code and 56 KB
+Network programs' limits: IPv4 only; `int` is 16 bits; a program has 64 KB of code and 56 KB
 of data; no threads, `MSG_PEEK` or close-on-exec; `printf` has no floating
 point. Telnet sends passwords in clear.
 
@@ -231,7 +236,9 @@ router from its hellos and sends it everything, except to nodes it hears directl
     ncp purge node NEWBIE
     loop cppnod count 10 length 300        through the other node's MIRROR
 
-`dnetd` has MIRROR (object 25) built in, so other nodes can loop test this one.
+To be another node, change `/etc/decnet` to your own address and name; the
+card's address follows from it. `dnetd` has MIRROR (object 25) built in, so
+other nodes can loop test this one.
 For simh, the DELUA must be on a network with DECnet on it: a bridge (`make
 bridge`), a TAP, or simh's UDP transport to another simulator or a router such
 as PyDECnet or cppdecnet. simh's NAT carries only IP.
@@ -244,10 +251,17 @@ deferred acceptance and disconnect reasons. `<netdnet/dn.h>` also has
 and `getnodebyname()`. `SOCK_SEQPACKET` keeps each message whole; `SOCK_STREAM`
 does not.
 
-`tests/login.py --net --decnet` runs against cppdecnet's `decnetd` (set
-`CPPDECNET` to the directory holding it, or it is skipped).
+`tests/login.py --net --decnet` runs against cppdecnet's `decnetd` as the
+router (set `CPPDECNET` to the directory holding it, or it is skipped), loop
+testing it and having its `dnping` loop test this node.
+
+Not yet: file transfer (DAP), `SET HOST` terminals (CTERM), and servers for
+other nodes to use them here. Phase IV only, as an endnode: no routing, and no
+Phase V.
 
 ## Looking at the system
+
+See the [command reference](docs/commands.md) for these and every other command.
 
     sysinfo                       # the CPU, FP11, memory, devices and uptime
     ps [-l] [-u user] [-t line]   # processes by pid; -l adds group and sizes
@@ -372,10 +386,13 @@ know that simulator is using another image.
 | `sys/kern/` | processes, memory, system calls, buffer cache, filesystem |
 | `sys/dev/` | KL11 (console), DZ11, RH70/RP, RL11, RK11, device discovery, terminal line discipline and pseudo-terminals |
 | `sys/mod/` | loadable modules: DEUNA/DELUA Ethernet |
+| `sys/kern/sock.c` | sockets, passed to a server process: `netd` for TCP/IP, `dnetd` for DECnet |
 | `lib/`, `include/`, `cmd/` | C library, headers, programs |
-| `etc/` | `manifest` (what goes in the root filesystem), passwd, ttys, motd |
+| `lib/lwip/` | lwIP 2.2.1, the TCP/IP stack in `netd` |
+| `etc/` | `manifest` (what goes in the root filesystem), passwd, ttys, motd, net, decnet, dnnodes |
 | `tools/` | toolchain script, GCC patch, mkfs, mkdisk, fsck |
 | `tests/` | host tests and the multi-line login test |
+| `docs/` | the command reference |
 
 ## Design
 

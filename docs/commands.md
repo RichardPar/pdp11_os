@@ -1,0 +1,436 @@
+# Command reference
+
+Every program on the system, with its options. Programs are in `/bin` unless
+noted. Unless stated otherwise, the exit status is 0 for success and 1 for
+failure. Commands marked *(root)* refuse other users or need root's files.
+
+| | |
+|---|---|
+| [The shell](#the-shell) | `sh` and its builtins |
+| [Files and directories](#files-and-directories) | `ls cat cp mv ln rm mkdir rmdir chmod chown pwd find more` |
+| [Text](#text) | `echo grep sort uniq head tail cut tr wc expr test [` |
+| [Processes and the system](#processes-and-the-system) | `ps kill sleep date sysinfo mem who whoami id env sync halt` |
+| [Users and logins](#users-and-logins) | `user passwd su edit login getty init` |
+| [Disks](#disks) | `mount umount df mkfs fsck` |
+| [Network hardware](#network-hardware) | `modload modunload lsmod ether` |
+| [TCP/IP](#tcpip) | `netd telnetd ifconfig ping host ntpdate nc` |
+| [DECnet](#decnet) | `dnetd ncp loop` |
+| [Test programs](#test-programs) | `stress cctest` |
+
+Alphabetically: [`[`](#test), [`cat`](#cat), [`cctest`](#test-programs),
+[`chmod`](#chmod), [`chown`](#chown), [`cp`](#cp-mv), [`cut`](#cut),
+[`date`](#date), [`df`](#df), [`dnetd`](#dnetd), [`echo`](#echo),
+[`edit`](#edit), [`env`](#env), [`ether`](#ether), [`expr`](#expr),
+[`find`](#find), [`fsck`](#fsck), [`getty`](#init-getty-login),
+[`grep`](#grep), [`halt`](#halt), [`head`](#head-tail), [`host`](#host),
+[`id`](#whoami-id), [`ifconfig`](#ifconfig), [`init`](#init-getty-login),
+[`kill`](#kill), [`ln`](#ln), [`login`](#init-getty-login), [`loop`](#loop),
+[`ls`](#ls), [`lsmod`](#modload-modunload-lsmod), [`mem`](#mem),
+[`mkdir`](#mkdir-rmdir), [`mkfs`](#mkfs),
+[`modload`](#modload-modunload-lsmod),
+[`modunload`](#modload-modunload-lsmod), [`more`](#more),
+[`mount`](#mount), [`mv`](#cp-mv), [`nc`](#nc), [`ncp`](#ncp),
+[`netd`](#netd), [`ntpdate`](#ntpdate), [`passwd`](#passwd), [`ping`](#ping),
+[`ps`](#ps), [`pwd`](#pwd), [`rm`](#rm), [`rmdir`](#mkdir-rmdir),
+[`sh`](#the-shell), [`sleep`](#sleep), [`sort`](#sort),
+[`stress`](#test-programs), [`su`](#su), [`sync`](#sync),
+[`sysinfo`](#sysinfo), [`tail`](#head-tail), [`telnetd`](#telnetd),
+[`test`](#test), [`tr`](#tr), [`umount`](#umount), [`uniq`](#uniq),
+[`user`](#user), [`wc`](#wc), [`who`](#who), [`whoami`](#whoami-id).
+
+---
+
+## The shell
+
+`sh` is the login shell and runs scripts: `sh file [args]`, or a file
+that is executable.
+
+**Syntax:** pipelines `a | b`; redirection `< file`, `> file`, `>> file`;
+`;`, `&` (background), `&&`, `||`; `'single'` and `"double"` quotes and `\`;
+`*` and `?` file name patterns; `#` comments; command substitution `` `cmd` ``
+and `$(cmd)`.
+
+**Variables:** `NAME=value`, `$NAME`, `${NAME}`; `$?` (last status), `$$`
+(the shell's pid), `$0`-`$9`, `$#`, `$*`, `"$@"`. `NAME=value command` sets a
+variable for one command. Unquoted expansions are split into words.
+
+**Control:**
+
+    if cmd; then ...; elif cmd; then ...; else ...; fi
+    while cmd; do ...; done              # until cmd; do ...; done
+    for x in a b *.c; do ...; done       # without `in`: the arguments
+    case $x in a|b) ...;; *.c) ...;; *) ...;; esac
+
+**Builtins:**
+
+| Builtin | |
+|---|---|
+| `cd [dir]` | change directory; `$HOME` without an argument |
+| `exit [n]` | leave the shell, with status `n` |
+| `exec cmd [args]` | replace the shell with `cmd` |
+| `umask [octal]` | show or set the file creation mask |
+| `wait` | wait for all background commands |
+| `export NAME[=value]` | pass a variable to programs |
+| `unset NAME...` | remove variables |
+| `set` | list all variables |
+| `. file` | read commands from `file` in this shell |
+| `read NAME...` | read a line; split it into the variables, the last takes the rest |
+| `shift [n]` | drop the first `n` arguments (default 1) |
+| `break [n]`, `continue [n]` | leave, or go round again, `n` enclosing loops |
+| `true`, `false`, `:` | status 0, 1, 0 |
+
+At a prompt the shell edits the line itself: arrows, Home/End, ^A ^E ^B ^F,
+Up/Down (or ^P ^N) for the last 16 lines, ^U and ^K to erase, ^L to redraw,
+Tab to complete a command or file name. ^D on an empty line logs out.
+
+Not supported: functions, `( )` subshells, `$(( ))`, `[a-z]` patterns, `2>`,
+here-documents and job control. A login shell reads `~/.profile`.
+
+## Files and directories
+
+### ls
+`ls [-lad] [file...]`
+List directories, or name files. `-l` long form (mode, links, owner, size,
+time), `-a` include names starting with `.`, `-d` list a directory itself, not
+its contents. Several arguments are each headed with their name.
+
+### cat
+`cat [file...]`
+Copy the files, or standard input, to standard output.
+
+### cp, mv
+`cp from to`, `cp from... directory`
+`mv from to`, `mv from... directory`
+Copy or move files (not directories). The target is replaced. With several
+sources the last argument must be a directory. `mv` renames within a disk and
+copies and removes across disks.
+
+### ln
+`ln existing new`
+Make a hard link. There are no symbolic links.
+
+### rm
+`rm [-rf] file...`
+Remove files. `-r` removes directories and everything in them, but never
+files on a disk mounted inside them. `-f` says nothing about missing files.
+
+### mkdir, rmdir
+`mkdir dir...`, `rmdir dir...`
+Make directories (mode 0777 less the umask), or remove empty ones.
+
+### chmod
+`chmod octal-mode file...`
+Set the mode, in octal only, for example `chmod 755 script`. Set-uid (4000),
+set-gid (2000) and sticky (1000) bits are allowed.
+
+### chown
+`chown user file...` *(root)*
+Give files to `user`.
+
+### pwd
+`pwd`
+Print the current directory.
+
+### find
+`find [path...] [-name pattern] [-type f|d|c]`
+Print every path under the given paths (default `.`) that matches. Patterns
+use `*` and `?`; quote them. `-type` is file, directory or character device.
+
+### more
+`more [file...]`
+Show text a screen at a time: Space for the next screen, Return for the next
+line, `q` or ^C to stop. Keys are read from the terminal, so it works at the
+end of a pipeline.
+
+## Text
+
+Lines longer than 999 characters are split, except by `head`, `tail` and `tr`.
+
+### echo
+`echo [word...]`
+Print the words, separated by spaces. There are no options.
+
+### grep
+`grep [-vinclq] pattern [file...]`
+Print lines that match. Patterns: `.` any character, `[a-z]` and `[^a-z]`,
+`*` repeat, `^` and `$` anchors, `\c` a literal character. `-v` lines that
+don't match, `-i` ignore case, `-n` line numbers, `-c` count only, `-l` names
+of matching files only, `-q` no output. Status 0 if any line matched, 1 if
+none, 2 on error.
+
+### sort
+`sort [-rnu] [-k field] [file...]`
+Sort lines. `-r` reverse, `-n` by number, `-k N` from the Nth blank-separated
+field on, `-u` keep one of each set of equal lines. Input beyond 24 KB is
+sorted in runs in `/tmp` and merged, up to about 240 KB.
+
+### uniq
+`uniq [-cdu] [file]`
+Drop adjacent repeated lines. `-c` count each, `-d` repeated lines only,
+`-u` unrepeated lines only.
+
+### head, tail
+`head [-n N | -N] [file...]`, `tail [-n N | -N] [file...]`
+The first or last N lines (default 10). `tail` keeps the last 30,000 bytes.
+
+### cut
+`cut -c list [file...]`, `cut -f list [-d char] [file...]`
+Characters, or fields separated by tabs (or `char`). A list is like
+`1,3-5,7-`.
+
+### tr
+`tr [-ds] set1 [set2]`
+Translate characters of `set1` to those of `set2`, which is padded with its
+last character. `-d` deletes characters in `set1`, `-s` squeezes repeats. Sets
+may have ranges `a-z` and `\n`, `\t`, `\\`, `\ooo`.
+
+### wc
+`wc [file...]`
+Lines, words and bytes.
+
+### expr
+`expr arg op arg ...`
+32-bit integer and string expressions, one operator or operand per argument:
+`|` `&` `=` `!=` `<` `<=` `>` `>=` `+` `-` `*` `/` `%` `(` `)`. Quote `*`,
+`<`, `>`, `|`, `&`, `(` and `)` from the shell. Status 0, or 1 if the result
+is empty or zero, 2 on error.
+
+    i=$(expr $i + 1)
+
+### test
+`test expression`, `[ expression ]`
+Status 0 if true, 1 if false. Files: `-e` exists, `-f` file, `-d` directory,
+`-s` not empty, `-r` `-w` `-x` readable, writable, executable. Strings: `-n`,
+`-z`, `=`, `!=`. Numbers: `-eq -ne -lt -le -gt -ge`. Combine with `!`, `-a`,
+`-o` and `( )`.
+
+## Processes and the system
+
+### ps
+`ps [-l] [-u user] [-t line]`
+Processes in pid order: pid, parent, user, terminal, state, memory in KB, CPU
+time and command. States: R running, S sleeping, Z exited but not yet waited
+for, N starting. `-l` adds the process group and the text, data and stack
+sizes. `-u` and `-t` choose one user's or one terminal's processes. Text is
+shared, so the KB column summed overstates memory use.
+
+### kill
+`kill [-signo] pid...`
+Send a signal, by number (default 15, SIGTERM). `kill -9 pid` cannot be
+caught. A negative pid signals a whole process group. A user may signal only
+their own processes.
+
+### sleep
+`sleep seconds`
+
+### date
+`date`, `date YYYYMMDDhhmm[ss]` *(root to set)*
+Show or set the time, in UTC. The clock restarts from the image's build time
+at each boot; set it with `date` or [`ntpdate`](#ntpdate).
+
+### sysinfo
+`sysinfo`
+The CPU, the floating-point unit if fitted, memory, the disks and terminals
+found at boot, the network module, the time and the uptime.
+
+### mem
+`mem`
+Memory in use and free, the disk cache, and how full the kernel's process,
+file and inode tables are.
+
+### who
+`who`
+Who is logged in, on which line, since when.
+
+### whoami, id
+`whoami` prints your user name; `id` the real and effective user ids and the
+group id.
+
+### env
+`env`
+Print the environment.
+
+### sync
+`sync`
+Write delayed disk writes now. The system also does it every 30 seconds.
+
+### halt
+`halt` *(root)*
+Stop every other process, flush and mark the disks clean, and halt the CPU.
+In simh, then type `quit`. Always halt before stopping the simulator.
+
+## Users and logins
+
+### user
+    user list                      # accounts; root also sees their state
+    user add name [full name]      # (root) create the account, home and password
+    user del [-r] name             # (root) -r removes the home directory too
+    user lock name                 # (root) refuse logins
+    user unlock name               # (root)
+
+### passwd
+`passwd [name]`
+Change your password, asking for the old one first. Root may change anyone's
+without it. Passwords are salted, iterated SHA-256 in `/etc/shadow`.
+
+### su
+`su [user]`
+Start a shell as `user` (default root), after their password unless you are
+root. It starts with a clean environment and `PATH`.
+
+### edit
+`edit file`
+A full-screen editor for a 24x80 VT100, for files up to 40,000 bytes.
+
+| Keys | |
+|---|---|
+| arrows, Home, End | move |
+| ^Y / ^V, PgUp / PgDn | a screen up, down |
+| ^O | save |
+| ^X | exit |
+| ^W | find |
+| ^K | cut the line; repeat to collect several |
+| ^U | paste |
+| ^L | redraw |
+
+There is no undo.
+
+### init, getty, login
+`/etc/init` is process 1. It runs `/etc/rc` at boot, starts `/etc/getty` on
+each line in `/etc/ttys` whose hardware is fitted, and starts it again when
+the user logs out. `getty` prints `/etc/issue` (`\l` becomes the line name)
+and reads a name; `login` asks for the password, prints `/etc/motd`, sets
+`HOME`, `USER`, `SHELL`, `PATH` and `TERM`, and starts the shell. These are
+not run by hand.
+
+## Disks
+
+Devices: `/dev/rp1`-`/dev/rp7` (RP04/05/06), `/dev/rl0`-`/dev/rl3`
+(RL01/02), `/dev/rk0`-`/dev/rk7` (RK05). `/dev/root` is the disk the system
+booted from.
+
+### mount
+`mount`, `mount device directory` *(root)*
+List what is mounted, or mount a disk on a directory, given by its full path.
+
+### umount
+`umount device`, `umount directory` *(root)*
+Unmount a disk. Always do this before removing a pack or stopping the
+simulator.
+
+### df
+`df`
+Size, used and free space, in KB, of the root and each mounted disk.
+
+### mkfs
+`mkfs [-f] device` *(root)*
+Make an empty filesystem on a pack. It refuses a pack that already has one
+unless given `-f`, which erases it.
+
+### fsck
+`fsck [-y | -p] device` *(root)*
+Check a filesystem. Without options it only reports. `-y` repairs it; `-p`
+repairs it only if it was not unmounted or shut down cleanly. The pack must
+not be mounted. `/dev/root` can be checked while running but is repaired only
+at boot, by `init`. Lost files go to `/lost+found`. Status 0 no problems left,
+1 problems left, 2 could not check.
+
+## Network hardware
+
+### modload, modunload, lsmod
+`modload file` *(root)*, `modunload` *(root)*, `lsmod`
+Load a driver module into the kernel, remove it, or show the loaded one with
+its size. There is one module, `/lib/xu.mod`, for the DEUNA/DELUA Ethernet
+card; one module can be loaded at a time. A module fits only the kernel it was
+built with.
+
+### ether
+    ether                      # station address and counters
+    ether listen [count]       # show frames as they arrive
+    ether send address text    # send one frame, Ethernet type 88b5
+Try out the network driver directly, through `/dev/eth0`. *(root)*
+
+## TCP/IP
+
+Load the card's module first: `modload /lib/xu.mod && netd && telnetd`,
+as root or in `/etc/rc`.
+
+### netd
+`netd [-f]` *(root)*
+The TCP/IP stack (lwIP). It runs every program's sockets, and answers ping
+itself. It reads `/etc/net`: the address (or `dhcp`), netmask, gateway and
+optionally a DNS server, one to a line. `-f` stays in the foreground.
+
+### telnetd
+`telnetd [-f] [port]` *(root)*
+Telnet logins, on port 23 by default. Each connection gets a free
+pseudo-terminal (`ttyp0` and up) and a login. Logging out closes the
+connection; losing the connection hangs up the session.
+
+### ifconfig
+    ifconfig [eth0]                                       # show
+    ifconfig eth0 up | down | dhcp                        # (root)
+    ifconfig eth0 address [netmask m] [gw g] [dns d]      # (root)
+Show or change the interface, through `netd`. Changes last until `netd`
+stops; `/etc/net` holds the settings it starts with.
+
+### ping
+`ping [-c count] host`
+Send ICMP echo requests, one a second (default 4), and report the replies.
+
+### host
+`host name...`
+Look up names' addresses with the DNS server in `/etc/net`.
+
+### ntpdate
+`ntpdate [-q] server[:port]` *(root to set)*
+Set the clock from an NTP server. `-q` only shows the difference.
+
+### nc
+    nc [-u] host port          # connect
+    nc -l [-u] port            # wait for one connection, or the first datagram
+Netcat: standard input goes out, and what comes in goes to standard output.
+`-u` uses UDP. It ends when both directions are done (with `-u`, at the end of
+input or on ^C).
+
+## DECnet
+
+Start `dnetd` before `netd`, because it changes the card's address:
+`modload /lib/xu.mod && dnetd && netd`. Node names are in `/etc/decnet`
+(this node) and `/etc/dnnodes` (the others), one `area.node NAME` a line.
+
+### dnetd
+`dnetd [-f]` *(root)*
+DECnet Phase IV, as an endnode. It gives the card the address
+AA-00-04-00-xx-xx for this node, finds the designated router from its hellos,
+runs the logical links for every program's DECnet sockets, and answers loop
+tests itself (MIRROR, object 25). `-f` stays in the foreground.
+
+### ncp
+    ncp show executor                       # this node, its router, counters
+    ncp show known nodes                    # the node database
+    ncp show node NAME                      # one node, by name or address
+    ncp show known links                    # logical links in use
+    ncp show known circuits                 # the Ethernet circuit and its router
+    ncp define node 29.160 name NEWBIE      # (root) add to /etc/dnnodes
+    ncp purge node NEWBIE                   # (root) remove from /etc/dnnodes
+    ncp loop node NAME [count N] [length N] # as loop
+Network control, after RSX's and VMS's NCP. `list` works for `show`, `set`
+for `define` and `clear` for `purge`. Words may be shortened to three
+letters: `ncp sho kno nod`.
+
+### loop
+`loop [node] NAME [count N] [length N]`
+Loop test another node through its MIRROR: send `count` messages (default 1)
+of `length` bytes (default 40, at most 1023) and check that each comes back
+unchanged. If the other node takes less, the length is cut down to fit, and
+`loop` says so. It reports the average round trip, or why the connection
+failed (unknown node, unreachable, timed out, and so on).
+
+    loop cppnod count 10 length 300
+
+## Test programs
+
+`stress` exercises the kernel (fork, pipes, files, memory, faults) for the
+test suite. `cctest` checks the compiler for the code-generation bugs that
+`tools/patches/` fixes; its output must match the host build's.
