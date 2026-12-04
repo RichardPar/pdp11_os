@@ -1502,6 +1502,8 @@ def dapfiles(con, fal, odd):
           re.search(r'(?m)^odd.bin +3 ', out) and re.search(r'(?m)^sub/', out) and
           re.search(r'Total of 4 files', out), out)
     con.cmd('dntype cppnod::hello.txt', r'^Hello from CPPNOD\.\r*\nSecond line\.\r*\n$', 60)
+    # Access control longer than the node buffer once was (cppdecnet takes any).
+    con.cmd('dntype \'cppnod"somebody a-long-password-here acct"::hello.txt\'', r'^Hello from CPPNOD\.', 60)
     con.cmd('dntype cppnod::nosuch', r'dntype: file not found', 60)
     con.cmd('dncopy cppnod::odd.bin /tmp/odd.bin; wc /tmp/odd.bin', r' 1320 /tmp/odd.bin', 60)
     con.cmd('dncopy -v /tmp/odd.bin cppnod::back.bin', r'/tmp/odd.bin -> CPPNOD::', 60)
@@ -1519,6 +1521,26 @@ def dapfiles(con, fal, odd):
     con.cmd('dndel cppnod::back.bin', '^$', 60)
     check('dndel', not os.path.exists(f'{fal}/back.bin'))
     con.cmd('dndel cppnod::back.bin', r'dndel: file not found', 60)
+
+def sethost(con):
+    """CTERM: sethost to cppdecnet's gate, which runs tests/ctermhost.py."""
+    con.send('sethost cppnod\r')
+    con.expect(rb'Connected to CPPNOD', 60)
+    con.expect(rb'Welcome to CPPNOD over CTERM\.\r*\n> ', 60)
+    con.send('hello there\r')
+    con.expect(rb"got 'hello there', 11 characters\r*\n> ", 30)
+    check('sethost: a line there and an answer back', True)
+    con.send('bye\r')
+    con.expect(rb'Goodbye\.', 30)
+    con.expect(rb'Connection to CPPNOD closed\.\r*\n# ', 30)
+    check('sethost: the session ends when the program does', True)
+    con.send('sethost cppnod\r')
+    con.expect(rb'> ', 60)
+    con.send('\x1dq')
+    con.expect(rb'Connection to CPPNOD closed: session ended here\.\r*\n# ', 30)
+    check('sethost: Ctrl-] q leaves', True)
+    con.cmd('echo the terminal is back to normal', r'^the terminal is back to normal\r*\n$')
+    con.cmd('sethost nosuch', r'sethost: nosuch: unknown node')
 
 def dntest():
     """DECnet: dnetd as an endnode, against cppdecnet's decnetd as the level 1
@@ -1555,6 +1577,7 @@ node 29.150 CPPNOD
 node 29.152 PDPOS
 circuit eth-0 Ethernet udp:{rport}:127.0.0.1:{nport} --t3 5
 object --number 17 --name FAL --file {bin}/dnfal --argument {tmp}/fal --argument rw
+chost TEST --file {sys.executable} --argument {os.path.abspath('tests/ctermhost.py')}
 ''')
     fal = f'{tmp}/fal'
     os.mkdir(fal)
@@ -1592,6 +1615,7 @@ object --number 17 --name FAL --file {bin}/dnfal --argument {tmp}/fal --argument
         con.cmd('ncp show known links', r'^Link +Remote')
         con.cmd('ncp show known circuits', r'ETH-0 +on +29.150 \(CPPNOD\)')
         dapfiles(con, fal, odd)
+        sethost(con)
         out = con.cmd('ncp show executor')
         check('nothing dropped or resent', re.search(r'resent 0 times, dropped 0', out), out)
     finally:

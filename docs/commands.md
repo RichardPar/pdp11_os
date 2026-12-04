@@ -14,7 +14,7 @@ failure. Commands marked *(root)* refuse other users or need root's files.
 | [Disks](#disks) | `mount umount df mkfs fsck` |
 | [Network hardware](#network-hardware) | `modload modunload lsmod ether` |
 | [TCP/IP](#tcpip) | `netd telnetd ifconfig ping host ntpdate nc` |
-| [DECnet](#decnet) | `dnetd ncp loop dndir dntype dncopy dndel dnrename` |
+| [DECnet](#decnet) | `dnetd ncp loop dndir dntype dncopy dndel dnrename sethost` |
 | [Test programs](#test-programs) | `stress cctest` |
 
 Alphabetically: [`[`](#test), [`cat`](#cat), [`cctest`](#test-programs),
@@ -33,7 +33,7 @@ Alphabetically: [`[`](#test), [`cat`](#cat), [`cctest`](#test-programs),
 [`mount`](#mount), [`mv`](#cp-mv), [`nc`](#nc), [`ncp`](#ncp),
 [`netd`](#netd), [`ntpdate`](#ntpdate), [`passwd`](#passwd), [`ping`](#ping),
 [`ps`](#ps), [`pwd`](#pwd), [`rm`](#rm), [`rmdir`](#mkdir-rmdir),
-[`sh`](#the-shell), [`sleep`](#sleep), [`sort`](#sort),
+[`sethost`](#sethost), [`sh`](#the-shell), [`sleep`](#sleep), [`sort`](#sort),
 [`stress`](#test-programs), [`su`](#su), [`sync`](#sync),
 [`sysinfo`](#sysinfo), [`tail`](#head-tail), [`telnetd`](#telnetd),
 [`test`](#test), [`tr`](#tr), [`umount`](#umount), [`uniq`](#uniq),
@@ -474,6 +474,18 @@ Delete remote files; wildcards as the other system allows them.
 ### dnrename
 `dnrename 'NODE::file' newname`
 Rename a remote file on its own node.
+
+### sethost
+`sethost [-t type] [-d tracefile] NODE`
+Log in to another node, as VMS's `SET HOST` does, through its command
+terminal (CTERM, object 42). The other node runs the session: this end reads
+lines as it asks, with its prompt, echo and editing (DEL, ^U, ^W, ^R), and
+shows what it writes. ^C, ^Y and ^O do what the other node has set up for
+them. `-t` gives the terminal type to report (default VT100); `-d` writes
+every CTERM message to a file in hex. **Ctrl-] q** ends the session from this
+end; Ctrl-] twice sends a Ctrl-].
+
+    sethost vaxxy
 
 ## Test programs
 

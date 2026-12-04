@@ -280,8 +280,11 @@ testing it and having its `dnping` loop test this node.
 node's file access listener (object 17); the test runs them against
 cppdecnet's `dnfal`, checking every byte both ways.
 
-Not yet: `SET HOST` terminals (CTERM), and servers for other nodes to reach
-this one's files and logins. Phase IV only, as an endnode: no routing, and no
+`sethost NODE` logs in to another node as `SET HOST` does, over CTERM
+(object 42); Ctrl-] q leaves. It is tested against cppdecnet's `chost` gate,
+and VMS's login prompt has been reached with it.
+
+Not yet: servers for other nodes to reach this one's files and logins. Phase IV only, as an endnode: no routing, and no
 Phase V.
 
 ## Looking at the system

@@ -97,7 +97,7 @@
 
 static const char *me;
 static int fd = -1, trace, mode;
-static char node[24];		/* as given, with any access control */
+static char node[3 * 40 + 16];	/* as given, with any access control */
 
 static u8 rb[MSGMAX];		/* what came in */
 static int rlen, rpos;
@@ -467,11 +467,13 @@ static char *open_remote(const char *spec)
 /* The node as shown: without access control. */
 static char *nodename(void)
 {
-	static char b[24];
+	static char b[16];
 	char *q;
-	strcpy(b, node);
-	if ((q = strchr(b, '"')))
-		*q = 0;
+	int n = strcspn(node, "\"");
+	if (n >= (int)sizeof b)
+		n = sizeof b - 1;
+	memcpy(b, node, n);
+	b[n] = 0;
 	for (q = b; *q; q++)
 		*q = toupper((unsigned char)*q);
 	return b;
@@ -665,7 +667,11 @@ show:				sprintf(here, "%s%s", vol, dn);
 						sprintf(sz, "%lu", b);
 						blocks += b;
 					}
-					printf("%-24s %6s  %-18s", fname, sz, date);
+					if (strlen(fname) > 24)	/* on a line of its own, as VMS */
+						printf("%s\n%24s", fname, "");
+					else
+						printf("%-24s", fname);
+					printf(" %6s  %-18s", sz, date);
 				}
 				if (owner[0])
 					printf("  %s", owner);
@@ -754,6 +760,8 @@ static void record(int astext, u8 *p, int n)
 
 /* The local name for a remote file: after its directory, before its
  * version; lower case if it was all upper. */
+#define NAMEMAX 14
+
 static char *localname(const char *spec)
 {
 	static char b[64];
@@ -775,6 +783,13 @@ static char *localname(const char *spec)
 	if (lower)
 		for (q = b; *q; q++)
 			*q = tolower((unsigned char)*q);
+	/* Names here are at most 14 characters: keep the extension, and
+	 * shorten what comes before it. */
+	if (strlen(b) > NAMEMAX) {
+		int e = (q = strrchr(b, '.')) && strlen(q) <= 5 ? strlen(q) : 0;
+		memmove(b + NAMEMAX - e, b + strlen(b) - e, e + 1);
+		b[NAMEMAX] = 0;
+	}
 	return b;
 }
 
