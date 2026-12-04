@@ -15,6 +15,7 @@ failure. Commands marked *(root)* refuse other users or need root's files.
 | [Network hardware](#network-hardware) | `modload modunload lsmod ether` |
 | [TCP/IP](#tcpip) | `netd telnetd httpd ifconfig ping host ntpdate nc` |
 | [DECnet](#decnet) | `dnetd nmld ncp loop dndir dntype dncopy dndel dnrename sethost ctermd fald` |
+| [X programs](#x-programs) | `xclock xterm` |
 | [Test programs](#test-programs) | `stress cctest` |
 
 Alphabetically: [`[`](#test), [`cat`](#cat), [`cctest`](#test-programs),
@@ -590,6 +591,42 @@ traces to a file.
 
     dndir 'PDPOS"guest guest"::/tmp/*'       # from another pdp11_os
     $ DIRECTORY PDPOS"guest guest"::[TMP]    ! from VMS
+
+## X programs
+
+These draw in a window on another machine's screen. The X protocol goes over
+DECnet to object `X$Xn` of the node, so run `dnetd` first. On a Linux
+machine, [PathNoWorks](https://github.com/RichardPar/PathNoWorks)'s
+`pnw-x11` takes those connections for the local X server:
+
+    pnw-x11 serve --allow PDPOS        # on the machine with the screen
+
+The node must be in `/etc/dnnodes`. Anyone allowed in can read that screen
+and keyboard, so allow only nodes you trust.
+
+### xclock
+`xclock [-d NODE::n]`
+An analogue clock. The display is `-d`, or else `$DISPLAY`. It follows the
+window's size; closing the window ends it.
+
+    modload /lib/xu.mod && dnetd
+    xclock -d PNW::0 &
+
+![xclock, run on the PDP-11, in a window on Linux](images/xclock.png)
+
+### xterm *(root)*
+`xterm [-d NODE::n] [-fn font]`
+A shell in a window: an 80 by 24 VT100, enough of one for the shell, `edit`
+and `more`. The shell is `$SHELL`. Typing, the arrows, Home, End, Page
+Up/Down and Ctrl keys work. The font is a fixed-width X server font, `9x15`
+unless `-fn` says otherwise. Closing the window hangs the shell up; the
+shell's exit closes the window. The window cannot be resized, and there is no
+scrollback, mouse or copy and paste. Only root may run it, because only root
+may open a pseudo-terminal.
+
+    xterm -d PNW::0 &
+
+![A shell in xterm](images/xterm.png)
 
 ## Test programs
 
