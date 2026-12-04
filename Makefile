@@ -29,7 +29,7 @@ LWIPHDR := $(shell find lib/lwip -name '*.h')
 
 INI ?= sim/boot.ini
 
-all: $O/disk.img $O/rlroot.img
+all: $O/disk.img $O/rlroot.img $O/rl01root.img
 
 $O/cmd/cctest.o: COMMON += -w
 
@@ -93,6 +93,11 @@ $O/rlroot.fs: $(CMDS:%=$O/cmd/%) $(MODS:%=$O/%.mod) tools/mkfs.py $(wildcard etc
 # The same system on a bootable RL02 pack
 $O/rlroot.img: $O/unix $O/rlbootblk $O/loader $O/rlroot.fs tools/mkdisk.py
 	python3 tools/mkdisk.py --rl02 $O/rlbootblk $O/loader $O/unix $O/rlroot.fs $@
+# And on an RL01, half the size
+$O/rl01root.fs: $(CMDS:%=$O/cmd/%) $(MODS:%=$O/%.mod) tools/mkfs.py $(wildcard etc/* www/*)
+	python3 tools/mkfs.py --rl01 $@ etc/manifest etc/initial-passwords $(FSFILES)
+$O/rl01root.img: $O/unix $O/rlbootblk $O/loader $O/rl01root.fs tools/mkdisk.py
+	python3 tools/mkdisk.py --rl01 $O/rlbootblk $O/loader $O/unix $O/rl01root.fs $@
 # The same system with an oversized kernel, to test the loader.
 $O/unix.big: $(KOBJ) $O/tests/pad.o
 	$(LD) -z -Ttext 0 -e start -o $@ $(firstword $(KOBJ)) $O/tests/pad.o \
@@ -166,6 +171,18 @@ upgrade-rl: all
 run-rl: run/rlroot.img
 	$(SIMH) sim/rlboot.ini
 
+# And on an RL01, run/rl01root.img.
+run/rl01root.img:
+	@$(MAKE) --no-print-directory fresh-rl01
+fresh-rl01: all
+	@mkdir -p run
+	cp --sparse=always $O/rl01root.img run/rl01root.img
+upgrade-rl01: all
+	@[ -f run/rl01root.img ] || { echo "no run/rl01root.img yet: use 'make run-rl01'" >&2; exit 1; }
+	python3 tools/upgrade.py $(FORCE) run/rl01root.img $O/rl01root.img
+run-rl01: run/rl01root.img
+	$(SIMH) sim/rl01boot.ini
+
 check-host:
 	python3 tests/test_mkdisk.py
 $O/cctest.host: cmd/cctest.c
@@ -183,6 +200,8 @@ check: check-host all $O/cctest.host $O/big.img
 	python3 tests/login.py $(SIMH) --rlroot
 	python3 tests/login.py $(SIMH) --rlroot --upgrade
 	python3 tests/login.py $(SIMH) --rlboot3
+	python3 tests/login.py $(SIMH) --rl01root
+	python3 tests/login.py $(SIMH) --rl01root --upgrade
 	python3 tests/login.py $(SIMH) --rl --tools
 	python3 tests/login.py $(SIMH) --script
 	python3 tests/login.py $(SIMH) --text
@@ -199,4 +218,4 @@ clean:
 	rm -rf $O
 
 .SECONDARY:
-.PHONY: all run-rl fresh-rl upgrade-rl rl02 net full lan bridge run fresh upgrade check check-host check-cross clean
+.PHONY: all run-rl fresh-rl upgrade-rl run-rl01 fresh-rl01 upgrade-rl01 rl02 net full lan bridge run fresh upgrade check check-host check-cross clean

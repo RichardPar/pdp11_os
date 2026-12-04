@@ -7,8 +7,9 @@ simh = os.path.abspath(sys.argv[1])
 verbose = '-v' in sys.argv
 tmp = tempfile.mkdtemp(prefix='pdp11os-')
 disk = f'{tmp}/disk.img'
-rlroot = '--rlroot' in sys.argv or '--rlboot3' in sys.argv
-built = 'build/big.img' if '--big' in sys.argv else 'build/rlroot.img' if rlroot else 'build/disk.img'
+rl01 = '--rl01root' in sys.argv
+rlroot = rl01 or '--rlroot' in sys.argv or '--rlboot3' in sys.argv
+built = 'build/big.img' if '--big' in sys.argv else 'build/rl01root.img' if rl01 else 'build/rlroot.img' if rlroot else 'build/disk.img'
 subprocess.run(['cp', '--sparse=always', built, disk], check=True)
 with socket.socket() as s:
     s.bind(('127.0.0.1', 0))
@@ -17,7 +18,7 @@ with socket.socket() as s:
     s.bind(('127.0.0.1', 0))
     klport = s.getsockname()[1]
 kl, both = '--kl' in sys.argv, '--both' in sys.argv
-ini = open('sim/pdp2011.ini' if kl else 'sim/rlboot.ini' if rlroot else 'sim/boot.ini').read().replace('run/disk.img', disk).replace('run/rlroot.img', disk).replace(':2311', f':{port}')
+ini = open('sim/pdp2011.ini' if kl else 'sim/rl01boot.ini' if rl01 else 'sim/rlboot.ini' if rlroot else 'sim/boot.ini').read().replace('run/disk.img', disk).replace('run/rlroot.img', disk).replace('run/rl01root.img', disk).replace(':2311', f':{port}')
 if both:                # add the KL11s to the DZ11 configuration
     kls = open('sim/pdp2011.ini').read().split('set dz disabled\n')[1].split('boot')[0]
     ini = ini.replace('boot rp0', kls + 'boot rp0')

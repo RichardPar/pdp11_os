@@ -19,6 +19,17 @@ Every command and its options are in the **[command reference](docs/commands.md)
     make fresh                 # replace run/disk.img with the new build (ERASES it)
     make bridge                # with the Ethernet card on a TAP in a bridge (see below)
 
+## Download
+
+The [latest release](https://github.com/RichardPar/pdp11_os/releases/latest)
+is the whole system on one RL01 pack (5 MB), ready to boot in simh with no
+toolchain to build. Unpack the image, then:
+
+    gunzip pdp11os-rl01.img.gz
+    pdp11 pdp11os-rl01.ini
+
+Log in as `root`, password `root`, and change it with `passwd`.
+
 ## Screenshots
 
 | | |
@@ -64,6 +75,7 @@ what `httpd` served, rendered by headless Chromium. Run it again after a change.
 | `make bridge` | `sim/bridge.ini` | as `full`, but the DELUA is on `tap2` in a bridge with a wired port (see below) |
 | `make lan` | `sim/lan.ini` | as `full`, but the DELUA is on `tap0`: the PDP-11 on your LAN (see below) |
 | `make run-rl` | `sim/rlboot.ini` | root on an RL02, no RP06 |
+| `make run-rl01` | `sim/rl01boot.ini` | root on an RL01 (5 MB), no RP06 |
 | `make run INI=sim/pdp2011.ini` | `sim/pdp2011.ini` | KL11s instead of the DZ11, as on PDP2011 |
 
 `make full` and `make rl02` create blank packs the first time. `net` and
@@ -147,6 +159,10 @@ RP06 in the machine. `make fresh-rl` (ERASES it) and `make upgrade-rl` work like
 their RP06 counterparts. The pack can be in any drive: the disk booted from
 becomes the root. When the root is an RL pack, an RP06 cannot be mounted.
 `build/rlroot.img` is a plain 10 MB pack image.
+
+The system also fits an RL01: `make run-rl01`, `make fresh-rl01` (ERASES it) and
+`make upgrade-rl01` use `run/rl01root.img`, built from `build/rl01root.img`, a
+5 MB pack image with about 3.3 MB free.
 
 ## Network driver module
 
