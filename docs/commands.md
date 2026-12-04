@@ -315,11 +315,34 @@ Devices: `/dev/rp1`-`/dev/rp7` (RP04/05/06), `/dev/rl0`-`/dev/rl3`
 booted from.
 
 ### mount
-`mount`, `mount device directory` *(root)*
+    mount                                  # what is mounted
+    mount device directory                 # (root) a disk
+    mount [-t] 'NODE::dir' directory       # (root) another DECnet node's files
 List what is mounted, or mount a disk on a directory, given by its full path.
 
+A source with `::` mounts a directory on another node, through its file
+server (FAL), with `NODE"user password"::dir` where the node wants an
+account; see [Remote files](#remote-files). Every program then works on
+those files as on local ones. `/lib/dnmount` serves the mount until it is
+unmounted:
+
+- A directory is listed when it is looked in, and again after 30 seconds,
+  to see what changed there.
+- A file is fetched whole when it is first read or written. If it was
+  written, it is sent back whole when the last program using it closes it.
+- Text files (records) arrive as lines and go back as records, as with
+  `dncopy`. `rm` deletes on the node and `mv` renames there.
+- Directories cannot be made or removed. Names longer than 14 characters
+  are shortened, keeping the extension, with `~2` and so on where two would
+  be the same.
+- `-t` writes what the server does to `/tmp/dnmount.log`.
+
+      mkdir /vax
+      mount 'VAXXY"me secret"::[ME]' /vax
+      edit /vax/login.com
+
 ### umount
-`umount device`, `umount directory` *(root)*
+`umount device`, `umount directory`, `umount NODE::dir` *(root)*
 Unmount a disk. Always do this before removing a pack or stopping the
 simulator.
 

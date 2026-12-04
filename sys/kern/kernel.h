@@ -42,14 +42,18 @@ struct dinode {		/* 64 bytes on disk */
 	u32 addr[12];	/* 9 direct, indirect, double, spare; addr[0] = rdev */
 };
 struct inode { u16 ino, ref; u8 lock, valid, text, dev, mnt;	/* mnt: disk mounted here */
+	 u8 dirty;	/* remote: written since taken */
 	 struct dinode d; };
+#define NRFS 4		/* remote mounts: devices NDISK on */
+#define REMOTE(dev) ((dev) >= NDISK)
 
 struct text { struct inode *ip; u16 click, size, ref; };
 
 struct pipe { u16 click, rd, count; u8 readers, writers, used; };
 
 struct file {
-	u8 ref, mode, gen;	/* gen: tty generation, or network slot */
+	u8 ref, gen;		/* gen: tty generation, network slot, or rfs */
+	u16 mode;
 	struct inode *ip;
 	union { struct pipe *pipe; struct sock *sock; };
 	u32 off;
@@ -60,6 +64,7 @@ struct file {
 #define F_NONBLOCK 040
 #define F_SOCK 0100
 #define F_SOCKCTL 0200
+#define F_RFS 0400	/* a remote mount's server channel */
 
 struct proc {
 	u8 state, intr;		/* intr: sleep may be broken by a signal */
@@ -158,6 +163,22 @@ int fsumount(int dev);
 int mntinfo(int dev, struct mnt *);
 int dfinfo(int dev, struct dfree *);
 struct inode *cross(struct inode *);
+int inuse(int dev);
+struct inode *rfson(int dev);
+void rfsgetattr(struct inode *);
+int rfssetattr(struct inode *);
+int rfsio(struct inode *, int op, u32 pa, u32 off, u16 n);
+u16 rfslookup(struct inode *, const char *);
+u16 rfsalloc(int dev);
+int rfslink(struct inode *, const char *, u16 ino, u16 mode);
+int rfsunlink(struct inode *, const char *, u16 mode);
+void rfsrelease(struct inode *);
+int rfsread(struct file *, u32 pa, u16 n);
+int rfswrite(struct file *, u32 pa, u16 n);
+void rfsclose(struct file *);
+int rfsmount(struct inode *on, const char *dir, const char *from, struct file **);
+int rfsumount(int dev);
+int rfsinfo(int dev, struct mnt *);
 struct inode *iget(int dev, u16);
 struct inode *idup(struct inode *);
 void ilock(struct inode *);

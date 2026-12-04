@@ -1,4 +1,6 @@
-/* mount [device directory] */
+/* mount [device directory]
+ * mount [-t] 'NODE::dir' directory	another DECnet node's files, served by
+ *					/lib/dnmount; -t traces its DAP */
 #include <libc.h>
 int main(int argc, char **argv)
 {
@@ -7,12 +9,21 @@ int main(int argc, char **argv)
 	int i;
 	if (argc == 1) {
 		for (i = 0; getmnt(i, &m) == 0; i++)
-			if (m.on[0])
+			if (m.from[0])
+				printf("%s on %s\n", m.from, m.on);
+			else if (m.on[0])
 				printf("/dev/%s on %s, %lu blocks\n", diskname(i, n), m.on, m.nblocks);
 		return 0;
 	}
+	if (argc >= 3 && strstr(argv[argc - 2], "::")) {
+		argv[0] = "dnmount";
+		execv("/lib/dnmount", argv);
+		perror("/lib/dnmount");
+		return 1;
+	}
 	if (argc != 3) {
-		fdprintf(2, "usage: mount [device directory]\n");
+		fdprintf(2, "usage: mount [device directory]\n"
+			    "       mount 'NODE::dir' directory\n");
 		return 1;
 	}
 	if (mount(argv[1], argv[2]) < 0) {

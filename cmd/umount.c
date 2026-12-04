@@ -1,4 +1,4 @@
-/* umount device|directory */
+/* umount device|directory|NODE::dir */
 #include <libc.h>
 int main(int argc, char **argv)
 {
@@ -12,7 +12,7 @@ int main(int argc, char **argv)
 	for (i = 0; getmnt(i, &m) == 0; i++) {
 		strcpy(dev, "/dev/");
 		diskname(i, dev + 5);
-		if (!m.on[0] || (strcmp(argv[1], m.on) && strcmp(argv[1], dev)))
+		if (!m.on[0] || (strcmp(argv[1], m.on) && strcmp(argv[1], dev) && strcmp(argv[1], m.from)))
 			continue;
 		if (umount(i) < 0) {
 			perror(argv[1]);

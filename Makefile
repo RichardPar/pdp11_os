@@ -5,17 +5,21 @@ O := build
 KSRC_C := $(wildcard sys/kern/*.c sys/dev/*.c)
 KOBJ   := $O/sys/machine/low.o $O/lib/libc/mem.o $(KSRC_C:%.c=$O/%.o)	# low.o first
 LIBGCC  = $(shell $(CC) $(CPUFLAGS) -print-libgcc-file-name)
-LIBOBJ := $(patsubst %,$O/lib/libc/%.o,libc pw sys stubs mem rd stdio scanf malloc exit system stdlib str ctype unix time time0 assert socket dnet)
+LIBOBJ := $(patsubst %,$O/lib/libc/%.o,libc pw sys stubs mem jmp rd stdio scanf malloc exit system stdlib str ctype unix time time0 assert socket dnet)
 CMDS   := $(basename $(notdir $(wildcard cmd/*.c)))
 ETCBIN := init getty
 SUID   := passwd su
-PLAIN  := $(filter-out $(ETCBIN) $(SUID),$(CMDS))
+LIBBIN := dnmount
+PLAIN  := $(filter-out $(ETCBIN) $(SUID) $(LIBBIN),$(CMDS))
 FSFILES = $(foreach c,$(ETCBIN),/etc/$c:0755=$O/cmd/$c) \
           $(foreach c,$(SUID),/bin/$c:04755=$O/cmd/$c) \
           $(foreach c,$(PLAIN),/bin/$c:0755=$O/cmd/$c) /bin/mv:0755=$O/cmd/cp /bin/tail:0755=$O/cmd/head '/bin/[:0755=$O/cmd/test' \
           /bin/modunload:0755=$O/cmd/modload /bin/lsmod:0755=$O/cmd/modload /bin/loop:0755=$O/cmd/ncp \
           $(foreach c,dndir dntype dndel dnrename,/bin/$c:0755=$O/cmd/dncopy) \
+          $(foreach c,$(LIBBIN),/lib/$c:0755=$O/cmd/$c) \
           $(foreach m,$(MODS),/lib/$m.mod:0644=$O/$m.mod)
+# dnmount is dncopy's DAP, with a server round it
+$O/cmd/dnmount.o: cmd/dncopy.c
 MODS   := $(basename $(notdir $(wildcard sys/mod/*.c)))
 HDRS   := $(shell find include sys -name '*.h') $(wildcard $(CC))
 # lwIP 2.2.1, for netd: see lib/lwip/README

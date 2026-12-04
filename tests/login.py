@@ -1522,6 +1522,42 @@ def dapfiles(con, fal, odd):
     check('dndel', not os.path.exists(f'{fal}/back.bin'))
     con.cmd('dndel cppnod::back.bin', r'dndel: file not found', 60)
 
+def falmount(con, fal, odd):
+    """mount NODE::dir: cppdecnet's FAL's files, through the kernel's remote mount."""
+    con.cmd('mkdir /f; mount' + (' -t' if os.environ.get('MNTTRACE') else '') + ' cppnod:: /f; mount', r'CPPNOD:: on /f', 90)
+    out = con.cmd('ls /f', None, 60)
+    check('mount: ls lists the files there', all(n in out.split() for n in
+          ('hello.txt', 'odd.bin', 'motd.txt', 'renamed.txt', 'sub')), out)
+    con.cmd('cat /f/hello.txt', r'^Hello from CPPNOD\.\r*\nSecond line\.\r*\n$', 60)
+    con.cmd('wc /f/odd.bin', r' 1320 /f/odd.bin', 60)
+    con.cmd('ls /f/sub', r'^sh\r*\n$', 60)
+    con.cmd('cd /f/sub; pwd; cd /', r'^/f/sub\r*\n$', 60)
+    con.cmd('echo made here > /f/made.txt; cat /f/made.txt', r'^made here\r*\n$', 60)
+    if os.environ.get('MNTTRACE'):
+        print(con.cmd('ls -l /f; cat /tmp/dnmount.log', None, 60))
+    check('mount: a file made here is there', os.path.exists(f'{fal}/made.txt') and
+          open(f'{fal}/made.txt').read() == 'made here\n', [(d, f) for d, _, f in os.walk(fal)])
+    con.cmd('cp /tmp/odd.bin /f/odd2.bin', '^$', 90)
+    check('mount: a binary copied there is unchanged', open(f'{fal}/odd2.bin', 'rb').read() == odd)
+    out = con.cmd('cp /bin/sh /f/sub/sh2; wc < /bin/sh; wc < /f/sub/sh2', None, 240).split('\n')
+    check('mount: and reads back the same', len(out) > 1 and out[0].split() == out[1].split(), out)
+    check('mount: a program copied there is whole',
+          open(f'{fal}/sub/sh2', 'rb').read() == open('build/cmd/sh', 'rb').read())
+    con.cmd('echo more >> /f/made.txt', '^$', 60)
+    check('mount: appending', open(f'{fal}/made.txt').read() == 'made here\nmore\n')
+    con.cmd('mv /f/made.txt /f/moved.txt; ls /f', r'moved\.txt', 60)
+    check('mount: mv renames there', os.path.exists(f'{fal}/moved.txt') and not os.path.exists(f'{fal}/made.txt'))
+    con.cmd('rm /f/moved.txt /f/odd2.bin /f/sub/sh2', '^$', 60)
+    check('mount: rm deletes there', not any(os.path.exists(f'{fal}/{n}') for n in ('moved.txt', 'odd2.bin', 'sub/sh2')))
+    with open(f'{fal}/late.txt', 'w') as f:
+        f.write('made there\n')
+    time.sleep(4)
+    con.cmd('cat /f/late.txt', r'^made there\r*\n$', 60)
+    con.cmd('cat /f/nosuch', r'/f/nosuch: no such file', 60)
+    con.cmd('mkdir /f/newdir', r'^/f/newdir: not permitted', 60)
+    con.cmd('cd /f; umount /f; cd /', r'^/f: \w', 60)
+    con.cmd('umount /f; mount; ls /f', r'^$', 60)
+
 def sethost(con):
     """CTERM: sethost to cppdecnet's gate, which runs tests/ctermhost.py."""
     con.send('sethost cppnod\r')
@@ -1616,6 +1652,7 @@ chost TEST --file {sys.executable} --argument {os.path.abspath('tests/ctermhost.
         con.cmd('ncp show known circuits', r'ETH-0 +on +29.150 \(CPPNOD\)')
         dapfiles(con, fal, odd)
         sethost(con)
+        falmount(con, fal, odd)
         out = con.cmd('ncp show executor')
         check('nothing dropped or resent', re.search(r'resent 0 times, dropped 0', out), out)
     finally:

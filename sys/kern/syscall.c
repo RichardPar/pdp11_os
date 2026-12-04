@@ -447,6 +447,10 @@ static int remove(u16 upath, int dir)
 		err = -EISDIR;
 	else if (dir && !dirempty(ip))
 		err = -ENOTEMPTY;
+	if (!err && REMOTE(dp->dev)) {
+		err = rfsunlink(dp, name, ip->d.mode);
+		goto done;
+	}
 	if (!err) {
 		memset(&de, 0, sizeof de);
 		if (writei(dp, kpa(&de), off, sizeof de) != sizeof de)
@@ -461,6 +465,7 @@ static int remove(u16 upath, int dir)
 			ip->d.nlink--;
 		iupdate(ip);
 	}
+done:
 	iunlock(ip);
 	iput(ip);
 out:
@@ -842,18 +847,57 @@ static long s_mount(u16 *a)
 		iput(ip);
 	return err;
 }
+/* rfsmount(dir, from): mount a file server's files on dir, which must be
+ * a full path; the server's channel. */
+static long s_rfsmount(u16 *a)
+{
+	char dir[32], from[48];
+	struct inode *ip;
+	struct file *f;
+	int err, fd;
+
+	if (cur->euid)
+		return -EPERM;
+	memset(dir, 0, sizeof dir);
+	memset(from, 0, sizeof from);
+	if ((err = ustr(dir, a[0], sizeof dir)) < 0 || (err = ustr(from, a[1], sizeof from)) < 0)
+		return err;
+	if (dir[0] != '/')
+		return -EINVAL;
+	if (!(ip = namei(dir, &err)))
+		return err;
+	ilock(ip);
+	err = (ip->d.mode & S_IFMT) != S_IFDIR ? -ENOTDIR : 0;
+	iunlock(ip);
+	if (!err)
+		err = rfsmount(ip, dir, from, &f);
+	if (err) {
+		iput(ip);
+		return err;
+	}
+	if ((fd = fdalloc(f)) < 0)
+		fclose(f);		/* and so unmounts */
+	return fd;
+}
+
+/* Units: the disks but the root, then the remote mounts. */
 static long s_umount(u16 *a)
 {
 	if (cur->euid)
 		return -EPERM;
-	return a[0] < NDISK - 1 ? fsumount(a[0] + 1) : -EINVAL;
+	if (a[0] < NDISK - 1)
+		return fsumount(a[0] + 1);
+	return a[0] < NDISK - 1 + NRFS ? rfsumount(a[0] + 1) : -EINVAL;
 }
 static long s_getmnt(u16 *a)
 {
 	struct mnt m;
-	if (a[0] >= NDISK - 1)
+	if (a[0] >= NDISK - 1 + NRFS)
 		return -EINVAL;
-	mntinfo(a[0] + 1, &m);
+	if (a[0] < NDISK - 1)
+		mntinfo(a[0] + 1, &m);
+	else
+		rfsinfo(a[0] + 1, &m);
 	return copyout(a[1], &m, sizeof m);
 }
 
@@ -916,7 +960,7 @@ static long (*const sysent[NSYSCALL])(u16 *) = {
 	s_mkdir, s_rmdir, s_setpgrp, s_getproc, s_halt,
 	s_getmem, s_mount, s_umount, s_getmnt,
 	s_execve, s_getdf, s_modload, s_modunload, s_getmod,
-	s_kpoll, s_fcntl, s_sock, s_clock, s_machinfo,
+	s_kpoll, s_fcntl, s_sock, s_clock, s_machinfo, s_rfsmount,
 };
 
 void syscall(struct frame *f)

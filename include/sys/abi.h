@@ -138,7 +138,32 @@ struct modinfo {		/* the loaded network driver */
 	u32 rx, tx, err;	/* frames */
 };
 
-struct mnt { u32 nblocks; char on[32]; };	/* on is empty: not mounted */
+struct mnt { u32 nblocks; char on[32], from[48]; };	/* on is empty: not mounted;
+					   from: a remote mount's source */
+
+/* rfsmount's channel: a file server's requests from the kernel, and its
+ * replies.  Each is this header, then data: a request's for RFS_WRITE, a
+ * reply's for RFS_READ.  Reading the channel waits for a request; writing
+ * it replies.  End of file: unmounted. */
+struct rfsmsg {
+	u16 op, ino;		/* reply: the inode found or made, LOOKUP and ALLOC */
+	u32 off;		/* LINK: the inode linked */
+	u16 n, err;		/* bytes of data; reply: 0 or an errno */
+	u16 mode, uid, gid, nlink;
+	u32 size, mtime;
+	char name[DIRSIZ];	/* LOOKUP, LINK, UNLINK */
+};
+#define RFS_GETATTR 1		/* ino: its attributes */
+#define RFS_SETATTR 2		/* ino, mode, uid, gid, size (a truncation), mtime */
+#define RFS_READ 3		/* ino, off, n: data; size in the reply */
+#define RFS_WRITE 4		/* ino, off, n, data: n written; size */
+#define RFS_LOOKUP 5		/* ino (a directory), name: ino, 0 if none */
+#define RFS_ALLOC 6		/* a new inode, not yet named */
+#define RFS_LINK 7		/* ino (a directory), name, off (the inode), mode */
+#define RFS_UNLINK 8		/* ino (a directory), name, mode (directory or not) */
+#define RFS_RELEASE 9		/* ino, written since it was taken: no longer in use */
+#define RFS_ROOT 1		/* the root directory's inode */
+#define RFSMAX 1024		/* data in one request or reply, at most */
 
 struct dfree { u32 nblocks, nfree; char on[32]; };	/* 512-byte blocks */
 

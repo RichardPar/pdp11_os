@@ -26,6 +26,10 @@ void fclose(struct file *f)
 	struct inode *ip;
 	if (--f->ref)
 		return;
+	if (f->mode & F_RFS) {
+		rfsclose(f);
+		return;
+	}
 	ip = f->ip;
 	p = f->mode & (F_SOCK | F_SOCKCTL) ? 0 : f->pipe;
 	if (f->mode & F_SOCK)
@@ -151,6 +155,8 @@ int fileread(struct file *f, u16 va, u16 n)
 		return -EFAULT;
 	if (!n)
 		return 0;
+	if (f->mode & F_RFS)
+		return rfsread(f, pa, n);
 	if (f->mode & F_SOCK)
 		return sockread(f, pa, n, 0);
 	if (f->mode & F_SOCKCTL)
@@ -194,6 +200,8 @@ int filewrite(struct file *f, u16 va, u16 n)
 		return -EFAULT;
 	if (!n)
 		return 0;
+	if (f->mode & F_RFS)
+		return rfswrite(f, pa, n);
 	if (f->mode & F_SOCK)
 		return sockwrite(f, pa, n, 0);
 	if (f->mode & F_SOCKCTL)
@@ -230,6 +238,8 @@ int filepoll(struct file *f)
 {
 	struct pipe *p;
 	u16 dev;
+	if (f->mode & F_RFS)
+		return 0;
 	if (f->mode & F_SOCK)
 		return sockpoll(f);
 	if (f->mode & F_SOCKCTL)

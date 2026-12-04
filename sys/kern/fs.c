@@ -61,6 +61,18 @@ void fsinit(void)
 
 int fsbusy(int dev) { return fs[dev].busy; }
 
+/* The directory a disk or remote mount is on; 0 if none. */
+static struct inode *mnton(int dev) { return REMOTE(dev) ? rfson(dev) : fs[dev].on; }
+
+int inuse(int dev)
+{
+	struct inode *ip;
+	for (ip = inode; ip < inode + NINODE; ip++)
+		if (ip->ref && ip->dev == dev)
+			return 1;
+	return 0;
+}
+
 /* Raw devices: minor 0-3 are the RL drives, 4-11 the RK drives, 12-18 RH70
  * units 1-7, 255 the root disk. */
 int diskno(u16 minor) { return minor == 255 ? rootdev : (int)minor + 1; }
@@ -131,14 +143,13 @@ bad:
 int fsumount(int dev)
 {
 	struct fs *f = &fs[dev];
-	struct inode *ip, *on = f->on;
+	struct inode *on = f->on;
 	int err;
 
 	if (!on)
 		return -EINVAL;
-	for (ip = inode; ip < inode + NINODE; ip++)
-		if (ip->ref && ip->dev == dev)
-			return -EBUSY;
+	if (inuse(dev))
+		return -EBUSY;
 	on->mnt = 0;
 	f->on = 0;
 	err = bflush(dev) || mark(dev, 0) ? -EIO : 0;
@@ -290,7 +301,10 @@ void ilock(struct inode *ip)
 		sleep(ip, 0);
 	ip->lock = 1;
 	if (!ip->valid) {
-		bget(ip->dev, iblk(ip->dev, ip->ino), ip->ino % IPB * 64, &ip->d, 64);
+		if (REMOTE(ip->dev))
+			rfsgetattr(ip);
+		else
+			bget(ip->dev, iblk(ip->dev, ip->ino), ip->ino % IPB * 64, &ip->d, 64);
 		ip->valid = 1;
 	}
 }
@@ -303,11 +317,25 @@ void iunlock(struct inode *ip)
 
 void iupdate(struct inode *ip)
 {
+	if (REMOTE(ip->dev)) {
+		rfssetattr(ip);
+		return;
+	}
 	bput(ip->dev, iblk(ip->dev, ip->ino), ip->ino % IPB * 64, &ip->d, 64);
 }
 
 void iput(struct inode *ip)
 {
+	if (REMOTE(ip->dev)) {		/* the server keeps or frees the file */
+		if (ip->ref == 1) {
+			ilock(ip);
+			if (ip->ref == 1)
+				rfsrelease(ip);
+			iunlock(ip);
+		}
+		ip->ref--;
+		return;
+	}
 	if (ip->ref == 1 && ip->valid && ip->d.nlink == 0) {
 		ilock(ip);
 		if (ip->ref == 1 && ip->d.mode) {
@@ -330,6 +358,8 @@ struct inode *ialloc(int dev)
 	struct inode *ip;
 	struct buf *b;
 
+	if (REMOTE(dev))
+		return (ino = rfsalloc(dev)) ? iget(dev, ino) : 0;
 	for (i = 0; i < (u16)f->ninodes; i++) {
 		if (++ino >= (u16)f->ninodes)
 			ino = 2;
@@ -411,6 +441,13 @@ void itrunc(struct inode *ip)
 {
 	u32 old[12];
 	int i;
+	if (REMOTE(ip->dev)) {
+		ip->d.size = 0;
+		ip->d.mtime = now;
+		ip->dirty = 1;
+		rfssetattr(ip);
+		return;
+	}
 	memcpy(old, ip->d.addr, sizeof old);
 	memset(ip->d.addr, 0, sizeof old);
 	ip->d.size = 0;
@@ -429,6 +466,8 @@ int readi(struct inode *ip, u32 pa, u32 off, u16 n)
 	u32 blk;
 	struct buf *b;
 
+	if (REMOTE(ip->dev))
+		return rfsio(ip, RFS_READ, pa, off, n);
 	if (off >= ip->d.size)
 		return 0;
 	if (n > ip->d.size - off)
@@ -462,6 +501,8 @@ int writei(struct inode *ip, u32 pa, u32 off, u16 n)
 	struct buf *b;
 	int err = -ENOSPC;
 
+	if (REMOTE(ip->dev))
+		return rfsio(ip, RFS_WRITE, pa, off, n);
 	while (done < n) {
 		o = (u16)off & (BLK - 1);
 		k = BLK - o;
@@ -521,6 +562,8 @@ u16 dirlookup(struct inode *dp, const char *name, u32 *off)
 	struct dirent de[8];
 	u32 o;
 	int n, i;
+	if (REMOTE(dp->dev))
+		return rfslookup(dp, name);
 	for (o = 0; (n = readi(dp, kpa(de), o, sizeof de)) > 0; o += n)
 		for (i = 0; i < n / (int)sizeof de[0]; i++)
 			if (de[i].d_ino && nameeq(de[i].d_name, name)) {
@@ -536,6 +579,15 @@ int dirlink(struct inode *dp, const char *name, u16 ino)
 	struct dirent de;
 	u32 o;
 	int i, r;
+	if (REMOTE(dp->dev)) {
+		struct inode *ip = iget(dp->dev, ino);	/* in core already */
+		r = ip ? rfslink(dp, name, ino, ip->d.mode) : -ENFILE;
+		if (ip) {
+			ip->dirty = 1;	/* even empty, a new file goes back */
+			ip->ref--;
+		}
+		return r;
+	}
 	for (o = 0; o < dp->d.size; o += sizeof de)
 		if (readi(dp, kpa(&de), o, sizeof de) == sizeof de && !de.d_ino)
 			break;
@@ -551,6 +603,8 @@ int dirempty(struct inode *dp)
 {
 	struct dirent de;
 	u32 o;
+	if (REMOTE(dp->dev))
+		return 1;		/* the server refuses to remove a full one */
 	for (o = 2 * sizeof de; o < dp->d.size; o += sizeof de)
 		if (readi(dp, kpa(&de), o, sizeof de) == sizeof de && de.d_ino)
 			return 0;
@@ -561,7 +615,7 @@ int dirempty(struct inode *dp)
 struct inode *cross(struct inode *ip)
 {
 	struct inode *r;
-	if (!ip->mnt || !fs[ip->mnt].on)
+	if (!ip->mnt || !mnton(ip->mnt))
 		return ip;
 	r = iget(ip->mnt, 1);
 	iput(ip);
@@ -604,7 +658,7 @@ static struct inode *walk(const char *p, char *name, int *err)
 		while (*p == '/')
 			p++;
 		if (ip->dev != rootdev && ip->ino == 1 && c[0] == '.' && c[1] == '.' && !c[2]) {
-			np = idup(fs[ip->dev].on);	/* up out of a mounted disk */
+			np = idup(mnton(ip->dev));	/* up out of a mount */
 			iput(ip);
 			ip = np;
 		}

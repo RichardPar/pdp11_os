@@ -122,12 +122,33 @@ static struct attr {
 static char name[256];		/* the last Name's text */
 static int nametype;
 
+/* A failure ends the command; in dnmount, the request (see there). */
+#ifdef DNMOUNT
+#include <setjmp.h>
+static jmp_buf failed;
+static int failerr;		/* errno for the reply */
+static int linklost;		/* the link went: worth trying again */
+static int dapbroken;		/* the link is out of step: drop it */
+/* STOP: a failure in the middle of an exchange; REFUSE: the FAL said no,
+ * or the request cannot be done, and the link is still in step. */
+#define STOP(e) (dapbroken = 1, failerr = (e), longjmp(failed, 1))
+#define REFUSE(e) (failerr = (e), longjmp(failed, 1))
+static int quiet;		/* a daemon now: failures are replies */
+#define SAY (!quiet || trace)
+#else
+#define STOP(e) exit(1)
+#define REFUSE(e) exit(1)
+#define SAY 1
+#endif
+
 static void die(const char *fmt, const char *a)
 {
-	fprintf(stderr, "%s: ", me);
-	fprintf(stderr, fmt, a);
-	fputc('\n', stderr);
-	exit(1);
+	if (SAY) {
+		fprintf(stderr, "%s: ", me);
+		fprintf(stderr, fmt, a);
+		fputc('\n', stderr);
+	}
+	STOP(EIO);
 }
 
 /* ---- sending ---- */
@@ -172,8 +193,12 @@ static void sendmsg1(void)
 {
 	if (trace)
 		fprintf(stderr, "dap> type %d, %d bytes\n", tb[0], tlen);
-	if (write(fd, tb, tlen) != tlen)
+	if (write(fd, tb, tlen) != tlen) {
+#ifdef DNMOUNT
+		linklost = 1;
+#endif
 		die("lost the connection: %s", strerror(errno));
+	}
 }
 
 static void config(void)
@@ -200,8 +225,12 @@ static int recvmsg1(void);
 static int next(void)
 {
 	for (;;) {
-		if (!recvmsg1())
+		if (!recvmsg1()) {
+#ifdef DNMOUNT
+			linklost = 1;
+#endif
 			die("%s", "the FAL closed the connection");
+		}
 		if (m.type == T_CONFIG) {
 			config();
 			continue;
@@ -397,11 +426,14 @@ static void fail(void)
 		for (i = 0; rms[i].text; i++)
 			if (rms[i].code == mic)
 				t = rms[i].text;
-	if (t)
+	if (!SAY)
+		;
+	else if (t)
 		fprintf(stderr, "%s: %s\n", me, t);
 	else
 		fprintf(stderr, "%s: %s, code %o\n", me, maccode < 11 ? mac[maccode] : "error", mic);
-	exit(1);
+	REFUSE(mic == 062 || mic == 040 || mic == 0307 ? ENOENT : mic == 0125 ? EACCES :
+	     mic == 055 ? EEXIST : mic == 065 ? ENOSPC : mic == 060 ? EBUSY : EIO);
 }
 
 /* Messages up to an Ack; a failure stops everything. */
@@ -454,9 +486,10 @@ static char *open_remote(const char *spec)
 		char *q = strchr(node, '"');
 		if (q)
 			*q = 0;
-		fprintf(stderr, "%s: %s: %s\n", me, node,
-			dnet_lastreason() ? dnet_reason(dnet_lastreason()) : strerror(errno));
-		exit(1);
+		if (SAY)
+			fprintf(stderr, "%s: %s: %s\n", me, node,
+				dnet_lastreason() ? dnet_reason(dnet_lastreason()) : strerror(errno));
+		STOP(dnet_lastreason() == DNR_ACCESS ? EACCES : EIO);
 	}
 	config();
 	if (!recvmsg1() || m.type != T_CONFIG)
@@ -568,6 +601,7 @@ static void want(int how, long len)
 	sendmsg1();
 }
 
+#ifndef DNMOUNT
 /* ---- directory ---- */
 
 static int dir(const char *spec)
@@ -707,6 +741,8 @@ show:				sprintf(here, "%s%s", vol, dn);
 	return 0;
 }
 
+#endif
+
 /* ---- reading ---- */
 
 static char obuf[BLK];
@@ -843,7 +879,7 @@ static int get(const char *spec, const char *to, int verbose)
 				strcpy(lpath, to);
 			if ((ofd = open(lpath, O_WRONLY | O_CREAT | O_TRUNC, 0666)) < 0) {
 				fprintf(stderr, "%s: %s: %s\n", me, lpath, strerror(errno));
-				exit(1);
+				STOP(errno);
 			}
 		}
 		control(C_CONNECT);
@@ -919,7 +955,7 @@ static void put(const char *from, const char *spec, int verbose)
 
 	if ((f = open(from, O_RDONLY)) < 0 || fstat(f, &st) < 0) {
 		fprintf(stderr, "%s: %s: %s\n", me, from, strerror(errno));
-		exit(1);
+		STOP(errno);
 	}
 	if ((st.st_mode & S_IFMT) == S_IFDIR)
 		die("%s: is a directory", from);
@@ -1003,6 +1039,7 @@ static void put(const char *from, const char *spec, int verbose)
 		printf("%s -> %s::%s\n", from, nodename(), name[0] ? name : rpath);
 }
 
+#ifndef DNMOUNT
 /* ---- the commands ---- */
 
 static int usage(void)
@@ -1100,3 +1137,4 @@ int main(int argc, char **argv)
 		put(argv[i], argv[argc - 1], verbose);
 	return 0;
 }
+#endif

@@ -280,6 +280,10 @@ testing it and having its `dnping` loop test this node.
 node's file access listener (object 17); the test runs them against
 cppdecnet's `dnfal`, checking every byte both ways.
 
+`mount 'NODE::dir' /mnt` mounts a directory on another node, so that every
+program works on its files; `umount /mnt` ends it. It is tested against
+cppdecnet's `dnfal` and has been tried read-only against VMS.
+
 `sethost NODE` logs in to another node as `SET HOST` does, over CTERM
 (object 42); Ctrl-] q leaves. It is tested against cppdecnet's `chost` gate,
 and VMS's login prompt has been reached with it.
@@ -415,6 +419,7 @@ know that simulator is using another image.
 | `sys/dev/` | KL11 (console), DZ11, RH70/RP, RL11, RK11, device discovery, terminal line discipline and pseudo-terminals |
 | `sys/mod/` | loadable modules: DEUNA/DELUA Ethernet |
 | `sys/kern/sock.c` | sockets, passed to a server process: `netd` for TCP/IP, `dnetd` for DECnet |
+| `sys/kern/rfs.c` | remote mounts: inode operations passed to a server process, `/lib/dnmount` for a DECnet node's files |
 | `lib/`, `include/`, `cmd/` | C library, headers, programs |
 | `lib/lwip/` | lwIP 2.2.1, the TCP/IP stack in `netd` |
 | `etc/` | `manifest` (what goes in the root filesystem), passwd, ttys, motd, net, decnet, dnnodes |
