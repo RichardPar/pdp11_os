@@ -292,8 +292,20 @@ and VMS's login prompt has been reached with it.
 PathNoWorks gets a login here on a pseudo terminal. The test logs in with
 PathNoWorks's `pnw-sethost` through cppdecnet; VMS has logged in too.
 
-Not yet: a file server for other nodes to reach this one's files. Phase IV only, as an endnode: no routing, and no
-Phase V.
+`fald` serves this node's files to the others over DAP (object 17): `DIR`,
+`TYPE`, `COPY`, `DELETE` and `RENAME` from VMS with `PDPOS"user password"::`,
+each connection running as that user. The test drives it with PathNoWorks's
+NFT tools through cppdecnet, copying text and binary files both ways.
+
+`nmld`, which `dnetd` starts, answers network management questions about this
+node (object 19), so `TELL PDPOS SHOW EXECUTOR` works. More importantly, it
+answers routers that ask their neighbours' names: cppdecnet with `node
+@neighbours` learns `PDPOS` without being told. Phase IV has no other way to
+spread a name. A node that does not ask still needs `29.152 PDPOS` in its own
+database (VMS: `NCP DEFINE NODE 29.152 NAME PDPOS`). The test router has
+only `@neighbours`, and must learn it.
+
+Phase IV only, as an endnode: no routing, and no Phase V.
 
 ## Looking at the system
 

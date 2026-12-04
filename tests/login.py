@@ -1551,7 +1551,7 @@ def falmount(con, fal, odd):
     check('mount: rm deletes there', not any(os.path.exists(f'{fal}/{n}') for n in ('moved.txt', 'odd2.bin', 'sub/sh2')))
     with open(f'{fal}/late.txt', 'w') as f:
         f.write('made there\n')
-    time.sleep(4)
+    time.sleep(8)       # dnmount relists after a miss 3 s on; the guest's clock can lag
     con.cmd('cat /f/late.txt', r'^made there\r*\n$', 60)
     con.cmd('cat /f/nosuch', r'/f/nosuch: no such file', 60)
     con.cmd('mkdir /f/newdir', r'^/f/newdir: not permitted', 60)
@@ -1606,6 +1606,82 @@ def ctermd(con, api):
     os.close(fd)
     con.cmd('who', r'^(?!(?s:.*)ttyp)')
 
+PNWNFT = os.environ.get('PNWNFT', os.path.expanduser('~/Source/PathNoWorks/build/tools/pnw-nft'))
+
+def fald(con, api, tmp):
+    """Incoming DAP: PathNoWorks's NFT tools, through cppdecnet, to fald."""
+    con.cmd(os.environ.get('FALD', 'fald'))
+    if os.environ.get('FALD'):
+        print(con.cmd('ps'))
+    con.cmd('mkdir /tmp/fs; echo hello there >/tmp/fs/a.txt; echo two >/tmp/fs/b.txt', '^$')
+    if not os.path.exists(f'{PNWNFT}/pnw-dir'):
+        print(f'skip fald: {PNWNFT} not built')
+        return
+    def nft(tool, *a):
+        r = subprocess.run([f'{PNWNFT}/pnw-{tool}', '-s', api, *a], capture_output=True, text=True, timeout=120)
+        return r.returncode, r.stdout + r.stderr
+    who = 'PDPOS"root root"::'
+    rc, out = nft('dir', who + '/tmp/fs/*')
+    if os.environ.get('FALD'):  # e.g. FALD='fald -d /tmp/fald.log'
+        print(con.cmd('cat /tmp/fald.log; ps'))
+        print(con.buf)
+    check('fald: a directory listing', rc == 0 and re.search(r'(?i)a\.txt', out) and re.search(r'(?i)b\.txt', out), out)
+    rc, out = nft('type', who + '/tmp/fs/a.txt')
+    check('fald: a file typed', rc == 0 and out.strip() == 'hello there', out)
+    rc, out = nft('type', who + '[TMP.FS]A.TXT;1')
+    check('fald: a VMS name, in any case', rc == 0 and out.strip() == 'hello there', out)
+    rc, out = nft('dir', 'PDPOS"root wrong"::/tmp/fs/*')
+    check('fald: a wrong password is refused', rc != 0, out)
+    rc, out = nft('dir', 'PDPOS::/tmp/fs/*')
+    check('fald: no account is refused', rc != 0, out)
+    data = bytes((i * 7 + i // 256) & 255 for i in range(1500))
+    open(f'{tmp}/bin.dat', 'wb').write(data)
+    open(f'{tmp}/text.txt', 'w').write('line one\nline two\n\nlast\n')
+    rc, out = nft('copy', f'{tmp}/bin.dat', who + '/tmp/fs/')
+    rc2, out2 = nft('copy', f'{tmp}/text.txt', who + '[TMP.FS]')
+    check('fald: files copied in', rc == 0 and rc2 == 0, out + out2)
+    con.cmd('ls -l /tmp/fs/bin.dat; cat /tmp/fs/text.txt', r' 1500 [^\n]*bin.dat\r*\nline one\r*\nline two\r*\n\r*\nlast\r*\n$')
+    os.unlink(f'{tmp}/bin.dat')
+    rc, out = nft('copy', who + '/tmp/fs/bin.dat', f'{tmp}/back.dat')
+    got = open(f'{tmp}/back.dat', 'rb').read() if os.path.exists(f'{tmp}/back.dat') else b''
+    check('fald: a binary file comes back as it went', rc == 0 and got == data, out + f' {len(got)} bytes')
+    rc, out = nft('rename', who + '/tmp/fs/b.txt', who + '/tmp/fs/c.txt')
+    rc2, out2 = nft('delete', who + '/tmp/fs/a.txt')
+    check('fald: rename and delete', rc == 0 and rc2 == 0, out + out2)
+    con.cmd('ls /tmp/fs', r'^bin.dat\r*\nc.txt\r*\ntext.txt\r*\n$')
+    rc, out = nft('type', who + '/etc/shadow')
+    check('fald: as the user: root reads /etc/shadow', rc == 0 and 'root' in out, out)
+    rc, out = nft('type', 'PDPOS"guest guest"::/etc/shadow')
+    rc2, out2 = nft('type', 'PDPOS"GUEST GUEST"::[ETC]PASSWD.')
+    check('fald: guest may not read /etc/shadow, but reads /etc/passwd', rc != 0 and rc2 == 0 and 'guest' in out2, out + out2)
+
+PNWNCP = os.environ.get('PNWNCP', os.path.expanduser('~/Source/PathNoWorks/build/tools/pnw-ncp/pnw-ncp'))
+
+def nml(con, api):
+    """NICE: nmld tells the router (which has only "node @neighbours") our name."""
+    con.cmd('ps', r'nmld')
+    if not os.path.exists(PNWNCP):
+        print(f'skip nml: {PNWNCP} not built')
+        return
+    def ncp(*a):
+        r = subprocess.run([PNWNCP, '-s', api, *a], capture_output=True, text=True, timeout=60)
+        return r.stdout + r.stderr
+    for i in range(30):
+        out = ncp('show', 'node', '29.152')
+        if 'PDPOS' in out:
+            break
+        time.sleep(2)
+    check('nml: the router learned our name', 'PDPOS' in out, out)
+    out = ncp('tell', '29.152', 'show', 'executor')
+    check('nml: TELL 29.152 SHOW EXECUTOR', re.search(r'(?i)node = 29.152 \(PDPOS\)', out) and
+          re.search(r'(?i)identification = pdp11_os', out), out)
+    out = ncp('tell', 'pdpos', 'show', 'known', 'nodes')
+    check('nml: TELL PDPOS SHOW KNOWN NODES', re.search(r'29.152 \(PDPOS\)', out) and re.search(r'29.150 \(CPPNOD\)', out), out)
+    out = ncp('tell', 'pdpos', 'show', 'node', 'nosuch')
+    check('nml: an unknown node', re.search(r'(?i)unrecognized component', out), out)
+    out = ncp('tell', 'pdpos', 'show', 'known', 'circuits')
+    check('nml: what it does not answer', re.search(r'(?i)unrecognized function', out), out)
+
 def sethost(con):
     """CTERM: sethost to cppdecnet's gate, which runs tests/ctermhost.py."""
     con.send('sethost cppnod\r')
@@ -1658,7 +1734,7 @@ def dntest():
     conf = f'{tmp}/router.conf'
     open(conf, 'w').write(f'''routing 29.150 --type l1router
 node 29.150 CPPNOD
-node 29.152 PDPOS
+node @neighbours
 circuit eth-0 Ethernet udp:{rport}:127.0.0.1:{nport} --t3 5
 object --number 17 --name FAL --file {bin}/dnfal --argument {tmp}/fal --argument rw
 chost TEST --file {sys.executable} --argument {os.path.abspath('tests/ctermhost.py')}
@@ -1698,11 +1774,20 @@ api {tmp}/api.sock
         con.cmd('ncp define node 29.160 name testnd; ncp show node testnd; ncp purge node testnd; ncp show node testnd',
                 r'29.160 +TESTND(?s:.*)ncp: testnd: no such node')
         con.cmd('ncp show known links', r'^Link +Remote')
+        only = os.environ.get('DNONLY')     # one of these alone, when debugging
         con.cmd('ncp show known circuits', r'ETH-0 +on +29.150 \(CPPNOD\)')
-        dapfiles(con, fal, odd)
-        sethost(con)
-        falmount(con, fal, odd)
-        ctermd(con, f'{tmp}/api.sock')
+        if only in (None, 'nml'):
+            nml(con, f'{tmp}/api.sock')
+        if only in (None, 'dapfiles'):
+            dapfiles(con, fal, odd)
+        if only in (None, 'sethost'):
+            sethost(con)
+        if only in (None, 'falmount'):
+            falmount(con, fal, odd)
+        if only in (None, 'ctermd'):
+            ctermd(con, f'{tmp}/api.sock')
+        if only in (None, 'fald'):
+            fald(con, f'{tmp}/api.sock', tmp)
         out = con.cmd('ncp show executor')
         check('nothing dropped or resent', re.search(r'resent 0 times, dropped 0', out), out)
     finally:

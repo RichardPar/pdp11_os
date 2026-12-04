@@ -18,8 +18,8 @@ FSFILES = $(foreach c,$(ETCBIN),/etc/$c:0755=$O/cmd/$c) \
           $(foreach c,dndir dntype dndel dnrename,/bin/$c:0755=$O/cmd/dncopy) \
           $(foreach c,$(LIBBIN),/lib/$c:0755=$O/cmd/$c) \
           $(foreach m,$(MODS),/lib/$m.mod:0644=$O/$m.mod)
-# dnmount is dncopy's DAP, with a server round it
-$O/cmd/dnmount.o: cmd/dncopy.c
+# dnmount and fald are dncopy's DAP, with a server round it
+$O/cmd/dnmount.o $O/cmd/fald.o: cmd/dncopy.c
 MODS   := $(basename $(notdir $(wildcard sys/mod/*.c)))
 HDRS   := $(shell find include sys -name '*.h') $(wildcard $(CC))
 # lwIP 2.2.1, for netd: see lib/lwip/README

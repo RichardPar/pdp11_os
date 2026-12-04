@@ -11,6 +11,7 @@
  *     connect data, deferred acceptance
  *   MIRROR (object 25), built in, unless a program listens for it: it
  *     sends back each message, for loop tests from other nodes
+ *   nmld, started here, for NML (object 19): what this node is called
  *
  * /etc/decnet holds this node's address and name ("29.152 PDPOS").  The
  * card takes the DECnet address AA-00-04-00-xx-xx; netd follows.
@@ -25,6 +26,7 @@
 #include <netdnet/dn.h>
 #include <poll.h>
 #include <signal.h>
+#include <sys/wait.h>
 
 #define NS 16			/* sockets: the kernel's NSOCK */
 #define SEGMAX 512		/* the most data in a segment we take */
@@ -1161,16 +1163,20 @@ static void timers(void)
 
 /* ---- requests ---- */
 
-static int pack3(char acc[3][DN_MAXACCL + 1], u8 *d)
+/* Kept out of line, with a pointer: gcc 14 (-mlra), inlining the indexed
+ * form into request(), reloaded a spilled index from the wrong stack slot
+ * after pushing memcpy's arguments, and the reply then overran the stack. */
+static __attribute__((noinline)) int pack3(char acc[3][DN_MAXACCL + 1], u8 *d)
 {
-	int i, n, at = 0;
+	u8 *p = d;
+	int i, n;
 	for (i = 0; i < 3; i++) {
 		n = strlen(acc[i]);
-		d[at++] = n;
-		memcpy(d + at, acc[i], n);
-		at += n;
+		*p++ = n;
+		memcpy(p, acc[i], n);
+		p += n;
 	}
-	return at;
+	return p - d;
 }
 
 static int setopt(int k, struct dnreq *q, u16 uid)
@@ -1566,6 +1572,17 @@ int main(int argc, char **argv)
 	nowms = clock_ms();
 	nextaddr = (u16)(nowms ^ getpid());
 	hello();
+	/* NML, so other nodes can ask this one its name: in a grandchild, as
+	 * it needs this loop running to bind. */
+	if ((n = fork()) == 0) {
+		close(ctl);
+		close(eth);
+		if (fork() == 0)
+			execl("/bin/nmld", "nmld", "-f", (char *)0);
+		_exit(0);
+	}
+	if (n > 0)
+		waitpid(n, 0, 0);
 
 	p[0].fd = ctl;
 	p[0].events = POLLIN;

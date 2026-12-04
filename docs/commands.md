@@ -14,13 +14,13 @@ failure. Commands marked *(root)* refuse other users or need root's files.
 | [Disks](#disks) | `mount umount df mkfs fsck` |
 | [Network hardware](#network-hardware) | `modload modunload lsmod ether` |
 | [TCP/IP](#tcpip) | `netd telnetd ifconfig ping host ntpdate nc` |
-| [DECnet](#decnet) | `dnetd ncp loop dndir dntype dncopy dndel dnrename sethost ctermd` |
+| [DECnet](#decnet) | `dnetd nmld ncp loop dndir dntype dncopy dndel dnrename sethost ctermd fald` |
 | [Test programs](#test-programs) | `stress cctest` |
 
 Alphabetically: [`[`](#test), [`cat`](#cat), [`cctest`](#test-programs),
 [`chmod`](#chmod), [`chown`](#chown), [`cp`](#cp-mv), [`cut`](#cut),
 [`date`](#date), [`df`](#df), [`dncopy`](#dncopy), [`dndel`](#dndel), [`dndir`](#dndir), [`dnetd`](#dnetd),
-[`ctermd`](#ctermd), [`dnrename`](#dnrename), [`dntype`](#dntype), [`echo`](#echo),
+[`ctermd`](#ctermd), [`dnrename`](#dnrename), [`fald`](#fald), [`nmld`](#nmld), [`dntype`](#dntype), [`echo`](#echo),
 [`edit`](#edit), [`env`](#env), [`ether`](#ether), [`expr`](#expr),
 [`find`](#find), [`fsck`](#fsck), [`getty`](#init-getty-login),
 [`grep`](#grep), [`halt`](#halt), [`head`](#head-tail), [`host`](#host),
@@ -432,7 +432,19 @@ Start `dnetd` before `netd`, because it changes the card's address:
 DECnet Phase IV, as an endnode. It gives the card the address
 AA-00-04-00-xx-xx for this node, finds the designated router from its hellos,
 runs the logical links for every program's DECnet sockets, and answers loop
-tests itself (MIRROR, object 25). `-f` stays in the foreground.
+tests itself (MIRROR, object 25). It starts `nmld`. `-f` stays in the foreground.
+
+### nmld
+`nmld [-f]` *(root; dnetd starts it)*
+Network management (NML, object 19), read only: other nodes can ask this one
+what it is called. Phase IV has no name broadcast. A node learns a name from
+its own node database, or by asking the node itself, as cppdecnet does for its
+neighbours with `node @neighbours` in its configuration. VMS asks with
+`TELL 29.152 SHOW EXECUTOR`, `TELL PDPOS SHOW KNOWN NODES` or `SHOW NODE`, and
+PathNoWorks with `pnw-ncp tell`. It answers READ NODE for the executor, for
+KNOWN, ACTIVE, ADJACENT and SIGNIFICANT NODES, and for one node by address or
+name, from `/etc/decnet` and `/etc/dnnodes`. Anything else is an unrecognized
+function.
 
 ### ncp
     ncp show executor                       # this node, its router, counters
@@ -521,6 +533,28 @@ and echo and line editing are done here, so it behaves as a terminal
 attached to this system. Logging out returns the user to the other node.
 `-f` stays in the foreground. A node that does not know this one by name
 can use its address: `SET HOST 29.152`.
+
+### fald
+`fald [-f] [-d tracefile] [-g guest]` *(root)*
+The file access listener (FAL, object 17), so other nodes can reach this one's
+files: `DIRECTORY`, `TYPE`, `COPY`, `DELETE` and `RENAME` from VMS, the
+`pnw-dir`/`pnw-copy` tools from PathNoWorks, and `dndir`, `dncopy` and `mount
+'PDPOS::dir'` from another pdp11_os. Start it after `dnetd`. A connection
+must give an account, `PDPOS"user password"::`, which is checked as `login`
+checks it. VMS sends both in capitals, so the name is taken in lower case and
+the password either as sent or in lower case. The connection then runs as
+that user, from their home directory, so their own permissions apply. Without
+an account it is refused, unless `-g` names an account to use.
+
+Names may be Unix paths (`/tmp/a.txt`, or `notes/a.txt` from home) or VMS ones
+(`[TMP]A.TXT;1` from `/`, `[.NOTES]` from home). A device and version are
+ignored, names match in any case, and `*` and `%` are wildcards. Text files go
+as a record a line. Other files go as 512-byte records with the exact size, so
+they come back byte for byte. `-f` stays in the foreground and traces; `-d`
+traces to a file.
+
+    dndir 'PDPOS"guest guest"::/tmp/*'       # from another pdp11_os
+    $ DIRECTORY PDPOS"guest guest"::[TMP]    ! from VMS
 
 ## Test programs
 

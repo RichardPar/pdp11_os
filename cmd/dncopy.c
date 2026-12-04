@@ -96,7 +96,10 @@
 #define MODE_BINARY 2
 
 static const char *me;
-static int fd = -1, trace, mode;
+static int fd = -1, trace;
+#ifndef DAPLIB
+static int mode;
+#endif
 static char node[3 * 40 + 16];	/* as given, with any access control */
 
 static u8 rb[MSGMAX];		/* what came in */
@@ -207,7 +210,11 @@ static void config(void)
 	 * sequential files, file transfer mode, blocking, 2-byte lengths,
 	 * directory, date and protection attributes, sequential record
 	 * access, wildcards, names. */
+#ifdef DAPSERVER			/* fald: delete and rename too */
+	static const u8 cap[] = { 1, 5, 18, 20, 25, 26, 27, 31, 33, 37, 38, 40 };
+#else
 	static const u8 cap[] = { 1, 5, 18, 20, 25, 26, 27, 33, 38, 40 };
+#endif
 	begin(T_CONFIG);
 	b2(MSGMAX);
 	b1(192);			/* the operating system: other */
@@ -388,6 +395,7 @@ static void getname(void)
 	rimage(name, sizeof name);
 }
 
+#ifndef DAPLIB			/* the requester's side */
 /* ---- status ---- */
 
 static const struct { u16 code; const char *text; } rms[] = {
@@ -601,7 +609,7 @@ static void want(int how, long len)
 	sendmsg1();
 }
 
-#ifndef DNMOUNT
+#if !defined(DNMOUNT) && !defined(DAPLIB)
 /* ---- directory ---- */
 
 static int dir(const char *spec)
@@ -743,6 +751,7 @@ show:				sprintf(here, "%s%s", vol, dn);
 
 #endif
 
+#ifndef DAPLIB
 /* ---- reading ---- */
 
 static char obuf[BLK];
@@ -1038,8 +1047,11 @@ static void put(const char *from, const char *spec, int verbose)
 	if (verbose)
 		printf("%s -> %s::%s\n", from, nodename(), name[0] ? name : rpath);
 }
+#endif /* DAPLIB */
 
-#ifndef DNMOUNT
+#endif /* DAPLIB */
+
+#if !defined(DNMOUNT) && !defined(DAPLIB)
 /* ---- the commands ---- */
 
 static int usage(void)
