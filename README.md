@@ -3,7 +3,8 @@
 A Unix-style multi-user operating system for a PDP-11/70 with 4 MB, written
 from scratch. It boots from an RP06 and takes logins on the console, on 8 DZ11
 serial lines and on up to 3 extra KL11s. It has TCP/IP (with telnet logins and a
-small web server) and DECnet Phase IV on a DEUNA/DELUA Ethernet card.
+small web server) and DECnet Phase IV on a DEUNA/DELUA Ethernet card. Its X
+programs, a desktop among them, draw on another machine's screen over DECnet.
 
 Every command and its options are in the **[command reference](docs/commands.md)**.
 
@@ -28,7 +29,42 @@ toolchain to build. Unpack the image, then:
     gunzip pdp11os-rl01.img.gz
     pdp11 pdp11os-rl01.ini
 
-Log in as `root`, password `root`, and change it with `passwd`.
+Log in as `root`, password `root`, and change it with `passwd`. Release 1.0 is
+from before the X programs: build from source for those.
+
+## The X desktop
+
+![The desktop](docs/images/xdesk.png)
+
+The programs run on the PDP-11 and their windows open on a Linux screen. The X
+protocol goes over DECnet, and [PathNoWorks](https://github.com/RichardPar/PathNoWorks)'s
+`pnw-x11` hands it to the local X server. There is no X server, and no window
+manager, on the PDP-11: your own desktop moves the windows.
+
+    pnw-x11 serve --allow PDPOS                           # on the Linux machine
+    modload /lib/xu.mod && dnetd && xdesk -d PNW::0 &     # on the PDP-11, as root
+
+Here `PNW` is the Linux machine's DECnet node, as named in `/etc/dnnodes`, with
+its `decnetd` on the same network as the PDP-11 (`make bridge` or `make lan`;
+simh's NAT carries only IP). Anyone `--allow` lets in can read that screen and
+keyboard.
+
+| | |
+|---|---|
+| ![xfilemanager](docs/images/xfilemanager.png) | ![xedit](docs/images/xedit.png) |
+| `xfilemanager`: browse, open, rename, delete | `xedit`, a text editor |
+| ![xviewer](docs/images/xviewer.png) | ![xterm](docs/images/xterm.png) |
+| `xviewer`: text with search, or hex | `xterm`, a shell in a window (root) |
+| ![xclock](docs/images/xclock.png) | |
+| `xclock` | |
+
+The [command reference](docs/commands.md#x-programs) has each one's options.
+They share a small X library of their own, `lib/xlib`; there is no Xlib.
+
+Known fault: with simh's CPU idling (`set cpu idle`) the windows sometimes
+stall for several seconds. `set cpu noidle` seemed to stop it, at the cost of a
+busy host core; the cause is not established. `make check` does not yet cover
+the X programs.
 
 ## Screenshots
 
@@ -62,7 +98,8 @@ node.
 
 The terminal pictures show the real console, drawn by `tools/screenshots.py`,
 which boots `build/disk.img` in simh and runs each session; the web pictures are
-what `httpd` served, rendered by headless Chromium. Run it again after a change.
+what `httpd` served, rendered by headless Chromium, and the X pictures are the
+windows themselves. Run it again after a change.
 
 ## simh configurations
 
@@ -479,6 +516,7 @@ know that simulator is using another image.
 | `sys/kern/sock.c` | sockets, passed to a server process: `netd` for TCP/IP, `dnetd` for DECnet |
 | `sys/kern/rfs.c` | remote mounts: inode operations passed to a server process, `/lib/dnmount` for a DECnet node's files |
 | `lib/`, `include/`, `cmd/` | C library, headers, programs |
+| `lib/xlib/` | the X protocol, and the widgets the X programs share |
 | `lib/lwip/` | lwIP 2.2.1, the TCP/IP stack in `netd` |
 | `etc/` | `manifest` (what goes in the root filesystem), passwd, ttys, motd, net, decnet, dnnodes |
 | `tools/` | toolchain script, GCC patch, mkfs, mkdisk, fsck |

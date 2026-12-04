@@ -4,14 +4,16 @@ the console, and draw what the terminal showed as PNG files in docs/images.
 
     python3 tools/screenshots.py [simh] [scene...]
 
-simh defaults to SIMH from config.mk.  Scenes: boot system shell edit network web
-disks text decnet mount sethost (default all).  The last three need cppdecnet's
-decnetd and dnfal
-(CPPDECNET, as for tests/login.py --decnet); it is skipped without them.
-The web scene photographs httpd's pages with headless Chromium, and is skipped
-without it.  Needs Pillow and the DejaVu Sans Mono font."""
+simh defaults to SIMH from config.mk.  Scenes: boot system shell edit network
+web disks text decnet mount sethost x (default all).  decnet, mount, sethost
+and x need cppdecnet's decnetd and dnfal (CPPDECNET, as for tests/login.py
+--decnet); they are skipped without them.  The web scene photographs httpd's
+pages with headless Chromium, and is skipped without it.  The x scene runs the
+X programs and photographs their windows, which appear on this screen: leave
+them alone until it ends.  It needs $DISPLAY, xwd and PathNoWorks's pnw-x11
+(PNWX11).  Needs Pillow and the DejaVu Sans Mono font."""
 
-import base64, os, pty, re, shutil, socket, subprocess, sys, tempfile, threading, time, urllib.request
+import base64, os, pty, re, shutil, socket, struct, subprocess, sys, tempfile, threading, time, urllib.request
 from PIL import Image, ImageDraw, ImageFont
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -365,6 +367,87 @@ def web_scene(con, port, tmp):
         print('wrote', os.path.relpath(out, ROOT))
 
 
+def window(title, path):
+    """Photograph the window with this title."""
+    for i in range(60):
+        r = subprocess.run(['xwd', '-silent', '-name', title], capture_output=True)
+        if not r.returncode:
+            break
+        time.sleep(1)
+    else:
+        raise RuntimeError(f'no window {title!r}')
+    time.sleep(8)               # let it finish drawing
+    d = subprocess.run(['xwd', '-silent', '-name', title], capture_output=True, check=True).stdout
+    h = struct.unpack('>25I', d[:100])
+    header, width, height, bpp, stride, ncolors = h[0], h[4], h[5], h[11], h[12], h[19]
+    at = header + ncolors * 12
+    Image.frombuffer('RGB', (width, height), d[at:at + stride * height], 'raw',
+                     'BGRX' if bpp == 32 else 'BGR', stride, 1).save(path, optimize=True)
+    print('wrote', os.path.relpath(path, ROOT))
+
+
+def x_session(simh, tmp, disk):
+    bin = os.environ.get('CPPDECNET', os.path.expanduser('~/Source/Decnet/cppdecnet/build/release/bin'))
+    pnw = os.environ.get('PNWX11', os.path.expanduser('~/Source/PathNoWorks/build/tools/pnw-x11/pnw-x11'))
+    if not (os.path.exists(f'{bin}/decnetd') and os.path.exists(pnw) and os.environ.get('DISPLAY')
+            and shutil.which('xwd')):
+        return print('skip x: needs decnetd, pnw-x11, xwd and $DISPLAY')
+    a = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    a.bind(('127.0.0.1', 0))
+    b = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    b.bind(('127.0.0.1', 0))
+    xuport, rport = free_port(socket.SOCK_DGRAM), free_port(socket.SOCK_DGRAM)
+
+    def relay(src, dst, to):
+        while True:
+            try:
+                dst.sendto(src.recv(2000), to)
+            except OSError:
+                pass
+    threading.Thread(target=relay, args=(a, b, ('127.0.0.1', rport)), daemon=True).start()
+    threading.Thread(target=relay, args=(b, a, ('127.0.0.1', xuport)), daemon=True).start()
+    conf, api = os.path.join(tmp, 'x.conf'), os.path.join(tmp, 'api.sock')
+    open(conf, 'w').write(f'''routing 29.150 --type l1router
+node 29.150 CPPNOD
+node 29.152 PDPOS
+circuit eth-0 Ethernet udp:{rport}:127.0.0.1:{b.getsockname()[1]} --t3 5
+api {api}
+''')
+    env = dict(os.environ, HOME=tmp, XDG_STATE_HOME=tmp, XDG_CONFIG_HOME=tmp, XDG_CACHE_HOME=tmp)
+    quiet = dict(stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    router = subprocess.Popen([f'{bin}/decnetd', '-L', 'warning', conf], env=env, cwd=tmp, **quiet)
+    time.sleep(2)
+    bridge = subprocess.Popen([pnw, '--socket', api, 'serve', '--allow', 'PDPOS'], **quiet)
+    con = Console(simh, ini(tmp, disk, f'attach xu udp:{xuport}:127.0.0.1:{a.getsockname()[1]}'))
+    try:
+        login(con)
+        con.cmd('modload /lib/xu.mod && dnetd && netd')
+        con.cmd("echo 'sysinfo; df; who; sleep 600' > /tmp/demo")
+        time.sleep(15)              # the router's hellos
+        for command, title, name in (
+                ('xdesk', 'pdp11_os desktop', 'xdesk.png'),
+                ('xclock', 'xclock (PDP-11)', 'xclock.png'),
+                ('xterm -e /bin/sh /tmp/demo', 'xterm (PDP-11)', 'xterm.png'),
+                ('xfilemanager /etc', 'files (PDP-11)', 'xfilemanager.png'),
+                ('xviewer /bin/ls', 'viewer (PDP-11)', 'xviewer.png'),
+                ('xedit /etc/rc', 'editor (PDP-11)', 'xedit.png')):
+            program, _, rest = command.partition(' ')
+            con.read()
+            n = len(con.log)
+            con.cmd(f'{program} -d cppnod::0 {rest} &')
+            pid = re.findall(rb'(?m)^(\d+)\r', con.log[n:])
+            window(title, os.path.join(OUT, name))
+            con.cmd(f'kill {pid[-1].decode()}', settle=3)
+        con.send('halt\r')
+        con.expect(rb'halted', 60)
+    finally:
+        con.close()
+        bridge.terminate()
+        router.terminate()
+        bridge.wait()
+        router.wait()           # it removes its API socket
+
+
 def decnet_session(simh, tmp, disk, scenes):
     bin = os.environ.get('CPPDECNET', os.path.expanduser('~/Source/Decnet/cppdecnet/build/release/bin'))
     if not os.path.exists(f'{bin}/decnetd') or not os.path.exists(f'{bin}/dnfal'):
@@ -447,18 +530,21 @@ chost TEST --file {sys.executable} --argument {os.path.join(ROOT, 'tests', 'cter
 def main():
     simh = simh_path()
     scenes = [a for a in sys.argv[1:] if os.path.sep not in a] or \
-        ['boot', 'system', 'shell', 'edit', 'network', 'web', 'disks', 'text', 'decnet', 'mount', 'sethost']
+        ['boot', 'system', 'shell', 'edit', 'network', 'web', 'disks', 'text', 'decnet', 'mount', 'sethost', 'x']
     os.makedirs(OUT, exist_ok=True)
     tmp = tempfile.mkdtemp(prefix='pdp11shots-')
     try:
         disk = os.path.join(tmp, 'disk.img')
         shutil.copy(os.path.join(ROOT, 'build', 'disk.img'), disk)
         dn = {'decnet', 'mount', 'sethost'}
-        if set(scenes) - dn:
+        if set(scenes) - dn - {'x'}:
             nat_session(simh, tmp, disk, scenes)
         if dn & set(scenes):
             shutil.copy(os.path.join(ROOT, 'build', 'disk.img'), disk)
             decnet_session(simh, tmp, disk, scenes)
+        if 'x' in scenes:
+            shutil.copy(os.path.join(ROOT, 'build', 'disk.img'), disk)
+            x_session(simh, tmp, disk)
     finally:
         shutil.rmtree(tmp)
 
