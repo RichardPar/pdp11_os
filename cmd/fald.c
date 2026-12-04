@@ -18,8 +18,12 @@
  *
  * Files go in record mode: text as a record a line, other files as 512
  * byte records, the last padded, with the exact size in the attributes.
- * The sequences are cppdecnet's FAL's (from PyDECnet's), which VMS and
- * RSX accept.  -f stays in the foreground, and traces; -d traces to a file. */
+ * Files come in as records, VFC's fixed part dropped, or as the disk blocks
+ * VMS COPY sends, unpacked (see unblock).  VMS is told names in its own
+ * form, [DIR], NAME.TYP;1, which it parses: a Unix path it cannot.
+ * The sequences are cppdecnet's FAL's (from PyDECnet's), with the above
+ * found against VMS V6.2: DIR, TYPE, COPY in, DIFFERENCES, RENAME, DELETE.
+ * -f stays in the foreground, and traces; -d traces to a file. */
 #define DAPLIB
 #define DAPSERVER
 #include "dncopy.c"
@@ -50,11 +54,18 @@
 #define AC_EOS 4
 
 static char home[40];
-static int rbufsiz = 512, v7;
+static int rbufsiz = 512, v7, vms;	/* DAP 7; the requester is VMS */
 static struct attr rq;		/* the Attributes before an Access */
 static int haverq;
 static u8 disp[3];		/* the Access's display field */
 static char spec[256];
+static char partial[200];	/* a file being made, until it is closed */
+
+static void unpartial(void)
+{
+	if (partial[0])
+		unlink(partial);
+}
 
 #define DISP(bit) (disp[(bit) / 7] >> (bit) % 7 & 1)
 #define D_MAIN 0
@@ -336,6 +347,13 @@ static int split(const char *s, char *dir, char *last)
 		strcpy(last, "*");
 	else if ((q = strchr(last, '.')) && !q[1])
 		*q = 0;
+	/* Names here are at most 14 characters: keep the extension, and
+	 * shorten what comes before it, as dncopy does. */
+	if (strlen(last) > DIRSIZ && !wild(last)) {
+		int e = (q = strrchr(last, '.')) && strlen(q) <= 5 ? (int)strlen(q) : 0;
+		memmove(last + DIRSIZ - e, last + strlen(last) - e, e + 1);
+		last[DIRSIZ] = 0;
+	}
 	return 0;
 }
 
@@ -387,6 +405,58 @@ static int find(char *dir, char *last, int dirs)
 	return k;
 }
 
+/* A resultant name, in the requester's own syntax: VMS parses what it
+ * gets back, and a Unix path ("/etc/motd") is to it a syntax error, so it
+ * gets the spec it sent, with the file's name for a wildcard. */
+static void sres(const char *given, const char *file)
+{
+	char b[300];
+	const char *cut = given, *q;
+	for (q = given; *q; q++)
+		if (strchr("]>/:", *q))
+			cut = q + 1;
+	if (file && wild(cut)) {
+		memcpy(b, given, cut - given);
+		strcpy(b + (cut - given), file);
+	} else
+		strcpy(b, given);
+	sname(N_FILESPEC, b);
+}
+
+/* A directory's name, for a listing: VMS joins it to each file's and
+ * parses the result, so it gets [ETC] or [000000], not /etc/. */
+static void sdir(const char *dir)
+{
+	char b[220], *q;
+	if (vms || strpbrk(spec, "[<")) {
+		if (!strcmp(dir, "/"))
+			strcpy(b, "[000000]");
+		else {
+			sprintf(b, "[%s]", dir + 1);
+			for (q = b; *q; q++)
+				*q = *q == '/' ? '.' : toupper((unsigned char)*q);
+		}
+	} else
+		sprintf(b, "%s%s", dir, strcmp(dir, "/") ? "/" : "");
+	sname(N_DIRNAME, b);
+}
+
+/* A file's name in a listing.  VMS parses it with the directory's, and
+ * wants NAME.TYPE;VERSION, a subdirectory as NAME.DIR;1: given a bare
+ * "net" it lists a few and fails.  Others get the name, a directory with
+ * a slash, as cppdecnet's FAL does. */
+static void sfile(const char *name, int isdir)
+{
+	char b[DIRSIZ + 8], *q;
+	if (vms || strpbrk(spec, "[<")) {
+		sprintf(b, "%s%s;1", name, isdir ? ".DIR" : strchr(name, '.') ? "" : ".");
+		for (q = b; *q; q++)
+			*q = toupper((unsigned char)*q);
+	} else
+		sprintf(b, "%s%s", name, isdir ? "/" : "");
+	sname(N_FILENAME, b);
+}
+
 /* ---- the binary test, as cppdecnet's ---- */
 
 static int binary(const char *p)
@@ -421,7 +491,7 @@ static int astext(const char *p)
 
 static void directory(void)
 {
-	char dir[200], last[64], p[200], dn[204];
+	char dir[200], last[64], p[200];
 	struct stat st;
 	int n = find(dir, last, 1), i;
 	if (n < 0)
@@ -430,18 +500,12 @@ static void directory(void)
 		status(MAC_OPEN, RMS_FNF);
 	else {
 		sname(N_VOLNAME, "");
-		sprintf(dn, "%s%s", dir, strcmp(dir, "/") ? "/" : "");
-		sname(N_DIRNAME, dn);
+		sdir(dir);
 		for (i = 0; i < n; i++) {
 			join(p, dir, ents[i]);
 			if (stat(p, &st) < 0)
 				continue;
-			if ((st.st_mode & S_IFMT) == S_IFDIR) {
-				char d[DIRSIZ + 2];
-				sprintf(d, "%s/", ents[i]);
-				sname(N_FILENAME, d);
-			} else
-				sname(N_FILENAME, ents[i]);
+			sfile(ents[i], (st.st_mode & S_IFMT) == S_IFDIR);
 			if (DISP(D_MAIN))
 				sattr(&st, (st.st_mode & S_IFMT) != S_IFDIR && !binary(p));
 			if (DISP(D_DATE))
@@ -522,7 +586,7 @@ static int closing(void)
 
 static void get(void)
 {
-	char dir[200], last[64], p[200], full[204], dn[204];
+	char dir[200], last[64], p[200];
 	struct stat st;
 	int n = find(dir, last, 0), i, w = wild(last), t, text;
 	static char names[NENT][DIRSIZ + 1];
@@ -538,8 +602,7 @@ static void get(void)
 	memcpy(names, ents, sizeof names);	/* lookups below reuse ents */
 	if (w && n) {
 		sname(N_VOLNAME, "");
-		sprintf(dn, "%s%s", dir, strcmp(dir, "/") ? "/" : "");
-		sname(N_DIRNAME, dn);
+		sdir(dir);
 	}
 	for (i = 0; i < n; i++) {
 		join(p, dir, names[i]);
@@ -547,16 +610,14 @@ static void get(void)
 			continue;
 		text = astext(p);
 		if (w)
-			sname(N_FILENAME, names[i]);
+			sfile(names[i], 0);
 		sattr(&st, text);
 		if (DISP(D_DATE))
 			sdate(&st);
 		if (DISP(D_PROT))
 			sprot(&st);
-		if (!w && DISP(D_NAME)) {
-			strcpy(full, p);
-			sname(N_FILESPEC, full);
-		}
+		if (!w && DISP(D_NAME))
+			sres(spec, 0);
 		ack();
 		t = next();		/* connect to read it, or close to skip */
 		if (t == T_COMPLETE)
@@ -591,12 +652,94 @@ static void get(void)
 	done();
 }
 
+/* ---- block mode ---- */
+
+/* A VMS COPY to a node it takes for VMS sends the file's disk blocks, not
+ * its records: RMS's own layout.  They are kept in a file in /tmp as they
+ * come, and made into a Unix file at the close, a block at a time, as
+ * cppdecnet's FAL does it whole: variable length records (a count word,
+ * the data, padded to a word; a count of all ones ends the block) become
+ * lines, or bare records if they carry no line ends; VFC's fixed part is
+ * dropped; stream text loses the CR before each LF; anything else is
+ * copied.  All cut at the exact size the attributes give. */
+#define FB_STM 4
+#define M_FSZ 8
+static int rawfd;
+static long rawpos, rawend;
+static u8 rawbuf[BLK];
+
+static int rawget(void)
+{
+	if (rawpos >= rawend)
+		return -1;
+	if (rawpos % BLK == 0 && read(rawfd, rawbuf, BLK) <= 0)
+		return -1;
+	return rawbuf[rawpos++ % BLK];
+}
+
+static u8 obuf[BLK];
+static int olen, ofd, oerr;
+
+static void put(int c)
+{
+	obuf[olen++] = c;
+	if (olen == BLK) {
+		if (write(ofd, obuf, olen) != olen)
+			oerr = 1;
+		olen = 0;
+	}
+}
+
+/* 0, or -1 if the target could not be written. */
+static int unblock(int raw, long end, int to, struct attr *a, int lines)
+{
+	int rfm = a->menu[0] & 1 << M_RFM ? a->rfm : FB_FIX, c, lo, hi, cr = 0;
+	unsigned n, i, hdr = rfm == FB_VFC ? (a->menu[1] & 1 << (M_FSZ - 7) && a->fsz ? a->fsz : 2) : 0;
+	rawfd = raw, rawpos = 0, rawend = end;
+	ofd = to, olen = oerr = 0;
+	lseek(raw, 0L, SEEK_SET);
+	if (rfm == FB_VAR || rfm == FB_VFC) {
+		for (;;) {
+			if (rawpos & 1 && rawget() < 0)
+				break;
+			if ((lo = rawget()) < 0 || (hi = rawget()) < 0)
+				break;
+			n = lo | hi << 8;
+			if (n == 0xffff) {	/* the rest of the block is unused */
+				while (rawpos % BLK && rawget() >= 0)
+					;
+				continue;
+			}
+			for (i = 0; i < n && (c = rawget()) >= 0; i++)
+				if (i >= hdr)
+					put(c);
+			if (i < n)
+				break;		/* cut short: dropped */
+			if (lines)
+				put('\n');
+		}
+	} else
+		while ((c = rawget()) >= 0) {
+			if (rfm == FB_STM && cr && c != '\n')
+				put('\r');
+			if (!(cr = rfm == FB_STM && c == '\r'))
+				put(c);
+		}
+	if (cr)
+		put('\r');
+	if (olen && write(ofd, obuf, olen) != olen)
+		oerr = 1;
+	return oerr ? -1 : 0;
+}
+
 static void create(void)
 {
 	char dir[200], last[64], p[200];
 	const char *real;
-	int e = split(spec, dir, last), f, t, astxt;
-	long lim = -1, written = 0;
+	int e = split(spec, dir, last), f, t, astxt, raw = -1;
+	long lim = -1, written = 0, rawsize = 0, vbn = 1;
+	int vfc = 0;		/* a VFC record's fixed part, sent before its data */
+	char rawname[24];
 
 	if (e) {
 		status(MAC_OPEN, e);
@@ -611,6 +754,14 @@ static void create(void)
 		return;
 	}
 	real = lookup(dir, last);	/* replace one that differs in case */
+	if (!real) {			/* VMS's capitals: in lower case here */
+		char *q;
+		for (q = last; *q && !islower((unsigned char)*q); q++)
+			;
+		if (!*q)
+			for (q = last; *q; q++)
+				*q = tolower((unsigned char)*q);
+	}
 	join(p, dir, real ? real : last);
 	if (isdir(p)) {
 		status(MAC_OPEN, RMS_FEX);
@@ -620,10 +771,13 @@ static void create(void)
 		status(MAC_OPEN, RMS_PRV);
 		return;
 	}
+	strcpy(partial, p);		/* gone if the transfer is not finished */
 	at = rq;
 	astxt = haverq && text();
 	if (haverq && !astxt)		/* binary: no more than its size */
 		lim = size();
+	if (haverq && rq.menu[0] & 1 << M_RFM && rq.rfm == FB_VFC)
+		vfc = rq.menu[1] & 1 << (M_FSZ - 7) && rq.fsz ? rq.fsz : 2;
 	{				/* what it is getting, as asked */
 		static const u8 menu[] = { 2, 4 };
 		static const u8 tmenu[] = { 2, 3, 4 };
@@ -636,25 +790,76 @@ static void create(void)
 		b2(BLK);
 		sendmsg1();
 	}
+	{				/* and what else it asks to see, as for open */
+		struct stat st;
+		fstat(f, &st);
+		if (DISP(D_DATE))
+			sdate(&st);
+		if (DISP(D_PROT))
+			sprot(&st);
+	}
 	if (DISP(D_NAME))
-		sname(N_FILESPEC, p);
+		sres(spec, 0);
 	ack();
 	for (;;) {
 		t = next();
 		if (t == T_CONTROL) {
 			if (m.n >= 1 && m.b[0] == C_CONNECT)
 				ack();
-			else if (m.n < 1 || m.b[0] != C_PUT) {
+			else if (m.n >= 1 && m.b[0] == C_PUT) {
+				u8 menu[3] = { 0 };
+				int rac = 0;
+				rp = m.b + 1, re = m.b + m.n;
+				rex(menu);
+				if (menu[0] & 1)
+					rac = rb_n(1);
+				if (menu[0] & 2)		/* a key: the VBN */
+					vbn = rimageint();
+				if ((rac == 4 || rac == 5) && raw < 0) {	/* blocks */
+					sprintf(rawname, "/tmp/.fald%d", getpid());
+					if ((raw = open(rawname, O_RDWR | O_CREAT | O_TRUNC, 0600)) < 0) {
+						close(f);
+						unpartial();
+						partial[0] = 0;
+						status(MAC_OPEN, RMS_WER);
+						return;
+					}
+					unlink(rawname);	/* ours alone, gone at close */
+				}
+			} else {
 				close(f);
+				unpartial();
+				partial[0] = 0;
 				status(MAC_UNSUPPORTED, 0420);
 				return;
 			}
 		} else if (t == T_DATA) {
 			u8 *d;
 			int n;
+			unsigned long rec;
 			rp = m.b, re = m.b + m.n;
-			rimageint();			/* record number */
+			rec = rimageint();		/* record number; a VBN in block mode */
 			d = rp, n = re - rp;
+			if (raw >= 0) {
+				if (rec)
+					vbn = rec;
+				if (lseek(raw, (vbn - 1) * BLK, SEEK_SET) < 0 || write(raw, d, n) != n) {
+					close(f);
+					close(raw);
+					unpartial();
+					partial[0] = 0;
+					status(MAC_XFER, RMS_WER);
+					return;
+				}
+				if ((vbn - 1) * BLK + n > rawsize)
+					rawsize = (vbn - 1) * BLK + n;
+				vbn += (n + BLK - 1) / BLK;
+				continue;
+			}
+			if (vfc) {		/* the print control: a line each anyway */
+				int k = n < vfc ? n : vfc;
+				d += k, n -= k;
+			}
 			if (astxt) {
 				while (n > 0 && (d[n - 1] == '\n' || d[n - 1] == '\r'))
 					n--;
@@ -662,6 +867,8 @@ static void create(void)
 				n = lim - written > 0 ? lim - written : 0;
 			if ((n && write(f, d, n) != n) || (astxt && write(f, "\n", 1) != 1)) {
 				close(f);
+				unpartial();
+				partial[0] = 0;
 				status(MAC_XFER, RMS_WER);
 				return;
 			}
@@ -672,13 +879,31 @@ static void create(void)
 				done();
 				continue;
 			}
+			if (raw >= 0) {
+				long sz;
+				at = rq;
+				sz = haverq ? size() : -1;
+				if (fn != AC_PURGE && unblock(raw, sz >= 0 && sz <= rawsize ? sz : rawsize,
+							   f, &rq, haverq && text()) < 0) {
+					close(raw);
+					close(f);
+					unpartial();
+					partial[0] = 0;
+					status(MAC_CLOSE, RMS_WER);
+					return;
+				}
+				close(raw);
+			}
 			close(f);
 			if (fn == AC_PURGE)
 				unlink(p);
+			partial[0] = 0;
 			done();
 			return;
 		} else {
 			close(f);
+			unpartial();
+			partial[0] = 0;
 			status(MAC_SYNC, t);
 			return;
 		}
@@ -699,7 +924,7 @@ static void erase(void)
 			return;
 		}
 		if (DISP(D_NAME)) {
-			sname(N_FILESPEC, dir);
+			sres(spec, 0);
 			ack();
 		}
 		done();
@@ -720,7 +945,7 @@ static void erase(void)
 			return;
 		}
 		if (DISP(D_NAME)) {	/* VMS wants each name */
-			sname(N_FILESPEC, p);
+			sres(spec, ents[i]);
 			ack();
 		}
 	}
@@ -729,7 +954,7 @@ static void erase(void)
 
 static void rename1(void)
 {
-	char dir[200], last[64], from[200], to[200], d2[200], l2[64];
+	char dir[200], last[64], from[200], to[200], d2[200], l2[64], old[256];
 	const char *real;
 	int n, e;
 	if (next() != T_NAME) {
@@ -746,6 +971,7 @@ static void rename1(void)
 		return;
 	}
 	join(from, dir, ents[0]);
+	strcpy(old, spec);
 	strcpy(spec, name);
 	if ((e = split(spec, d2, l2)) || !l2[0] || wild(l2)) {
 		status(MAC_OPEN, e ? e : RMS_FNM);
@@ -761,9 +987,9 @@ static void rename1(void)
 		return;
 	}
 	if (DISP(D_NAME)) {
-		sname(N_FILESPEC, from);
+		sres(old, 0);
 		ack();
-		sname(N_FILESPEC, to);
+		sres(name, 0);
 		ack();
 	}
 	done();
@@ -781,6 +1007,7 @@ static void serve(void)
 	if (rbufsiz < 128)
 		rbufsiz = 128;
 	v7 = m.n >= 5 && m.b[4] >= 7;
+	vms = m.n >= 3 && m.b[2] == 7;
 	config();
 	for (;;) {
 		t = next();
@@ -924,6 +1151,7 @@ int main(int argc, char **argv)
 				if (!home[0] || chdir(home) < 0)
 					strcpy(home, "/");
 				fd = c;
+				atexit(unpartial);	/* the link lost mid-file */
 				serve();
 				_exit(0);
 			}

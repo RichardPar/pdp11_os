@@ -548,9 +548,15 @@ an account it is refused, unless `-g` names an account to use.
 
 Names may be Unix paths (`/tmp/a.txt`, or `notes/a.txt` from home) or VMS ones
 (`[TMP]A.TXT;1` from `/`, `[.NOTES]` from home). A device and version are
-ignored, names match in any case, and `*` and `%` are wildcards. Text files go
-as a record a line. Other files go as 512-byte records with the exact size, so
-they come back byte for byte. `-f` stays in the foreground and traces; `-d`
+ignored, names match in any case, and `*` and `%` are wildcards. A name
+longer than 14 characters keeps its extension and is shortened before it, as
+`dncopy` does. VMS gets names back in its own form (`[ETC]`, `MOTD.;1`,
+`SUB.DIR;1`), since it parses them. Text files go as a record a line. Other
+files go as 512-byte records with the exact size, so they come back byte for
+byte. Files that come from VMS are made into Unix ones: variable-length and
+VFC records become lines, and the disk blocks VMS COPY sends to a node it takes
+for VMS are unpacked. VMS DIFFERENCES finds a VFC text file and an image
+unchanged after a round trip. `-f` stays in the foreground and traces; `-d`
 traces to a file.
 
     dndir 'PDPOS"guest guest"::/tmp/*'       # from another pdp11_os

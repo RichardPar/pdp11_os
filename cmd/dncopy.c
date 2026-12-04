@@ -192,10 +192,20 @@ static void image(const void *p, int n)
 	tlen += n;
 }
 
+/* With -t (or fald's -d), each message in hex too. */
+static void hex(const char *dir, const u8 *p, int n)
+{
+	int i;
+	fprintf(stderr, "dap%s type %d, %d bytes:", dir, p[0], n);
+	for (i = 0; i < n; i++)
+		fprintf(stderr, " %02x", p[i]);
+	fputc('\n', stderr);
+}
+
 static void sendmsg1(void)
 {
 	if (trace)
-		fprintf(stderr, "dap> type %d, %d bytes\n", tb[0], tlen);
+		hex(">", tb, tlen);
 	if (write(fd, tb, tlen) != tlen) {
 #ifdef DNMOUNT
 		linklost = 1;
@@ -217,8 +227,15 @@ static void config(void)
 #endif
 	begin(T_CONFIG);
 	b2(MSGMAX);
+#ifdef DAPSERVER
+	/* VMS and RMS-32, as cppdecnet's FAL says: VMS will not create a
+	 * file of records on a file system it takes for ULTRIX's. */
+	b1(7);
+	b1(3);
+#else
 	b1(192);			/* the operating system: other */
 	b1(13);				/* the file system: Ultrix's */
+#endif
 	b1(7), b1(0), b1(0), b1(0), b1(0);	/* DAP 7.0 */
 	ex(cap, sizeof cap);
 	sendmsg1();
@@ -248,13 +265,14 @@ static int next(void)
 
 static int recvmsg1(void)
 {
-	int hdr, end, flags;
+	int hdr, end, flags, start;
 	if (rpos >= rlen) {
 		rlen = read(fd, rb, sizeof rb);
 		rpos = 0;
 		if (rlen <= 0)
 			return 0;
 	}
+	start = rpos;
 	m.type = rb[rpos];
 	hdr = rpos + 1;
 	end = rlen;
@@ -281,7 +299,7 @@ static int recvmsg1(void)
 	m.n = end - hdr;
 	rpos = end;
 	if (trace)
-		fprintf(stderr, "dap< type %d, %d bytes\n", m.type, m.n);
+		hex("<", rb + start, end - start);
 	return 1;
 }
 
