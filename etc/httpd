@@ -1,0 +1,5 @@
+# httpd's settings: the port, the document root, and the user whose
+# permissions the files are read with.  httpd -p and -r override these.
+port 80
+root /www
+user guest

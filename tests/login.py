@@ -59,7 +59,13 @@ if '--net' in sys.argv:       # a DELUA, joined to a UDP socket here if simh has
         with socket.socket() as u:
             u.bind(('127.0.0.1', 0))
             telport = u.getsockname()[1]
-        xu = re.sub(r'attach xu .*', f'attach xu nat:tcp={telport}:10.0.2.15:23', xu)
+        ports = []
+        for i in range(2):
+            with socket.socket() as u:
+                u.bind(('127.0.0.1', 0))
+                ports.append(u.getsockname()[1])
+        webport, web2port = ports
+        xu = re.sub(r'attach xu .*', f'attach xu nat:tcp={telport}:10.0.2.15:23,tcp={webport}:10.0.2.15:80,tcp={web2port}:10.0.2.15:8080', xu)
     ini = re.sub(r'(?m)^boot ', xu + 'boot ', ini)
 if '--rp' in sys.argv:        # more RP06 drives on the RH70: two packs, an empty drive
     ini = ini.replace('boot rp0', f'set rp1 rp06\nattach -n rp1 {tmp}/rp1.dsk\nset rp2 rp06\nattach -n rp2 {tmp}/rp2.dsk\nset rp3 rp04\nboot rp0')
@@ -1218,6 +1224,62 @@ def iptest():
     con.send('halt\r')
     con.expect(rb'system halted')
 
+def webtest():
+    """httpd, through simh's NAT: the pages, the status page, errors, a second root."""
+    global sim
+    import http.client
+    if not wire:
+        return print('skip  web: this simh has no Ethernet support')
+    con = sim = Console()
+    con.login('root', 'root')
+    con.expect(rb'# $')
+    con.cmd('modload /lib/xu.mod && netd && httpd', '^$')
+    def get(path, method='GET', port=None):
+        for i in range(20):
+            try:
+                c = http.client.HTTPConnection('127.0.0.1', port or webport, timeout=60)
+                c.request(method, path)
+                r = c.getresponse()
+                body = r.read()
+                c.close()
+                return r.status, dict(r.getheaders()), body.decode('latin-1')
+            except (ConnectionError, http.client.RemoteDisconnected, OSError):
+                time.sleep(1)
+        return 0, {}, ''
+    st, h, body = get('/')
+    check('httpd: the welcome page', st == 200 and h.get('Content-Type') == 'text/html' and 'Welcome' in body
+          and int(h.get('Content-Length', -1)) == len(body), (st, h, body[:200]))
+    st, h, body = get('/style.css')
+    check('httpd: the style sheet', st == 200 and h.get('Content-Type') == 'text/css' and 'body' in body, (st, h))
+    st, h, body = get('/status')
+    check('httpd: the status page', st == 200 and 'PDP-11/70' in body and 'httpd' in body and 'rp0' in body
+          and re.search(r'<th>Memory</th><td>\d+ KB', body) and 'refresh' in body, body[:1500])
+    st, h, body = get('/nosuch.html')
+    check('httpd: 404', st == 404 and 'Not Found' in body, (st, body[:200]))
+    st, h, body = get('/../etc/passwd')
+    st2, h2, body2 = get('/%2e%2e/etc/shadow')
+    check('httpd: nothing outside the root', st == 403 and st2 == 403 and 'root:' not in body + body2, (st, st2))
+    st, h, body = get('/', 'HEAD')
+    check('httpd: HEAD', st == 200 and body == '' and int(h.get('Content-Length', 0)) > 0, (st, h))
+    st, h, body = get('/', 'POST')
+    check('httpd: POST is not served', st == 501, st)
+    con.cmd('mkdir /www/files; echo hello web > /www/files/hello.txt; mkdir /tmp/site; echo other root > /tmp/site/index.html', '^$')
+    st, h, body = get('/files')
+    st2, h2, body2 = get('/files/')
+    check('httpd: a directory is listed', st == 301 and h.get('Location') == '/files/' and st2 == 200
+          and 'href="/files/hello.txt"' in body2, (st, h, st2, body2[:400]))
+    st, h, body = get('/files/hello.txt')
+    check('httpd: a text file', st == 200 and h.get('Content-Type') == 'text/plain' and body == 'hello web\n', (st, h, body))
+    con.cmd('httpd -p 8080 -r /tmp/site', '^$')
+    st, h, body = get('/', port=web2port)
+    check('httpd: another root and port', st == 200 and body == 'other root\n', (st, body))
+    con.cmd('ps', r'(?s)guest .*httpd')        # it serves as guest
+    con.cmd('chmod 600 /www/files/hello.txt', '^$')
+    st, h, body = get('/files/hello.txt')
+    check('httpd: what guest cannot read is not served', st == 403, st)
+    con.send('halt\r')
+    con.expect(rb'system halted')
+
 def telnat():
     """Telnet logins by way of simh's NAT, whose TCP is a real one."""
     global sim
@@ -1805,7 +1867,7 @@ api {tmp}/api.sock
     con.expect(rb'system halted')
 
 try:
-    dntest() if '--decnet' in sys.argv else telnat() if '--telnet' in sys.argv else socktest() if '--sock' in sys.argv else rptest() if '--rp' in sys.argv else tcptest() if '--tcp' in sys.argv else iptest() if '--ip' in sys.argv else nettest() if '--net' in sys.argv else fscktest() if '--fsck' in sys.argv else texttools() if '--text' in sys.argv else script() if '--script' in sys.argv else tools() if '--tools' in sys.argv else rlboot3() if '--rlboot3' in sys.argv else badboot() if '--badboot' in sys.argv else rl() if '--rl' in sys.argv else upgrade() if '--upgrade' in sys.argv else serial() if kl or both else main()
+    dntest() if '--decnet' in sys.argv else webtest() if '--web' in sys.argv else telnat() if '--telnet' in sys.argv else socktest() if '--sock' in sys.argv else rptest() if '--rp' in sys.argv else tcptest() if '--tcp' in sys.argv else iptest() if '--ip' in sys.argv else nettest() if '--net' in sys.argv else fscktest() if '--fsck' in sys.argv else texttools() if '--text' in sys.argv else script() if '--script' in sys.argv else tools() if '--tools' in sys.argv else rlboot3() if '--rlboot3' in sys.argv else badboot() if '--badboot' in sys.argv else rl() if '--rl' in sys.argv else upgrade() if '--upgrade' in sys.argv else serial() if kl or both else main()
     print(f'login test: all {passed} checks passed')
 except AssertionError as e:
     print('FAIL', e)

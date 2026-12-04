@@ -84,11 +84,11 @@ $O/cmd/netd: $O/cmd/netd.o $O/lib/crt/crt0.o $O/liblwip.a $O/libc.a
 $O/cmd/%: $O/cmd/%.o $O/lib/crt/crt0.o $O/libc.a
 	$(LD) -z -Ttext 0 -e _start -s -o $@ $O/lib/crt/crt0.o $< $O/libc.a $(LIBGCC)
 
-$O/root.fs: $(CMDS:%=$O/cmd/%) $(MODS:%=$O/%.mod) tools/mkfs.py $(wildcard etc/*)
+$O/root.fs: $(CMDS:%=$O/cmd/%) $(MODS:%=$O/%.mod) tools/mkfs.py $(wildcard etc/* www/*)
 	python3 tools/mkfs.py $@ etc/manifest etc/initial-passwords $(FSFILES)
 $O/disk.img: $O/unix $O/bootblk $O/loader $O/root.fs tools/mkdisk.py
 	python3 tools/mkdisk.py $O/bootblk $O/loader $O/unix $O/root.fs $@
-$O/rlroot.fs: $(CMDS:%=$O/cmd/%) $(MODS:%=$O/%.mod) tools/mkfs.py $(wildcard etc/*)
+$O/rlroot.fs: $(CMDS:%=$O/cmd/%) $(MODS:%=$O/%.mod) tools/mkfs.py $(wildcard etc/* www/*)
 	python3 tools/mkfs.py --rl02 $@ etc/manifest etc/initial-passwords $(FSFILES)
 # The same system on a bootable RL02 pack
 $O/rlroot.img: $O/unix $O/rlbootblk $O/loader $O/rlroot.fs tools/mkdisk.py
@@ -193,6 +193,7 @@ check: check-host all $O/cctest.host $O/big.img
 	python3 tests/login.py $(SIMH) --net --ip
 	python3 tests/login.py $(SIMH) --net --tcp
 	python3 tests/login.py $(SIMH) --net --nat --telnet
+	python3 tests/login.py $(SIMH) --net --nat --web
 	python3 tests/login.py $(SIMH) --net --nat --sock
 clean:
 	rm -rf $O

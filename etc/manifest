@@ -84,3 +84,7 @@
 /etc/ttys 0644 0 0 f:etc/ttys
 /etc/motd 0644 0 0 f:etc/motd
 /etc/issue 0644 0 0 f:etc/issue
+/etc/httpd 0644 0 0 f:etc/httpd
+/www 0755 0 0 d
+/www/index.html 0644 0 0 f:www/index.html
+/www/style.css 0644 0 0 f:www/style.css

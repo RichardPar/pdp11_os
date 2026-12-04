@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Welcome to pdp11_os</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+<div class="lights"><span class="on"></span><span class="off"></span><span class="on"></span><span class="on"></span><span class="off"></span><span class="off"></span><span class="on"></span><span class="off"></span><span class="on"></span><span class="off"></span><span class="on"></span><span class="on"></span><span class="off"></span><span class="on"></span><span class="off"></span><span class="on"></span></div>
+<h1>pdp11_os</h1>
+<nav><a href="/">Welcome</a> <a href="/status">Status</a></nav>
+</header>
+<main>
+<section>
+<h2>Welcome</h2>
+<p>This page comes from a PDP-11. The machine serving it has 16-bit words,
+a few megabytes of memory and a 1970s instruction set. It runs
+<b>pdp11_os</b>, a small Unix-style system written for it, with TCP/IP and
+DECnet on the same Ethernet card.</p>
+<p>The <a href="/status">status page</a> is made fresh for each visit. It
+shows the processor, memory, disks, network, who is logged in and what is
+running.</p>
+</section>
+<section>
+<h2>Come in</h2>
+<pre>$ telnet this-host
+login: guest</pre>
+<p>Over DECnet, <code>SET HOST PDPOS</code> from VMS also gives a login
+prompt. <code>DIR PDPOS"user password"::</code> lists the files.</p>
+</section>
+<section>
+<h2>This server</h2>
+<p><code>httpd</code> serves the files under its document root, set in
+<code>/etc/httpd</code>. Put pages in <code>/www</code> and they appear here.
+A directory without an <code>index.html</code> is listed instead.</p>
+</section>
+</main>
+<footer>pdp11_os &middot; served by httpd from a PDP-11</footer>
+</body>
+</html>

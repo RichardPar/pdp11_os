@@ -1,5 +1,5 @@
 # Run by init at boot, as root on the console, before anyone can log in.
 # Interrupt it with ^C if it hangs.  For example, to mount a pack:
-#	modload /lib/xu.mod && netd && telnetd
+#	modload /lib/xu.mod && netd && telnetd && httpd
 #	dnetd		(DECnet, after modload; see /etc/decnet)
 #	fsck -p /dev/rl0 && mount /dev/rl0 /mnt

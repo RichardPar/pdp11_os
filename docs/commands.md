@@ -13,7 +13,7 @@ failure. Commands marked *(root)* refuse other users or need root's files.
 | [Users and logins](#users-and-logins) | `user passwd su edit login getty init` |
 | [Disks](#disks) | `mount umount df mkfs fsck` |
 | [Network hardware](#network-hardware) | `modload modunload lsmod ether` |
-| [TCP/IP](#tcpip) | `netd telnetd ifconfig ping host ntpdate nc` |
+| [TCP/IP](#tcpip) | `netd telnetd httpd ifconfig ping host ntpdate nc` |
 | [DECnet](#decnet) | `dnetd nmld ncp loop dndir dntype dncopy dndel dnrename sethost ctermd fald` |
 | [Test programs](#test-programs) | `stress cctest` |
 
@@ -35,7 +35,7 @@ Alphabetically: [`[`](#test), [`cat`](#cat), [`cctest`](#test-programs),
 [`ps`](#ps), [`pwd`](#pwd), [`rm`](#rm), [`rmdir`](#mkdir-rmdir),
 [`sethost`](#sethost), [`sh`](#the-shell), [`sleep`](#sleep), [`sort`](#sort),
 [`stress`](#test-programs), [`su`](#su), [`sync`](#sync),
-[`sysinfo`](#sysinfo), [`tail`](#head-tail), [`telnetd`](#telnetd),
+[`sysinfo`](#sysinfo), [`tail`](#head-tail), [`telnetd`](#telnetd), [`httpd`](#httpd),
 [`test`](#test), [`tr`](#tr), [`umount`](#umount), [`uniq`](#uniq),
 [`user`](#user), [`wc`](#wc), [`who`](#who), [`whoami`](#whoami-id).
 
@@ -394,6 +394,22 @@ optionally a DNS server, one to a line. `-f` stays in the foreground.
 Telnet logins, on port 23 by default. Each connection gets a free
 pseudo-terminal (`ttyp0` and up) and a login. Logging out closes the
 connection; losing the connection hangs up the session.
+
+### httpd
+`httpd [-f] [-c config] [-p port] [-r root]` *(root)*
+A web server: HTTP/1.0 `GET` and `HEAD` only. Start it after `netd`. It
+serves the files under its document root, `/www` by default, and `/status`,
+a page made for each request that shows the system, memory, disks, network,
+logged-in users and processes. That page reloads every 30 seconds.
+`/etc/httpd` holds the settings, one a line: `port 80`, `root /www` and
+`user guest`, the user whose permissions it reads files with once it has
+the port. `-p` and `-r` override the first two; `-c` names another settings
+file. A directory gives its `index.html`, or a list of its files. No path
+may contain `..`. `-f` stays in the foreground and logs each request.
+`/www` holds a welcome page and `style.css`, which the status page uses too.
+
+    httpd                       # port 80, /www
+    httpd -p 8080 -r /home/guest/site
 
 ### ifconfig
     ifconfig [eth0]                                       # show

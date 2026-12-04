@@ -186,6 +186,13 @@ first used. Logging out closes the connection, and losing the connection
 hangs up the session. `sim/net.ini` and `sim/full.ini` forward port 2323
 on the host to it: `telnet localhost 2323`.
 
+`httpd` is a small web server: the files under `/www` (set in `/etc/httpd`)
+and `/status`, a page made for each request with the system's state, from
+memory and disks to who is logged in and what is running. The welcome page
+links to it. `tests/login.py --net --nat --web` fetches both through simh's
+NAT, along with the errors, a directory listing and a second server on
+another root.
+
 ### On your LAN, from a wired host
 
 If the host's wired Ethernet port is in a bridge (say `br0`), the PDP-11 can
