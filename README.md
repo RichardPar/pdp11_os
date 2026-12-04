@@ -7,6 +7,8 @@ DECnet Phase IV on a DEUNA/DELUA Ethernet card.
 
 Every command and its options are in the **[command reference](docs/commands.md)**.
 
+![Booting pdp11_os in simh](docs/images/boot.png)
+
     tools/build-toolchain.sh   # once; downloads, patches and builds pdp11-aout gcc
     make                       # build/disk.img
     make run                   # boot run/disk.img in simh; console on this terminal
@@ -16,6 +18,21 @@ Every command and its options are in the **[command reference](docs/commands.md)
                                # accounts and files; the old image is kept too
     make fresh                 # replace run/disk.img with the new build (ERASES it)
     make bridge                # with the Ethernet card on a TAP in a bridge (see below)
+
+## Screenshots
+
+| | |
+|---|---|
+| ![sysinfo, df, ps and mem](docs/images/system.png) | ![The shell](docs/images/shell.png) |
+| The machine and the system: `sysinfo`, `df`, `ps -l`, `mem` | The shell: Tab completion, pipelines, loops |
+| ![The editor](docs/images/edit.png) | ![TCP/IP](docs/images/network.png) |
+| `edit`, the full-screen editor | TCP/IP: `ifconfig`, `ping`, and a telnet login |
+
+![DECnet](docs/images/decnet.png)
+
+DECnet: `ncp`, a loop test, and files listed, read and copied on a cppdecnet
+node. These are the real console, drawn by `tools/screenshots.py`, which boots
+`build/disk.img` in simh and runs each session; run it again after a change.
 
 ## simh configurations
 
@@ -400,7 +417,8 @@ know that simulator is using another image.
 | `etc/` | `manifest` (what goes in the root filesystem), passwd, ttys, motd, net, decnet, dnnodes |
 | `tools/` | toolchain script, GCC patch, mkfs, mkdisk, fsck |
 | `tests/` | host tests and the multi-line login test |
-| `docs/` | the command reference |
+| `tools/screenshots.py` | boots the system and draws the screenshots in `docs/images` |
+| `docs/` | the command reference, and the screenshots |
 
 ## Design
 

@@ -43,6 +43,8 @@ Alphabetically: [`[`](#test), [`cat`](#cat), [`cctest`](#test-programs),
 
 ## The shell
 
+![The shell](images/shell.png)
+
 `sh` is the login shell and runs scripts: `sh file [args]`, or a file
 that is executable.
 
@@ -296,6 +298,8 @@ A full-screen editor for a 24x80 VT100, for files up to 40,000 bytes.
 
 There is no undo.
 
+![edit](images/edit.png)
+
 ### init, getty, login
 `/etc/init` is process 1. It runs `/etc/rc` at boot, starts `/etc/getty` on
 each line in `/etc/ttys` whose hardware is fitted, and starts it again when
@@ -429,6 +433,8 @@ unchanged. If the other node takes less, the length is cut down to fit, and
 failed (unknown node, unreachable, timed out, and so on).
 
     loop cppnod count 10 length 300
+
+![DECnet commands](images/decnet.png)
 
 ### Remote files
 

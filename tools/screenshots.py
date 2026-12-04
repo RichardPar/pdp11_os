@@ -1,0 +1,400 @@
+#!/usr/bin/env python3
+"""Screenshots for the docs: boot build/disk.img in simh, run some sessions on
+the console, and draw what the terminal showed as PNG files in docs/images.
+
+    python3 tools/screenshots.py [simh] [scene...]
+
+simh defaults to SIMH from config.mk.  Scenes: boot system shell edit network
+decnet (default all).  The decnet scene needs cppdecnet's decnetd and dnfal
+(CPPDECNET, as for tests/login.py --decnet); it is skipped without them.
+Needs Pillow and the DejaVu Sans Mono font."""
+
+import os, pty, re, shutil, socket, subprocess, sys, tempfile, threading, time
+from PIL import Image, ImageDraw, ImageFont
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+OUT = os.path.join(ROOT, 'docs', 'images')
+FONT = '/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf'
+BOLD = '/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf'
+
+
+def simh_path():
+    for a in sys.argv[1:]:
+        if os.path.sep in a:
+            return a
+    for f in ('config.local.mk', 'config.mk'):
+        try:
+            m = re.search(r'(?m)^SIMH\s*[:?]?=\s*(\S+)', open(os.path.join(ROOT, f)).read())
+            if m:
+                return os.path.join(ROOT, os.path.expanduser(m[1].replace('$(TOP)', ROOT)))
+        except OSError:
+            pass
+    return 'pdp11'
+
+
+# ---- a small VT100: enough for the shell and edit ----
+
+class Screen:
+    def __init__(self, cols=80, rows=24, scroll=True):
+        self.cols, self.rows, self.scroll = cols, rows, scroll
+        self.lines = [[' '] * cols for _ in range(rows)]
+        self.r = self.c = 0
+        self.esc = None
+
+    def feed(self, data):
+        for ch in data.decode('latin-1'):
+            if self.esc is not None:
+                self.esc += ch
+                if self.esc == '[' or (self.esc.startswith('[') and not ch.isalpha()):
+                    continue
+                self.escape(self.esc)
+                self.esc = None
+            elif ch == '\x1b':
+                self.esc = ''
+            elif ch == '\r':
+                self.c = 0
+            elif ch == '\n':
+                self.down()
+            elif ch == '\b':
+                self.c = max(0, self.c - 1)
+            elif ch == '\t':
+                self.c = min(self.cols - 1, (self.c // 8 + 1) * 8)
+            elif ch == '\x07' or ord(ch) < 32 or ord(ch) == 127:
+                pass
+            else:
+                if self.c >= self.cols:
+                    self.c = 0
+                    self.down()
+                self.lines[self.r][self.c] = ch
+                self.c += 1
+
+    def down(self):
+        self.r += 1
+        if self.r >= self.rows:
+            if self.scroll:
+                self.lines.append([' '] * self.cols)
+                self.rows += 1
+            else:
+                self.lines.pop(0)
+                self.lines.append([' '] * self.cols)
+                self.r = self.rows - 1
+
+    def escape(self, e):
+        if not e.startswith('['):
+            return
+        cmd, args = e[-1], [int(x) if x else 0 for x in e[1:-1].split(';')] if len(e) > 2 else []
+        if cmd in 'Hf':
+            self.r = (args[0] if args and args[0] else 1) - 1
+            self.c = (args[1] if len(args) > 1 and args[1] else 1) - 1
+            while self.r >= len(self.lines):
+                self.lines.append([' '] * self.cols)
+        elif cmd == 'J':
+            self.lines = [[' '] * self.cols for _ in range(len(self.lines))]
+        elif cmd == 'K':
+            for i in range(self.c, self.cols):
+                self.lines[self.r][i] = ' '
+        elif cmd == 'A':
+            self.r = max(0, self.r - (args[0] if args else 1))
+        elif cmd == 'C':
+            self.c = min(self.cols - 1, self.c + (args[0] if args else 1))
+        elif cmd == 'D':
+            self.c = max(0, self.c - (args[0] if args else 1))
+
+    def text(self):
+        out = [''.join(l).rstrip() for l in self.lines]
+        while out and not out[-1]:
+            out.pop()
+        return out
+
+
+# ---- drawing ----
+
+BG, FG, CMD, TITLE_BG, TITLE_FG = (16, 20, 26), (214, 218, 222), (255, 196, 92), (44, 50, 60), (170, 178, 190)
+
+
+def draw(lines, title, path, maxrows=46, fullscreen=False, cursor=None):
+    if not fullscreen:
+        while lines and not lines[0].strip():
+            lines.pop(0)
+        lines = lines[-maxrows:]
+    font, bold = ImageFont.truetype(FONT, 15), ImageFont.truetype(BOLD, 15)
+    cw = round(font.getlength('M'))
+    lh, pad, bar = 20, 16, 30
+    rows = 24 if fullscreen else len(lines)
+    w, h = 80 * cw + 2 * pad, bar + rows * lh + 2 * pad
+    im = Image.new('RGB', (w, h), BG)
+    d = ImageDraw.Draw(im)
+    d.rectangle([0, 0, w, bar], fill=TITLE_BG)
+    for i, col in enumerate(((237, 106, 94), (245, 191, 79), (98, 197, 84))):
+        d.ellipse([12 + i * 20, 9, 24 + i * 20, 21], fill=col)
+    tw = font.getlength(title)
+    d.text(((w - tw) / 2, 6), title, font=font, fill=TITLE_FG)
+    for i, l in enumerate(lines):
+        y = bar + pad + i * lh
+        m = re.match(r'^([#$] )(.*)$', l) if not fullscreen else None
+        if m:   # a command typed at the prompt
+            d.text((pad, y), m[1], font=font, fill=FG)
+            d.text((pad + 2 * cw, y), m[2], font=bold, fill=CMD)
+        else:
+            d.text((pad, y), l, font=font, fill=FG)
+    if cursor:
+        x, y = pad + cursor[1] * cw, bar + pad + cursor[0] * lh
+        d.rectangle([x, y + 1, x + cw - 1, y + lh - 2], fill=FG)
+        ch = lines[cursor[0]][cursor[1]:cursor[1] + 1] if cursor[0] < len(lines) else ''
+        if ch.strip():
+            d.text((x, y), ch, font=font, fill=BG)
+    im.save(path, optimize=True)
+    print('wrote', os.path.relpath(path, ROOT))
+
+
+# ---- driving simh ----
+
+class Console:
+    def __init__(self, simh, ini):
+        self.fd, slave = pty.openpty()
+        self.p = subprocess.Popen([simh, ini], stdin=slave, stdout=slave, stderr=slave,
+                                  start_new_session=True)
+        os.close(slave)
+        os.set_blocking(self.fd, False)
+        self.buf = b''
+        self.log = b''
+
+    def read(self):
+        try:
+            d = os.read(self.fd, 65536)
+        except OSError:
+            d = b''
+        self.buf += d
+        self.log += d
+        return d
+
+    def expect(self, pat, timeout=60):
+        end = time.time() + timeout
+        while time.time() < end:
+            m = re.search(pat, self.buf)
+            if m:
+                self.buf = self.buf[m.end():]
+                return m
+            if not self.read():
+                time.sleep(0.02)
+        raise RuntimeError(f'no {pat!r} in {self.buf[-300:]!r}')
+
+    def send(self, s, slow=False):
+        for ch in s:
+            os.write(self.fd, ch.encode())
+            time.sleep(0.03 if slow else 0.004)
+
+    def cmd(self, c, timeout=60, settle=0.0):
+        self.send(c + '\r')
+        self.expect(re.escape(c.encode()) + rb'\r*\n', timeout)
+        self.expect(rb'(?:^|\n)[#$] $', timeout)
+        time.sleep(settle)
+        self.read()
+
+    def mark(self):
+        """Start a capture, at a fresh prompt."""
+        self.read()
+        self.buf = b''
+        n = len(self.log)
+        self.send('\r')
+        self.expect(rb'[#$] $')
+        return n
+
+    def shot(self, start, title, name, boot=False, **kw):
+        s = Screen()
+        s.feed(self.log[start:])
+        lines = s.text()
+        if boot:    # simh's banner, then the boot; not its attach messages
+            at = next(i for i, l in enumerate(lines) if l.startswith('boot'))
+            lines = [l for l in lines if l.startswith('PDP-11 simulator')][:1] + [''] + lines[at:]
+        draw(lines, title, os.path.join(OUT, name), **kw)
+
+    def close(self):
+        self.p.kill()
+
+
+def free_port(kind=socket.SOCK_STREAM):
+    with socket.socket(socket.AF_INET, kind) as s:
+        s.bind(('127.0.0.1', 0))
+        return s.getsockname()[1]
+
+
+def ini(tmp, disk, xu):
+    path = os.path.join(tmp, 'boot.ini')
+    open(path, 'w').write(f'''set cpu 11/70 4M
+set cpu idle
+set rp0 rp06
+attach rp0 {disk}
+set rp1 rp06
+attach -n rp1 {tmp}/rp1.dsk
+set rl enabled
+set rl0 rl02
+attach -n rl0 {tmp}/rl0.dsk
+set dz lines=8
+attach dz 127.0.0.1:{free_port()}
+set xu enabled
+set xu mac=08:00:2B:11:70:02
+{xu}
+boot rp0
+''')
+    return path
+
+
+def login(con):
+    con.expect(rb'login: ', 120)
+    con.send('root\r')
+    con.expect(rb'Password: ')
+    con.send('root\r')
+    con.expect(rb'# $')
+
+
+# ---- scenes ----
+
+def nat_session(simh, tmp, disk, scenes):
+    tel = free_port()
+    con = Console(simh, ini(tmp, disk, f'attach xu nat:tcp={tel}:10.0.2.15:23'))
+    try:
+        start = 0
+        login(con)
+        if 'boot' in scenes:
+            con.shot(start, 'simh — PDP-11/70 booting pdp11_os', 'boot.png', boot=True)
+        if 'system' in scenes:
+            s = con.mark()
+            con.cmd('sysinfo')
+            con.cmd('mkfs /dev/rp1 > /dev/null; mount /dev/rp1 /mnt; df', 120)
+            con.cmd('ps -l')
+            con.cmd('mem')
+            con.shot(s, 'console — the machine and the system', 'system.png')
+            con.cmd('umount /mnt')
+        if 'shell' in scenes:
+            s = con.mark()
+            con.send('dn', slow=True)
+            con.send('\t')
+            time.sleep(1.5)
+            con.send('\x15')        # ^U: the line was only for the list
+            time.sleep(0.5)
+            con.cmd('ls /bin | wc')
+            con.cmd('for f in /etc/passwd /etc/ttys /etc/rc; do echo "$f:$(wc < $f)"; done')
+            con.cmd('grep root /etc/passwd | cut -d: -f1,6')
+            con.cmd('x=3; while [ $x -gt 0 ]; do echo "countdown $x"; x=$(expr $x - 1); done')
+            con.cmd('find /etc -name "*n*" | sort')
+            con.shot(s, 'console — the shell: Tab completion, pipelines, loops', 'shell.png')
+        if 'edit' in scenes:
+            con.cmd("echo '#include <stdio.h>' > hello.c")
+            con.cmd("echo 'int main(void)' >> hello.c; echo '{' >> hello.c")
+            con.cmd("echo '    printf(\"Hello from the PDP-11/70\\n\");' >> hello.c")
+            con.cmd("echo '    return 0;' >> hello.c; echo '}' >> hello.c")
+            con.read()
+            s = len(con.log)
+            con.send('edit hello.c\r')
+            time.sleep(2)
+            con.send('\x1b[B\x1b[B\x1b[B\x1b[B')    # down to the return
+            time.sleep(1)
+            con.read()
+            scr = Screen(scroll=False)
+            scr.feed(con.log[s:])
+            draw([''.join(l).rstrip() for l in scr.lines], 'console — edit, the full-screen editor',
+                 os.path.join(OUT, 'edit.png'), fullscreen=True, cursor=(scr.r, scr.c))
+            con.send('\x18')
+            con.expect(rb'# $')
+        if 'network' in scenes:
+            s = con.mark()
+            con.cmd('modload /lib/xu.mod && netd && telnetd', settle=2)
+            con.cmd('ifconfig')
+            con.cmd('ping -c 3 10.0.2.2', 30)
+            # a telnet login from this machine, as guest
+            t = socket.create_connection(('127.0.0.1', tel), timeout=30)
+            got = b''
+            end = time.time() + 30
+            while b'login: ' not in got and time.time() < end:
+                got += t.recv(4096)
+            t.sendall(b'guest\r')
+            time.sleep(1)
+            t.sendall(b'guest\r')
+            time.sleep(3)
+            con.cmd('who')
+            con.cmd('ps -t ttyp0')
+            con.shot(s, 'console — TCP/IP: lwIP in netd, telnet logins', 'network.png')
+            t.close()
+        con.send('halt\r')
+        con.expect(rb'halted', 60)
+    finally:
+        con.close()
+
+
+def decnet_session(simh, tmp, disk):
+    bin = os.environ.get('CPPDECNET', os.path.expanduser('~/Source/Decnet/cppdecnet/build/release/bin'))
+    if not os.path.exists(f'{bin}/decnetd') or not os.path.exists(f'{bin}/dnfal'):
+        return print(f'skip decnet: no decnetd and dnfal in {bin} (set CPPDECNET)')
+    # simh <-> relay <-> decnetd, over UDP on this machine
+    a = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    a.bind(('127.0.0.1', 0))
+    b = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    b.bind(('127.0.0.1', 0))
+    xuport, rport = free_port(socket.SOCK_DGRAM), free_port(socket.SOCK_DGRAM)
+
+    def relay(src, dst, to):
+        while True:
+            try:
+                dst.sendto(src.recv(2000), to)
+            except OSError:
+                pass
+    threading.Thread(target=relay, args=(a, b, ('127.0.0.1', rport)), daemon=True).start()
+    threading.Thread(target=relay, args=(b, a, ('127.0.0.1', xuport)), daemon=True).start()
+    fal = os.path.join(tmp, 'fal')
+    os.makedirs(os.path.join(fal, 'games'))
+    open(os.path.join(fal, 'README.TXT'), 'w').write(
+        'Files on CPPNOD, a cppdecnet router, fetched over DECnet by a PDP-11/70\n'
+        'running pdp11_os.  dncopy speaks DAP to the FAL, object 17.\n')
+    open(os.path.join(fal, 'NODES.TXT'), 'w').write('29.150 CPPNOD\n29.152 PDPOS\n')
+    open(os.path.join(fal, 'BOOT.SAV'), 'wb').write(bytes(i & 0xff for i in range(5000)))
+    conf = os.path.join(tmp, 'router.conf')
+    open(conf, 'w').write(f'''routing 29.150 --type l1router
+node 29.150 CPPNOD
+node 29.152 PDPOS
+circuit eth-0 Ethernet udp:{rport}:127.0.0.1:{b.getsockname()[1]} --t3 5
+object --number 17 --name FAL --file {bin}/dnfal --argument {fal} --argument rw
+''')
+    env = dict(os.environ, HOME=tmp, XDG_STATE_HOME=tmp, XDG_CONFIG_HOME=tmp, XDG_CACHE_HOME=tmp)
+    router = subprocess.Popen([f'{bin}/decnetd', '-L', 'warning', conf], stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL, env=env, cwd=tmp)
+    con = Console(simh, ini(tmp, disk, f'attach xu udp:{xuport}:127.0.0.1:{a.getsockname()[1]}'))
+    try:
+        login(con)
+        con.cmd('modload /lib/xu.mod && dnetd && netd')
+        time.sleep(15)              # the router's hellos
+        s = con.mark()
+        con.cmd('ncp show executor')
+        con.cmd('loop cppnod count 10 length 300', 60)
+        con.cmd('dndir cppnod::', 60)
+        con.cmd('dntype cppnod::README.TXT', 60)
+        con.cmd('dncopy -v "cppnod::*.*" /tmp; ls -l /tmp', 90)
+        con.cmd('dncopy -v /etc/motd cppnod::games/', 60)
+        con.shot(s, 'console — DECnet Phase IV: ncp, loop, dndir, dncopy', 'decnet.png', maxrows=60)
+        con.send('halt\r')
+        con.expect(rb'halted', 60)
+    finally:
+        con.close()
+        router.terminate()
+
+
+def main():
+    simh = simh_path()
+    scenes = [a for a in sys.argv[1:] if os.path.sep not in a] or \
+        ['boot', 'system', 'shell', 'edit', 'network', 'decnet']
+    os.makedirs(OUT, exist_ok=True)
+    tmp = tempfile.mkdtemp(prefix='pdp11shots-')
+    try:
+        disk = os.path.join(tmp, 'disk.img')
+        shutil.copy(os.path.join(ROOT, 'build', 'disk.img'), disk)
+        if set(scenes) - {'decnet'}:
+            nat_session(simh, tmp, disk, scenes)
+        if 'decnet' in scenes:
+            shutil.copy(os.path.join(ROOT, 'build', 'disk.img'), disk)
+            decnet_session(simh, tmp, disk)
+    finally:
+        shutil.rmtree(tmp)
+
+
+if __name__ == '__main__':
+    main()
