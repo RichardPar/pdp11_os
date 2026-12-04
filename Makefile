@@ -14,6 +14,7 @@ FSFILES = $(foreach c,$(ETCBIN),/etc/$c:0755=$O/cmd/$c) \
           $(foreach c,$(SUID),/bin/$c:04755=$O/cmd/$c) \
           $(foreach c,$(PLAIN),/bin/$c:0755=$O/cmd/$c) /bin/mv:0755=$O/cmd/cp /bin/tail:0755=$O/cmd/head '/bin/[:0755=$O/cmd/test' \
           /bin/modunload:0755=$O/cmd/modload /bin/lsmod:0755=$O/cmd/modload /bin/loop:0755=$O/cmd/ncp \
+          $(foreach c,dndir dntype dndel dnrename,/bin/$c:0755=$O/cmd/dncopy) \
           $(foreach m,$(MODS),/lib/$m.mod:0644=$O/$m.mod)
 MODS   := $(basename $(notdir $(wildcard sys/mod/*.c)))
 HDRS   := $(shell find include sys -name '*.h') $(wildcard $(CC))

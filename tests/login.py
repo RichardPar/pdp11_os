@@ -1495,6 +1495,31 @@ def tcptest():
     con.send('halt\r')
     con.expect(rb'system halted')
 
+def dapfiles(con, fal, odd):
+    """DAP: list, read, write, delete and rename files on cppdecnet's FAL."""
+    out = con.cmd('dndir cppnod::', None, 60)
+    check('dndir', re.search(r'Directory CPPNOD::/', out) and re.search(r'(?m)^hello.txt +1 ', out) and
+          re.search(r'(?m)^odd.bin +3 ', out) and re.search(r'(?m)^sub/', out) and
+          re.search(r'Total of 4 files', out), out)
+    con.cmd('dntype cppnod::hello.txt', r'^Hello from CPPNOD\.\r*\nSecond line\.\r*\n$', 60)
+    con.cmd('dntype cppnod::nosuch', r'dntype: file not found', 60)
+    con.cmd('dncopy cppnod::odd.bin /tmp/odd.bin; wc /tmp/odd.bin', r' 1320 /tmp/odd.bin', 60)
+    con.cmd('dncopy -v /tmp/odd.bin cppnod::back.bin', r'/tmp/odd.bin -> CPPNOD::', 60)
+    check('a binary file goes there and back unchanged', open(f'{fal}/back.bin', 'rb').read() == odd)
+    con.cmd('dncopy /etc/motd cppnod::motd.txt', '^$', 60)
+    check('a text file arrives as text', open(f'{fal}/motd.txt').read() == open('etc/motd').read())
+    con.cmd('dncopy /bin/sh cppnod::sub/', '^$', 180)
+    check('a program arrives whole', open(f'{fal}/sub/sh', 'rb').read() == open('build/cmd/sh', 'rb').read())
+    con.cmd('mkdir /tmp/w; dncopy -v "cppnod::*.txt" /tmp/w; ls /tmp/w', r'hello.txt\r*\nmotd.txt\r*\nnotes.txt', 90)
+    out = con.cmd('wc /tmp/w/motd.txt; wc /etc/motd')
+    a, b = out.split('\n')[0].split()[:3], out.split('\n')[1].split()[:3]
+    check('and comes back the same', a == b, out)
+    con.cmd('dnrename cppnod::notes.txt renamed.txt', '^$', 60)
+    check('dnrename', os.path.exists(f'{fal}/renamed.txt') and not os.path.exists(f'{fal}/notes.txt'))
+    con.cmd('dndel cppnod::back.bin', '^$', 60)
+    check('dndel', not os.path.exists(f'{fal}/back.bin'))
+    con.cmd('dndel cppnod::back.bin', r'dndel: file not found', 60)
+
 def dntest():
     """DECnet: dnetd as an endnode, against cppdecnet's decnetd as the level 1
     router on the other end of the DELUA's UDP wire; then dnping loops back
@@ -1529,7 +1554,15 @@ def dntest():
 node 29.150 CPPNOD
 node 29.152 PDPOS
 circuit eth-0 Ethernet udp:{rport}:127.0.0.1:{nport} --t3 5
+object --number 17 --name FAL --file {bin}/dnfal --argument {tmp}/fal --argument rw
 ''')
+    fal = f'{tmp}/fal'
+    os.mkdir(fal)
+    os.mkdir(f'{fal}/sub')
+    open(f'{fal}/hello.txt', 'w').write('Hello from CPPNOD.\nSecond line.\n')
+    open(f'{fal}/notes.txt', 'w').write('notes\n')
+    odd = bytes((i * 7 + 3) & 0xff for i in range(1300)) + bytes(20)      # binary, not whole blocks
+    open(f'{fal}/odd.bin', 'wb').write(odd)
     env = dict(os.environ, HOME=tmp, XDG_STATE_HOME=tmp, XDG_CONFIG_HOME=tmp, XDG_CACHE_HOME=tmp)
     log = open(f'{tmp}/decnetd.log', 'w')
     router = subprocess.Popen([f'{bin}/decnetd', '-L', os.environ.get('DNLEVEL', 'debug'), conf], stdout=log, stderr=log, env=env, cwd=tmp)
@@ -1558,6 +1591,7 @@ circuit eth-0 Ethernet udp:{rport}:127.0.0.1:{nport} --t3 5
                 r'29.160 +TESTND(?s:.*)ncp: testnd: no such node')
         con.cmd('ncp show known links', r'^Link +Remote')
         con.cmd('ncp show known circuits', r'ETH-0 +on +29.150 \(CPPNOD\)')
+        dapfiles(con, fal, odd)
         out = con.cmd('ncp show executor')
         check('nothing dropped or resent', re.search(r'resent 0 times, dropped 0', out), out)
     finally:

@@ -235,6 +235,10 @@ router from its hellos and sends it everything, except to nodes it hears directl
     ncp define node 29.160 name NEWBIE     (root)
     ncp purge node NEWBIE
     loop cppnod count 10 length 300        through the other node's MIRROR
+    dndir cppnod::                          files on another node, by its FAL
+    dntype cppnod::notes.txt
+    dncopy 'cppnod::*.txt' /tmp             or: dncopy report.txt 'VAXXY"me pw"::[ME]'
+    dndel cppnod::old.txt                   and dnrename
 
 To be another node, change `/etc/decnet` to your own address and name; the
 card's address follows from it. `dnetd` has MIRROR (object 25) built in, so
@@ -255,8 +259,12 @@ does not.
 router (set `CPPDECNET` to the directory holding it, or it is skipped), loop
 testing it and having its `dnping` loop test this node.
 
-Not yet: file transfer (DAP), `SET HOST` terminals (CTERM), and servers for
-other nodes to use them here. Phase IV only, as an endnode: no routing, and no
+`dndir`, `dntype`, `dncopy`, `dndel` and `dnrename` speak DAP to the other
+node's file access listener (object 17); the test runs them against
+cppdecnet's `dnfal`, checking every byte both ways.
+
+Not yet: `SET HOST` terminals (CTERM), and servers for other nodes to reach
+this one's files and logins. Phase IV only, as an endnode: no routing, and no
 Phase V.
 
 ## Looking at the system

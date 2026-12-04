@@ -14,12 +14,13 @@ failure. Commands marked *(root)* refuse other users or need root's files.
 | [Disks](#disks) | `mount umount df mkfs fsck` |
 | [Network hardware](#network-hardware) | `modload modunload lsmod ether` |
 | [TCP/IP](#tcpip) | `netd telnetd ifconfig ping host ntpdate nc` |
-| [DECnet](#decnet) | `dnetd ncp loop` |
+| [DECnet](#decnet) | `dnetd ncp loop dndir dntype dncopy dndel dnrename` |
 | [Test programs](#test-programs) | `stress cctest` |
 
 Alphabetically: [`[`](#test), [`cat`](#cat), [`cctest`](#test-programs),
 [`chmod`](#chmod), [`chown`](#chown), [`cp`](#cp-mv), [`cut`](#cut),
-[`date`](#date), [`df`](#df), [`dnetd`](#dnetd), [`echo`](#echo),
+[`date`](#date), [`df`](#df), [`dncopy`](#dncopy), [`dndel`](#dndel), [`dndir`](#dndir), [`dnetd`](#dnetd),
+[`dnrename`](#dnrename), [`dntype`](#dntype), [`echo`](#echo),
 [`edit`](#edit), [`env`](#env), [`ether`](#ether), [`expr`](#expr),
 [`find`](#find), [`fsck`](#fsck), [`getty`](#init-getty-login),
 [`grep`](#grep), [`halt`](#halt), [`head`](#head-tail), [`host`](#host),
@@ -428,6 +429,45 @@ unchanged. If the other node takes less, the length is cut down to fit, and
 failed (unknown node, unreachable, timed out, and so on).
 
     loop cppnod count 10 length 300
+
+### Remote files
+
+These use the other node's file server (FAL, object 17) through DAP, as
+VMS's `DIRECTORY`, `TYPE` and `COPY` do. A remote file is written
+`NODE::file`, or `NODE"user password"::file` where the node wants an
+account. Quote it from the shell, which has its own ideas about `"`, `*`,
+`[`, `]` and `;`. The file name is in the other system's own form:
+`'VAXXY"me secret"::[ME]LOGIN.COM'` on VMS, `cppnod::sub/notes.txt` on a
+Unix-like node. `-t` on any of them traces the DAP messages.
+
+### dndir
+`dndir 'NODE::[spec]'`
+List remote files, with their size in blocks, date, owner and protection.
+Without a spec, the default directory: `dndir cppnod::`.
+
+### dntype
+`dntype 'NODE::file'`
+Write a remote file to standard output, as text.
+
+### dncopy
+    dncopy [-abv] 'NODE::files' local      # a wildcard goes into a directory
+    dncopy [-abv] local... 'NODE::dest'    # several go into NODE::[DIR], NODE::dir/ or NODE::
+Copy files from or to another node. `-a` copies as text, one record a line;
+`-b` as bytes, exactly as stored. Without either, a file sent is text if it
+looks like text, and a file received is text if its records imply line ends.
+Binary files keep their exact length both ways. A remote name in capitals
+becomes lower case here, without its version. `-v` names each file copied.
+
+    dncopy 'cppnod::*.mar' /tmp
+    dncopy -v report.txt 'VAXXY"me secret"::[ME]'
+
+### dndel
+`dndel 'NODE::spec'`
+Delete remote files; wildcards as the other system allows them.
+
+### dnrename
+`dnrename 'NODE::file' newname`
+Rename a remote file on its own node.
 
 ## Test programs
 
