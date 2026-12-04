@@ -8,11 +8,14 @@ struct sockaddr_storage { sa_family_t ss_family; char ss_data[14]; };
 struct linger { int l_onoff, l_linger; };
 #define AF_UNSPEC 0
 #define AF_INET 2
+#define AF_DECnet 12
 #define PF_UNSPEC AF_UNSPEC
 #define PF_INET AF_INET
+#define PF_DECnet AF_DECnet
 #define SOCK_STREAM 1
 #define SOCK_DGRAM 2
 #define SOCK_RAW 3
+#define SOCK_SEQPACKET 5		/* DECnet: messages kept whole */
 #define SOCK_NONBLOCK 04000
 #define SOCK_CLOEXEC 010000
 #define SOL_SOCKET 1

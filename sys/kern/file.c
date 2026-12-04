@@ -31,7 +31,7 @@ void fclose(struct file *f)
 	if (f->mode & F_SOCK)
 		sockclose(f->sock);
 	if (f->mode & F_SOCKCTL)
-		sockserverclose();
+		sockserverclose(f);
 	if (p) {
 		if (f->mode & 1)
 			p->readers--;
@@ -233,7 +233,7 @@ int filepoll(struct file *f)
 	if (f->mode & F_SOCK)
 		return sockpoll(f);
 	if (f->mode & F_SOCKCTL)
-		return sockctlpoll();
+		return sockctlpoll(f);
 	if ((p = f->pipe)) {
 		if (f->mode & 1)
 			return (p->count || !p->writers ? POLLIN : 0) | (p->writers ? 0 : POLLHUP);

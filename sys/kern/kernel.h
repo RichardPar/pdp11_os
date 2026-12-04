@@ -188,11 +188,11 @@ extern u16 seldue;
 /* sock.c */
 struct sock;
 void sockclose(struct sock *);
-void sockserverclose(void);
+void sockserverclose(struct file *);
 int sockread(struct file *, u32 pa, u16 n, u32 apa);
 int sockwrite(struct file *, u32 pa, u16 n, u32 apa);
 int sockpoll(struct file *);
-int sockctlpoll(void);
+int sockctlpoll(struct file *);
 long s_sock(u16 *);
 /* tty.c */
 int ttypoll(int m, struct file *);
@@ -262,6 +262,7 @@ struct module {
 	int (*read)(int slot, u32 pa, u16 n), (*write)(u32 pa, u16 n);
 	int (*ready)(int slot);		/* a frame waits */
 	void (*info)(struct modinfo *);
+	int (*setmac)(const u8 *mac);	/* the card's address; 0 is the default */
 };
 int modload(const char *path);
 int modunload(void);
@@ -271,6 +272,7 @@ int netopen(struct file *);
 void netclose(struct file *);
 int netread(struct file *, u32 pa, u16 n);
 int netready(struct file *);
+int netsetmac(const u8 *);
 int netwrite(u32 pa, u16 n);
 /* printf.c */
 void printf(const char *, ...);

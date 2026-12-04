@@ -24,6 +24,7 @@ struct timespec { u32 tv_sec; long tv_nsec; };
 #define F_GETFL 3
 #define F_SETFL 4
 #define F_PTYUNIT 100	/* which pty a master descriptor holds */
+#define F_SETMAC 101	/* /dev/eth0: the card's address, 6 bytes (all 0: its own) */
 #define FD_CLOEXEC 1
 
 /* poll */
@@ -36,12 +37,15 @@ struct pollfd { int fd; short events, revents; };
 #define POLLNVAL 040
 
 /* sock(op, ...): the socket calls, and the socket server's (netd) */
-#define SOCK_NEW 0	/* (op, SF_DGRAM or 0, request, n) -> fd */
+#define SOCK_NEW 0	/* (op, SF_DGRAM | server << 8, request, n) -> fd */
 #define SOCK_ASK 1	/* (op, fd, buf, n, 0, room): request in, reply out */
 #define SOCK_RECV 2	/* (op, fd, buf, n, address or 0) */
 #define SOCK_SEND 3
 #define SOCK_NREAD 4	/* (op, fd): bytes, or the next datagram's length */
-#define SOCK_SERVE 10	/* (op) -> the server's control fd */
+#define SOCK_SERVE 10	/* (op, 0, 0, 0, server) -> the server's control fd */
+#define NSRV 2		/* servers: */
+#define SRV_INET 0	/* netd */
+#define SRV_DECNET 1	/* dnetd */
 #define SOCK_EVENTS 11	/* (op, ctl) -> mask of sockets wanting attention */
 #define SOCK_SPARE 12	/* (op, ctl, 0, 0, SF_DGRAM or 0) -> socket, for accept */
 #define SOCK_STAT 13	/* (op, ctl, struct sockstat *, n, socket) */

@@ -1,0 +1,7 @@
+# DECnet nodes by name: area.node NAME.  ncp define node and ncp purge node
+# change it; this node itself is in /etc/decnet.
+29.150 CPPNOD
+29.151 PNW
+29.157 VAXXY
+29.158 RAXDA
+29.159 BAJI

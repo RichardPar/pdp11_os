@@ -146,3 +146,4 @@ void netclose(struct file *f)
 int netread(struct file *f, u32 pa, u16 n) { return mod->read(f->gen, pa, n); }
 int netwrite(u32 pa, u16 n) { return mod->write(pa, n); }
 int netready(struct file *f) { return mod->ready(f->gen); }
+int netsetmac(const u8 *m) { return mod && mod->setmac ? mod->setmac(m) : -ENODEV; }

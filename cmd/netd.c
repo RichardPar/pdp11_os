@@ -801,6 +801,7 @@ static void readconf(ip4_addr_t *a, ip4_addr_t *m, ip4_addr_t *g, ip_addr_t *d)
 int main(int argc, char **argv)
 {
 	struct modinfo mi;
+	u32 macseen = 0;
 	struct pollfd p[2];
 	ip4_addr_t a, m, g;
 	ip_addr_t d;
@@ -819,7 +820,7 @@ int main(int argc, char **argv)
 			say("/dev/eth0: ", strerror(errno), 0);
 	} else
 		say("no network driver loaded (see modload): loopback only", 0, 0);
-	if ((ctl = sock(SOCK_SERVE)) < 0) {
+	if ((ctl = sock(SOCK_SERVE, 0, 0, 0, SRV_INET)) < 0) {
 		say(strerror(errno), 0, 0);
 		return 1;
 	}
@@ -863,6 +864,15 @@ int main(int argc, char **argv)
 		kpoll(p, eth >= 0 ? 2 : 1, (long)t);
 		if (eth >= 0)
 			ethinput();
+		if (eth >= 0 && sys_now() - macseen > 2000) {	/* dnetd may change it */
+			macseen = sys_now();
+			if (getmod(&mi) >= 0 && memcmp(mi.mac, mac, 6)) {
+				memcpy(mac, mi.mac, 6);
+				memcpy(ethif.hwaddr, mac, 6);
+				if (!ip4_addr_isany_val(*netif_ip4_addr(&ethif)))
+					etharp_gratuitous(&ethif);
+			}
+		}
 		ev = (unsigned)sock(SOCK_EVENTS, ctl);
 		for (k = 0; k < NS; k++)
 			if (ev & 1u << k)

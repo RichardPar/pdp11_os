@@ -328,6 +328,16 @@ static long s_fcntl(u16 *a)
 		       (f->mode & F_NONBLOCK ? O_NONBLOCK : 0);
 	case F_PTYUNIT:		/* which pty a master holds, for ptsname */
 		return f->mode & F_PTY ? f->gen : -ENOTTY;
+	case F_SETMAC: {	/* DECnet gives the card a new address */
+		u8 m[6];
+		if (!(f->mode & F_NET))
+			return -ENOTTY;
+		if (cur->euid)
+			return -EPERM;
+		if (copyin(m, a[2], 6) < 0)
+			return -EFAULT;
+		return netsetmac(m);
+	}
 	case F_SETFL:
 		f->mode = (f->mode & ~(4 | F_NONBLOCK)) | (a[2] & O_APPEND ? 4 : 0) |
 			  (a[2] & O_NONBLOCK ? F_NONBLOCK : 0);

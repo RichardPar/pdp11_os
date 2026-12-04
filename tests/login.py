@@ -1495,8 +1495,87 @@ def tcptest():
     con.send('halt\r')
     con.expect(rb'system halted')
 
+def dntest():
+    """DECnet: dnetd as an endnode, against cppdecnet's decnetd as the level 1
+    router on the other end of the DELUA's UDP wire; then dnping loops back
+    through our MIRROR."""
+    global sim
+    if not wire:
+        return print('skip  DECnet: this simh has no Ethernet support')
+    bin = os.environ.get('CPPDECNET', os.path.expanduser('~/Source/Decnet/cppdecnet/build/release/bin'))
+    if not os.path.exists(f'{bin}/decnetd'):
+        return print(f'skip  DECnet: no decnetd in {bin} (set CPPDECNET)')
+    # A relay between simh and the peer: simh's UDP wire stops for good on
+    # an ICMP error, which a peer restarting would give it.
+    import threading
+    side = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    side.bind(('127.0.0.1', 0))
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as u:
+        u.bind(('127.0.0.1', 0))
+        rport = u.getsockname()[1]
+    net.settimeout(None)
+    def relay(a, b, to):
+        while True:
+            try:
+                d = a.recv(2000)
+                b.sendto(d, to)
+            except OSError:
+                pass
+    threading.Thread(target=relay, args=(net, side, ('127.0.0.1', rport)), daemon=True).start()
+    threading.Thread(target=relay, args=(side, net, ('127.0.0.1', xuport)), daemon=True).start()
+    nport = side.getsockname()[1]
+    conf = f'{tmp}/router.conf'
+    open(conf, 'w').write(f'''routing 29.150 --type l1router
+node 29.150 CPPNOD
+node 29.152 PDPOS
+circuit eth-0 Ethernet udp:{rport}:127.0.0.1:{nport} --t3 5
+''')
+    env = dict(os.environ, HOME=tmp, XDG_STATE_HOME=tmp, XDG_CONFIG_HOME=tmp, XDG_CACHE_HOME=tmp)
+    log = open(f'{tmp}/decnetd.log', 'w')
+    router = subprocess.Popen([f'{bin}/decnetd', '-L', os.environ.get('DNLEVEL', 'debug'), conf], stdout=log, stderr=log, env=env, cwd=tmp)
+    try:
+        con = sim = Console()
+        con.login('root', 'root')
+        con.expect(rb'# $')
+        con.cmd('modload /lib/xu.mod && dnetd && netd', '^$')
+        con.cmd('ifconfig | grep ether', r'ether aa:00:04:00:98:74')                 # netd follows
+        for i in range(20):
+            out = con.cmd('ncp show executor')
+            if 'router = 29.150' in out:
+                break
+            time.sleep(1)
+        check('the router is found', 'Designated router = 29.150 (CPPNOD), level 1' in out, out)
+        check('executor', 'Executor node = 29.152 (PDPOS)' in out and 'AA-00-04-00-98-74' in out, out)
+        con.cmd('loop cppnod', r'^Loop test to cppnod: 1 message of 40 bytes')
+        con.cmd('ncp loop node 29.150 count 10 length 300', r'10 messages of 300 bytes')
+        con.cmd('loop cppnod length 1000', r'1 message of 1000 bytes')       # segmented both ways
+        con.cmd('loop 29.199', r'loop: 29.199: (node unreachable|timed out)', 90)
+        con.cmd('loop nosuch', r'loop: nosuch: unknown node')
+        out = con.cmd('ncp show known nodes')
+        check('known nodes', re.search(r'29.150 +CPPNOD +designated router', out) and
+              re.search(r'29.152 +PDPOS +executor', out), out)
+        con.cmd('ncp define node 29.160 name testnd; ncp show node testnd; ncp purge node testnd; ncp show node testnd',
+                r'29.160 +TESTND(?s:.*)ncp: testnd: no such node')
+        con.cmd('ncp show known links', r'^Link +Remote')
+        con.cmd('ncp show known circuits', r'ETH-0 +on +29.150 \(CPPNOD\)')
+        out = con.cmd('ncp show executor')
+        check('nothing dropped or resent', re.search(r'resent 0 times, dropped 0', out), out)
+    finally:
+        router.terminate()
+        router.wait()
+        if os.environ.get('DNLOG'):
+            shutil.copy(f'{tmp}/decnetd.log', os.environ['DNLOG'])
+    # the other way: dnping, a node of its own, loops through our MIRROR
+    time.sleep(1)
+    r = subprocess.run([f'{bin}/dnping', '-c', conf, '29.152', '5', '200'], capture_output=True, text=True,
+                       env=env, cwd=tmp, timeout=120)
+    check('dnping loops through MIRROR', r.returncode == 0, r.stdout + r.stderr)
+    con.cmd('ncp show known links', r'^Link')
+    con.send('halt\r')
+    con.expect(rb'system halted')
+
 try:
-    telnat() if '--telnet' in sys.argv else socktest() if '--sock' in sys.argv else rptest() if '--rp' in sys.argv else tcptest() if '--tcp' in sys.argv else iptest() if '--ip' in sys.argv else nettest() if '--net' in sys.argv else fscktest() if '--fsck' in sys.argv else texttools() if '--text' in sys.argv else script() if '--script' in sys.argv else tools() if '--tools' in sys.argv else rlboot3() if '--rlboot3' in sys.argv else badboot() if '--badboot' in sys.argv else rl() if '--rl' in sys.argv else upgrade() if '--upgrade' in sys.argv else serial() if kl or both else main()
+    dntest() if '--decnet' in sys.argv else telnat() if '--telnet' in sys.argv else socktest() if '--sock' in sys.argv else rptest() if '--rp' in sys.argv else tcptest() if '--tcp' in sys.argv else iptest() if '--ip' in sys.argv else nettest() if '--net' in sys.argv else fscktest() if '--fsck' in sys.argv else texttools() if '--text' in sys.argv else script() if '--script' in sys.argv else tools() if '--tools' in sys.argv else rlboot3() if '--rlboot3' in sys.argv else badboot() if '--badboot' in sys.argv else rl() if '--rl' in sys.argv else upgrade() if '--upgrade' in sys.argv else serial() if kl or both else main()
     print(f'login test: all {passed} checks passed')
 except AssertionError as e:
     print('FAIL', e)

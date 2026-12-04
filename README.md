@@ -210,6 +210,43 @@ Limits: IPv4 only; `int` is 16 bits; a program has 64 KB of code and 56 KB
 of data; no threads, `MSG_PEEK` or close-on-exec; `printf` has no floating
 point. Telnet sends passwords in clear.
 
+## DECnet
+
+`dnetd` makes the system a DECnet Phase IV endnode on the Ethernet, beside
+TCP/IP on the same DELUA. Its address and name are in `/etc/decnet`
+(`29.152 PDPOS`), and other nodes' names are in `/etc/dnnodes`. Start it before
+`netd`, since it gives the card the DECnet address AA-00-04-00-98-74 and `netd`
+then uses it as well:
+
+    modload /lib/xu.mod && dnetd && netd
+
+or take the `#` off the `dnetd` line in `/etc/rc`. It finds the designated
+router from its hellos and sends it everything, except to nodes it hears directly.
+
+    ncp show executor             this node, its router, counters
+    ncp show known nodes          the node database
+    ncp show known links          logical links
+    ncp show known circuits
+    ncp define node 29.160 name NEWBIE     (root)
+    ncp purge node NEWBIE
+    loop cppnod count 10 length 300        through the other node's MIRROR
+
+`dnetd` has MIRROR (object 25) built in, so other nodes can loop test this one.
+For simh, the DELUA must be on a network with DECnet on it: a bridge (`make
+bridge`), a TAP, or simh's UDP transport to another simulator or a router such
+as PyDECnet or cppdecnet. simh's NAT carries only IP.
+
+Programs use sockets, as on Linux: `socket(AF_DECnet, SOCK_SEQPACKET,
+DNPROTO_NSP)`, a `struct sockaddr_dn` naming an object by number or name, and
+`SOL_DECNET` options for access control (`DSO_CONACCESS`), connect data,
+deferred acceptance and disconnect reasons. `<netdnet/dn.h>` also has
+`dnet_conn()`, which takes VMS-style `node"user password"`, and `dnet_addr()`
+and `getnodebyname()`. `SOCK_SEQPACKET` keeps each message whole; `SOCK_STREAM`
+does not.
+
+`tests/login.py --net --decnet` runs against cppdecnet's `decnetd` (set
+`CPPDECNET` to the directory holding it, or it is skipped).
+
 ## Looking at the system
 
     sysinfo                       # the CPU, FP11, memory, devices and uptime
@@ -320,6 +357,12 @@ logins now). An `/etc/net` never edited is replaced by the new one. Or start
 again with `make fresh`, which ERASES `run/disk.img` and its accounts. The previous image is kept as `run/disk-DATE-TIME.img`:
 copy it back over `run/disk.img` to undo, and delete it when you no longer need it.
 
+It refuses while a simulator has the image open. A simh with file capabilities
+(given so it can use a TAP) hides its open files even from its owner, so then it
+reads the `.ini` named on that simh's command line. If it cannot find the
+`.ini`, it refuses to be safe: `make upgrade FORCE=--force` goes ahead when you
+know that simulator is using another image.
+
 ## Layout
 
 | Path | Contents |
@@ -357,12 +400,6 @@ copy it back over `run/disk.img` to undo, and delete it when you no longer need 
   module's.
 - Booting: the ROM reads block 0, which reads the loader (blocks 1-14). The
   loader moves itself to 192 KB, reads the kernel (block 16 on) to 0, checks
-It refuses while a simulator has the image open. A simh with file capabilities
-(given so it can use a TAP) hides its open files even from its owner, so then it
-reads the `.ini` named on that simh's command line. If it cannot find the
-`.ini`, it refuses to be safe: `make upgrade FORCE=--force` goes ahead when you
-know that simulator is using another image.
-
   it against the checksum in block 15 and starts it. If it stops with
   `boot: disk error`, `boot: no kernel` or `boot...: bad kernel checksum`,
   `make upgrade` reinstalls all of these.

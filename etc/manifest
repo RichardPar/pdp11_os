@@ -78,6 +78,8 @@
 /dev/null 0666 0 0 c:2,0
 /etc/passwd 0644 0 0 f:etc/passwd
 /etc/net 0644 0 0 f:etc/net
+/etc/decnet 0644 0 0 f:etc/decnet
+/etc/dnnodes 0644 0 0 f:etc/dnnodes
 /etc/rc 0644 0 0 f:etc/rc
 /etc/ttys 0644 0 0 f:etc/ttys
 /etc/motd 0644 0 0 f:etc/motd

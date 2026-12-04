@@ -1,5 +1,6 @@
-/* Sockets.  The protocols live in a user process, netd, the socket server:
- * the kernel only holds each socket's queues and passes requests.
+/* Sockets.  The protocols live in user processes, the socket servers: netd
+ * for the Internet, dnetd for DECnet.  The kernel only holds each socket's
+ * queues and passes requests to its server.
  *
  * A socket has a queue each way (SQ bytes, outside kernel data) and a
  * mailbox.  read and write move data through the queues; the other calls
@@ -32,22 +33,22 @@
 struct sock {
 	u16 click, ird, icnt, ord, ocnt;
 	u8 state, flags, req, err;
-	int rval;
+	u8 srv;			/* its server */
 };
 static struct sock sock[NSOCK];
-static struct file *server;
-static u16 attn;		/* sockets wanting the server */
+static struct file *server[NSRV];
+static u16 attn[NSRV];		/* sockets wanting each server */
 
 #define SN(s) ((s) - sock)
 #define SPA(s, off) (CPA((s)->click) + (off))
 
 static void want(struct sock *s)
 {
-	attn |= 1u << SN(s);
-	wakeup(&attn);
+	attn[s->srv] |= 1u << SN(s);
+	wakeup(&attn[s->srv]);
 }
 
-static struct sock *salloc(int state)
+static struct sock *salloc(int state, int srv)
 {
 	struct sock *s;
 	for (s = sock; s < sock + NSOCK; s++)
@@ -57,6 +58,7 @@ static struct sock *salloc(int state)
 			s->ird = s->icnt = s->ord = s->ocnt = 0;
 			s->flags = s->req = s->err = 0;
 			s->state = state;
+			s->srv = srv;
 			return s;
 		}
 	return 0;
@@ -66,7 +68,7 @@ static void sfree(struct sock *s)
 {
 	memfree(s->click, SCLICKS);
 	s->state = FREE;
-	attn &= ~(1u << SN(s));
+	attn[s->srv] &= ~(1u << SN(s));
 	wakeup(s);
 }
 
@@ -91,7 +93,7 @@ static void rget(struct sock *s, u16 base, u16 rd, u32 to, u16 n)
 
 static int down(struct sock *s)
 {
-	return !server || s->err == ENETDOWN;
+	return !server[s->srv] || s->err == ENETDOWN;
 }
 
 /* Post a request: op, the asker's uid, then n bytes from pa.  Sleeps for the
@@ -180,7 +182,7 @@ static int newfd(struct sock *s)
 
 void sockclose(struct sock *s)
 {
-	if (!server)
+	if (!server[s->srv])
 		sfree(s);
 	else {
 		s->state = GONE;
@@ -322,12 +324,26 @@ int sockpoll(struct file *f)
 
 /* ---- the server's side ---- */
 
-void sockserverclose(void)
+static int srvof(struct file *f)
+{
+	int i;
+	for (i = 0; i < NSRV; i++)
+		if (f && server[i] == f)
+			return i;
+	return -1;
+}
+
+void sockserverclose(struct file *f)
 {
 	struct sock *s;
-	server = 0;
+	int i = srvof(f);
+	if (i < 0)
+		return;
+	server[i] = 0;
 	for (s = sock; s < sock + NSOCK; s++)
-		if (s->state == SPARE || s->state == GONE)
+		if (s->srv != i || s->state == FREE)
+			;
+		else if (s->state == SPARE || s->state == GONE)
 			sfree(s);
 		else if (s->state == OPEN) {
 			s->err = ENETDOWN;
@@ -335,9 +351,10 @@ void sockserverclose(void)
 		}
 }
 
-int sockctlpoll(void)
+int sockctlpoll(struct file *f)
 {
-	return attn ? POLLIN : 0;
+	int i = srvof(f);
+	return i >= 0 && attn[i] ? POLLIN : 0;
 }
 
 /* sock(op, fd or socket, buf, n, addr or arg, flags) */
@@ -347,17 +364,18 @@ long s_sock(u16 *a)
 	struct sock *s = 0, *made;
 	u16 op = a[0], n = a[3], h[5], k;
 	u32 pa = 0, apa = 0;
-	int r, fd;
+	int r, fd, i;
 
 	if (n > 30720u)
 		return -EINVAL;
 	if (a[2] && !(pa = upa(a[2], n)))
 		return -EFAULT;
 	if (op < SOCK_SERVE) {		/* asked by a socket's owner */
-		if (op == SOCK_NEW) {	/* a[1]: SF_DGRAM or 0; buf: request */
-			if (!server)
+		if (op == SOCK_NEW) {	/* a[1]: SF_DGRAM, server << 8; buf: request */
+			i = a[1] >> 8;
+			if (i >= NSRV || !server[i])
 				return -ENETDOWN;
-			if (!(s = salloc(OPEN)))
+			if (!(s = salloc(OPEN, i)))
 				return -ENOBUFS;
 			s->flags = a[1] & SF_DGRAM;
 			if ((fd = newfd(s)) < 0)
@@ -401,10 +419,12 @@ long s_sock(u16 *a)
 		}
 		return -EINVAL;
 	}
-	if (op == SOCK_SERVE) {
+	if (op == SOCK_SERVE) {		/* a[4]: which server */
 		if (cur->euid)
 			return -EPERM;
-		if (server)
+		if ((i = a[4]) >= NSRV)
+			return -EINVAL;
+		if (server[i])
 			return -EBUSY;
 		if (!(f = falloc()))
 			return -ENFILE;
@@ -416,23 +436,23 @@ long s_sock(u16 *a)
 			return -EMFILE;
 		}
 		cur->of[fd] = f;
-		server = f;
+		server[i] = f;
 		return fd;
 	}
-	if (!f || f != server)
+	if ((i = srvof(f)) < 0)
 		return -EBADF;
 	if (op == SOCK_EVENTS) {	/* which sockets want attention */
-		h[0] = attn;
-		attn = 0;
+		h[0] = attn[i];
+		attn[i] = 0;
 		return (long)h[0];
 	}
 	if (op == SOCK_SPARE) {		/* a[4]: SF_DGRAM or 0 */
-		if (!(s = salloc(SPARE)))
+		if (!(s = salloc(SPARE, i)))
 			return -ENOBUFS;
 		s->flags = a[4] & SF_DGRAM;
 		return SN(s);
 	}
-	if (a[4] >= NSOCK || (s = &sock[a[4]])->state == FREE)
+	if (a[4] >= NSOCK || (s = &sock[a[4]])->state == FREE || s->srv != i)
 		return -EINVAL;
 	r = 0;
 	switch (op) {

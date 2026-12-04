@@ -8,6 +8,8 @@
 #include <netdb.h>
 #include <poll.h>
 #include <sys/sockreq.h>
+#include <sys/dnreq.h>
+#include <netdnet/dn.h>
 #include <sys/ioctl.h>
 #include <net/if.h>
 #include <stdarg.h>
@@ -83,11 +85,14 @@ int socket(int domain, int type, int proto)
 	q.a = domain;
 	q.b = t;
 	q.c = proto;
-	if (domain != AF_INET) {
+	if (domain == AF_DECnet)	/* dnetd's: messages are records */
+		fd = sock(SOCK_NEW, (t == SOCK_SEQPACKET ? SF_DGRAM : 0) | SRV_DECNET << 8, &q, QHEAD);
+	else if (domain != AF_INET) {
 		errno = EAFNOSUPPORT;
 		return -1;
-	}
-	if ((fd = sock(SOCK_NEW, t == SOCK_STREAM ? 0 : SF_DGRAM, &q, QHEAD)) < 0)
+	} else
+		fd = sock(SOCK_NEW, t == SOCK_STREAM ? 0 : SF_DGRAM, &q, QHEAD);
+	if (fd < 0)
 		return -1;
 	if (type & SOCK_NONBLOCK)
 		fcntl(fd, F_SETFL, O_NONBLOCK);
@@ -104,6 +109,22 @@ int socketpair(int d, int t, int p, int *sv)
 static int addrreq(int fd, int op, int a, const struct sockaddr *sa, socklen_t len)
 {
 	struct sockreq q;
+	if (sa && sa->sa_family == AF_DECnet) {
+		const struct sockaddr_dn *d = (const struct sockaddr_dn *)sa;
+		struct dnreq r;
+		if (len < sizeof *d || d->sdn_objnamel > DN_MAXOBJL) {
+			errno = EINVAL;
+			return -1;
+		}
+		memset(&r, 0, sizeof r);
+		r.op = op;
+		r.a = a;
+		r.u.sa.node = d->sdn_add.a_addr[0] | d->sdn_add.a_addr[1] << 8;
+		r.u.sa.objnum = d->sdn_objnum;
+		r.u.sa.namel = d->sdn_objnamel;
+		memcpy(r.u.sa.name, d->sdn_objname, d->sdn_objnamel);
+		return sock(SOCK_ASK, fd, &r, QHEAD + sizeof r.u.sa, 0, 0);
+	}
 	if (!sa || len < 8) {
 		errno = EINVAL;
 		return -1;
@@ -132,12 +153,28 @@ int listen(int fd, int backlog)
 	return ask(fd, &q, QHEAD, 0) < 0 ? -1 : 0;
 }
 
-/* Fill a sockaddr_in from the 8 bytes netd sends. */
+/* Fill a sockaddr_in from the 8 bytes netd sends, or a sockaddr_dn from
+ * dnetd's family and struct dnsa. */
 static void outaddr(const void *sa, struct sockaddr *to, socklen_t *len)
 {
 	struct sockaddr_in a;
 	if (!to || !len)
 		return;
+	if (*(const u16 *)sa == AF_DECnet) {
+		const struct dnsa *s = (const struct dnsa *)((const u16 *)sa + 1);
+		struct sockaddr_dn d;
+		memset(&d, 0, sizeof d);
+		d.sdn_family = AF_DECnet;
+		d.sdn_objnum = s->objnum;
+		d.sdn_objnamel = s->namel;
+		memcpy(d.sdn_objname, s->name, s->namel);
+		d.sdn_add.a_len = 2;
+		d.sdn_add.a_addr[0] = s->node;
+		d.sdn_add.a_addr[1] = s->node >> 8;
+		memcpy(to, &d, *len < sizeof d ? *len : sizeof d);
+		*len = sizeof d;
+		return;
+	}
 	memset(&a, 0, sizeof a);
 	memcpy(&a, sa, 8);
 	a.sin_family = AF_INET;
@@ -147,7 +184,7 @@ static void outaddr(const void *sa, struct sockaddr *to, socklen_t *len)
 
 int accept4(int fd, struct sockaddr *sa, socklen_t *len, int flags)
 {
-	union { struct sockreq q; struct sa r; } u;
+	union { struct sockreq q; u16 r[12]; } u;
 	int n;
 	u.q.op = Q_ACCEPT;
 	u.q.a = nonblocking(fd);
@@ -170,7 +207,7 @@ int shutdown(int fd, int how)
 
 static int name(int fd, int peer, struct sockaddr *sa, socklen_t *len)
 {
-	union { struct sockreq q; struct sa r; } u;
+	union { struct sockreq q; u16 r[12]; } u;
 	u.q.op = Q_NAME;
 	u.q.a = peer;
 	if (ask(fd, &u.q, QHEAD, sizeof u.r) < 0)
@@ -181,9 +218,79 @@ static int name(int fd, int peer, struct sockaddr *sa, socklen_t *len)
 int getsockname(int fd, struct sockaddr *sa, socklen_t *len) { return name(fd, 0, sa, len); }
 int getpeername(int fd, struct sockaddr *sa, socklen_t *len) { return name(fd, 1, sa, len); }
 
+/* DECnet's options carry data both ways. */
+static int dnsetopt(int fd, int opt, const void *v, socklen_t len)
+{
+	struct dnreq r;
+	const struct accessdata_dn *a = v;
+	int n = 0;
+	memset(&r, 0, sizeof r);
+	r.op = Q_SETOPT;
+	r.a = SOL_DECNET;
+	r.b = opt;
+	if (opt == DSO_CONACCESS) {
+		if (!v || len < sizeof *a || a->acc_userl > DN_MAXACCL || a->acc_passl > DN_MAXACCL ||
+		    a->acc_accl > DN_MAXACCL) {
+			errno = EINVAL;
+			return -1;
+		}
+		r.u.data[n++] = a->acc_userl;
+		memcpy(r.u.data + n, a->acc_user, a->acc_userl);
+		n += a->acc_userl;
+		r.u.data[n++] = a->acc_passl;
+		memcpy(r.u.data + n, a->acc_pass, a->acc_passl);
+		n += a->acc_passl;
+		r.u.data[n++] = a->acc_accl;
+		memcpy(r.u.data + n, a->acc_acc, a->acc_accl);
+		n += a->acc_accl;
+	} else if (opt == DSO_CONDATA || opt == DSO_DISDATA) {
+		if (!v || len < sizeof(struct optdata_dn)) {
+			errno = EINVAL;
+			return -1;
+		}
+		memcpy(r.u.data, v, n = sizeof(struct optdata_dn));
+	} else
+		r.c = v && len >= sizeof(int) ? *(const int *)v : 0;
+	return sock(SOCK_ASK, fd, &r, QHEAD + n, 0, 0) < 0 ? -1 : 0;
+}
+
+static int dngetopt(int fd, int opt, void *v, socklen_t *len)
+{
+	struct dnreq r;
+	struct accessdata_dn a;
+	u8 *d = (u8 *)&r;		/* the reply comes back over the request */
+	int n;
+	memset(&r, 0, sizeof r);
+	r.op = Q_GETOPT;
+	r.a = SOL_DECNET;
+	r.b = opt;
+	if ((n = sock(SOCK_ASK, fd, &r, QHEAD, 0, sizeof r)) < 0)
+		return -1;
+	if (opt == DSO_CONACCESS) {
+		memset(&a, 0, sizeof a);
+		memcpy(a.acc_user, d + 1, a.acc_userl = d[0]);
+		d += 1 + d[0];
+		memcpy(a.acc_pass, d + 1, a.acc_passl = d[0]);
+		d += 1 + d[0];
+		memcpy(a.acc_acc, d + 1, a.acc_accl = d[0]);
+		v && len ? memcpy(v, &a, *len < sizeof a ? *len : sizeof a) : 0;
+		if (len)
+			*len = sizeof a;
+	} else if (opt == DSO_ACCEPTMODE) {
+		if (v && len && *len >= sizeof(int))
+			*(int *)v = n, *len = sizeof(int);
+	} else if (v && len) {
+		memcpy(v, d, (socklen_t)n < *len ? (socklen_t)n : *len);
+		*len = n;
+	}
+	return 0;
+}
+
 int setsockopt(int fd, int level, int opt, const void *v, socklen_t len)
 {
 	struct sockreq q;
+	if (level == SOL_DECNET)
+		return dnsetopt(fd, opt, v, len);
 	q.op = Q_SETOPT;
 	q.a = level;
 	q.b = opt;
@@ -195,6 +302,8 @@ int getsockopt(int fd, int level, int opt, void *v, socklen_t *len)
 {
 	struct sockreq q;
 	int r;
+	if (level == SOL_DECNET)
+		return dngetopt(fd, opt, v, len);
 	q.op = Q_GETOPT;
 	q.a = level;
 	q.b = opt;

@@ -26,7 +26,11 @@ struct xuregs { u16 csr0, csr1, csr2, csr3; };
 #define PDMD 010
 #define STOP 017
 #define FC_RDPA 2
+#define FC_WPA 5
+#define FC_WMAL 7
 #define FC_WRF 011
+#define FC_WMODE 015
+#define MODE_ENAL 040000	/* all multicast frames: DECnet's among them */
 
 #define OWN 0100000
 #define ERRS 040000
@@ -48,7 +52,7 @@ struct xuregs { u16 csr0, csr1, csr2, csr3; };
 
 static u16 click;
 static u32 pa;
-static u8 mac[6];
+static u8 mac[6], dmac[6];	/* the address, and the card's own */
 static u16 txn, rxn;
 static volatile u8 starved;
 static u32 nrx, ntx, nerr;
@@ -116,7 +120,29 @@ static int start(void)
 		return -EIO;
 	}
 	get(mac, PCB + 2, 6);
+	memcpy(dmac, mac, 6);
 	return 0;
+}
+
+/* A new address, as DECnet wants (AA-00-04-00 and the node), or 0s for the
+ * card's own.  Kept across closes and opens until unloaded. */
+static int setmac(const u8 *m)
+{
+	u16 p[4];
+	int i;
+	for (i = 0; i < 6 && !m[i]; i++)
+		;
+	memcpy(mac, i == 6 ? dmac : m, 6);
+	if (!users)
+		return 0;		/* given when the card starts */
+	XU->csr0 = 0;			/* interrupts off: a write that changes INTE */
+	p[0] = FC_WPA;			/* gives no command */
+	memcpy(&p[1], mac, 6);
+	put(PCB, p, 8);
+	if (!(i = cmd(GETCMD)))
+		i = func(FC_WMAL, 0, 0);	/* simh applies an address only with a list */
+	XU->csr0 = INTE;
+	return i;
 }
 
 static void stop(void)
@@ -160,7 +186,11 @@ static int cardopen(void)
 	u[5] = NRX;
 	put(UDB, u, 12);
 	txn = rxn = starved = 0;
-	if ((err = func(FC_WRF, UBA + UDB, 0)) || (err = cmd(START)))
+	if ((err = func(FC_WRF, UBA + UDB, 0)) || (err = func(FC_WMODE, MODE_ENAL, 0)))
+		return err;
+	put(PCB, (u16[4]){ FC_WPA }, 2);	/* the address, which may be DECnet's */
+	put(PCB + 2, mac, 6);
+	if ((err = cmd(GETCMD)) || (err = func(FC_WMAL, 0, 0)) || (err = cmd(START)))
 		return err;
 	XU->csr0 = INTE;		/* changing INTE gives no command */
 	return 0;
@@ -341,4 +371,4 @@ static void info(struct modinfo *m)
 	m->open = users;
 }
 
-const struct module module = { "xu", start, stop, intr, open, close, read, write, ready, info };
+const struct module module = { "xu", start, stop, intr, open, close, read, write, ready, info, setmac };
