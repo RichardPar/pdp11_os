@@ -15,7 +15,7 @@ failure. Commands marked *(root)* refuse other users or need root's files.
 | [Network hardware](#network-hardware) | `modload modunload lsmod ether` |
 | [TCP/IP](#tcpip) | `netd telnetd httpd ifconfig ping host ntpdate nc` |
 | [DECnet](#decnet) | `dnetd nmld ncp loop dndir dntype dncopy dndel dnrename sethost ctermd fald` |
-| [X programs](#x-programs) | `xclock xterm` |
+| [X programs](#x-programs) | `xclock xdesk xterm` |
 | [Test programs](#test-programs) | `stress cctest` |
 
 Alphabetically: [`[`](#test), [`cat`](#cat), [`cctest`](#test-programs),
@@ -613,6 +613,19 @@ window's size; closing the window ends it.
     xclock -d PNW::0 &
 
 ![xclock, run on the PDP-11, in a window on Linux](images/xclock.png)
+
+### xdesk
+`xdesk [-d NODE::n]`
+The desktop, 640 by 440: a clock, gauges for memory, the root disk and processor load, the
+newest processes, who is logged in and the network addresses. The icons down
+the side light up under the pointer: Terminal and Clock start `xterm` and
+`xclock` on the same display, and Halt halts the system when clicked twice
+(Terminal and Halt for root). Files does nothing yet. Close the window to end
+it; programs it started carry on.
+
+    xdesk -d PNW::0 &
+
+![The desktop](images/xdesk.png)
 
 ### xterm *(root)*
 `xterm [-d NODE::n] [-fn font]`

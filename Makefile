@@ -82,7 +82,7 @@ $O/liblwip.a: $(LWIPOBJ)
 $O/cmd/netd: $O/cmd/netd.o $O/lib/crt/crt0.o $O/liblwip.a $O/libc.a
 	$(LD) -z -Ttext 0 -e _start -s -o $@ $O/lib/crt/crt0.o $< $O/liblwip.a $O/libc.a $(LIBGCC)
 # X clients, with lib/xlib
-XCMDS := xclock xterm
+XCMDS := xclock xterm xdesk
 $(XCMDS:%=$O/cmd/%): $O/cmd/%: $O/cmd/%.o $O/lib/xlib/xlib.o $O/lib/crt/crt0.o $O/libc.a
 	$(LD) -z -Ttext 0 -e _start -s -o $@ $O/lib/crt/crt0.o $< $O/lib/xlib/xlib.o $O/libc.a $(LIBGCC)
 

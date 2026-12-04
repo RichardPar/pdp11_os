@@ -1,22 +1,8 @@
 /* xclock [-d NODE::n] - an analogue clock in a window on another node's X
  * server.  The display is also taken from $DISPLAY.  Close the window, or
- * ^C, to end it.  No floating point: a table of sines, 16384 for one. */
+ * ^C, to end it.  No floating point. */
 #include <xlib.h>
 #include <time.h>
-
-static const short sine[16] = {
-	0, 1713, 3406, 5063, 6664, 8192, 9630, 10963, 12176, 13255,
-	14189, 14968, 15582, 16026, 16294, 16384
-};
-
-/* the sine of i sixtieths of a turn */
-static int sin60(int i)
-{
-	i %= 60;
-	if (i >= 30)
-		return -sin60(i - 30);
-	return sine[i > 15 ? 30 - i : i];
-}
 
 static struct xdisplay d;
 static XID win, face, hands, second, erase, paper;
@@ -27,8 +13,8 @@ static void point(short *p, int i, int r)
 {
 	int radius = (width < height ? width : height) / 2 - 4;
 	long len = (long)(radius < 10 ? 10 : radius) * r / 100;
-	p[0] = width / 2 + (int)(len * sin60(i) / 16384);
-	p[1] = height / 2 - (int)(len * sin60(i + 15) / 16384);
+	p[0] = width / 2 + (int)(len * xsin60(i) / 16384);
+	p[1] = height / 2 - (int)(len * xsin60(i + 15) / 16384);
 }
 
 static void hand(XID gc, int at, int length, int half)

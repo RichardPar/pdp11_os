@@ -22,6 +22,8 @@ struct xfont {
 /* event types */
 #define X_KeyPress 2
 #define X_ButtonPress 4
+#define X_MotionNotify 6
+#define X_LeaveNotify 8
 #define X_Expose 12
 #define X_ConfigureNotify 22
 #define X_ClientMessage 33
@@ -36,6 +38,7 @@ struct xevent {
 	int count;		/* Expose: how many more follow */
 	int code;		/* KeyPress, ButtonPress: which */
 	int state;		/* KeyPress: modifiers, X_Shift etc. */
+	int x, y;		/* ButtonPress, MotionNotify: where */
 	int closed;		/* ClientMessage: the window is to be closed */
 };
 
@@ -45,9 +48,17 @@ XID xcolor(struct xdisplay *, unsigned r, unsigned g, unsigned b, XID fallback);
 XID xwindow(struct xdisplay *, int w, int h, XID background, const char *title);
 XID xgc(struct xdisplay *, XID win, XID foreground, int linewidth);
 void xclear(struct xdisplay *, XID win);
+/* Also report the pointer moving in the window, and leaving it. */
+void xpointer(struct xdisplay *, XID win);
 void xlines(struct xdisplay *, XID win, XID gc, const short *xy, int nsegments);
 void xpolygon(struct xdisplay *, XID win, XID gc, const short *xy, int npoints);
 void xflush(struct xdisplay *);
+/* Change a context's colours; filled rectangles and circles. */
+void xcolors(struct xdisplay *, XID gc, XID foreground, XID background);
+void xfill(struct xdisplay *, XID win, XID gc, int x, int y, int w, int h);
+void xdisc(struct xdisplay *, XID win, XID gc, int x, int y, int diameter);
+/* The sine of i sixtieths of a turn, 16384 for one. */
+int xsin60(int i);
 /* A server font, assumed to be of one width, and text in it. */
 void xfont(struct xdisplay *, struct xfont *, const char *name);
 XID xtextgc(struct xdisplay *, XID win, XID foreground, XID background, struct xfont *);

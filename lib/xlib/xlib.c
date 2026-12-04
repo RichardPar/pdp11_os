@@ -6,8 +6,10 @@
 #include <sys/socket.h>
 #include <netdnet/dn.h>
 
-static u8 out[512];
+static u8 out[2048];		/* a second's drawing, in few messages */
 static int nout;
+#define EVENTS 0x28005L		/* key, button, exposure, structure */
+
 static XID wm_protocols, wm_delete;
 static u16 keys[256][2];		/* unshifted and shifted, low 16 bits */
 
@@ -204,7 +206,7 @@ XID xwindow(struct xdisplay *d, int w, int h, XID background, const char *title)
 	p16(p + 22, 1);				/* InputOutput */
 	p32(p + 28, 0x802);			/* background pixel, event mask */
 	p32(p + 32, background);
-	p32(p + 36, 0x28005);			/* key, button, exposure, structure */
+	p32(p + 36, EVENTS);
 	property(d, win, 39, 31, 8, title, strlen(title));	/* WM_NAME, STRING */
 	p32(del, wm_delete);
 	property(d, win, wm_protocols, 4, 32, del, 4);		/* ATOM */
@@ -284,6 +286,11 @@ int xnext(struct xdisplay *d, struct xevent *e, int ms)
 	} else if (e->type == X_KeyPress || e->type == X_ButtonPress) {
 		e->code = b[1];
 		e->state = g16(b + 28);
+		e->x = (short)g16(b + 24);
+		e->y = (short)g16(b + 26);
+	} else if (e->type == X_MotionNotify) {
+		e->x = (short)g16(b + 24);
+		e->y = (short)g16(b + 26);
 	}
 	else if (e->type == X_ClientMessage)
 		e->closed = g32(b + 8) == wm_protocols && g32(b + 12) == wm_delete;
@@ -363,4 +370,59 @@ unsigned xkeysym(struct xdisplay *d, int code, int state)
 	if (s >= 'a' && s <= 'z' && state & (X_Shift | X_Lock))
 		s -= 'a' - 'A';
 	return s;
+}
+
+void xcolors(struct xdisplay *d, XID gc, XID foreground, XID background)
+{
+	u8 *p = request(d, 56, 0, 20);		/* ChangeGC */
+	p32(p + 4, gc);
+	p32(p + 8, 0xc);
+	p32(p + 12, foreground);
+	p32(p + 16, background);
+}
+
+void xfill(struct xdisplay *d, XID win, XID gc, int x, int y, int w, int h)
+{
+	u8 *p;
+	if (w <= 0 || h <= 0)
+		return;
+	p = request(d, 70, 0, 20);		/* PolyFillRectangle */
+	p32(p + 4, win);
+	p32(p + 8, gc);
+	p16(p + 12, x);
+	p16(p + 14, y);
+	p16(p + 16, w);
+	p16(p + 18, h);
+}
+
+void xdisc(struct xdisplay *d, XID win, XID gc, int x, int y, int diameter)
+{
+	u8 *p = request(d, 71, 0, 24);		/* PolyFillArc */
+	p32(p + 4, win);
+	p32(p + 8, gc);
+	p16(p + 12, x);
+	p16(p + 14, y);
+	p16(p + 16, diameter);
+	p16(p + 18, diameter);
+	p16(p + 22, 360 * 64);
+}
+
+int xsin60(int i)
+{
+	static const short sine[16] = {
+		0, 1713, 3406, 5063, 6664, 8192, 9630, 10963, 12176, 13255,
+		14189, 14968, 15582, 16026, 16294, 16384
+	};
+	i %= 60;
+	if (i >= 30)
+		return -xsin60(i - 30);
+	return sine[i > 15 ? 30 - i : i];
+}
+
+void xpointer(struct xdisplay *d, XID win)
+{
+	u8 *p = request(d, 2, 0, 16);		/* ChangeWindowAttributes */
+	p32(p + 4, win);
+	p32(p + 8, 0x800);			/* the event mask */
+	p32(p + 12, EVENTS | 0x60);		/* motion, leave */
 }
