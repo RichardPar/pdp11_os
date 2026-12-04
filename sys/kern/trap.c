@@ -2,6 +2,7 @@
 
 u32 now;
 volatile u16 ticks, tickhi;	/* tickhi: ticks has wrapped */
+volatile u8 subsec;		/* ticks into the second of now */
 
 void trap(struct frame *);
 
@@ -19,7 +20,9 @@ void clock(struct frame *f)
 		cur->ticks++;
 	if (ticks % 6 == 0)
 		resched = 1;
-	if (ticks % HZ == 0) {
+	/* counted apart: ticks wraps at a number HZ does not divide */
+	if (++subsec == HZ) {
+		subsec = 0;
 		now++;
 		dzpoll();
 		for (p = proc; p < proc + NPROC; p++)

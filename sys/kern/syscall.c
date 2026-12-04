@@ -292,7 +292,7 @@ static long s_clock(u16 *a)
 	u16 s = spl(0340);
 	if (a[0] == CLOCK_REALTIME) {
 		t.tv_sec = now;
-		tk = ticks % HZ;
+		tk = subsec;
 	} else {
 		tk = (u32)tickhi << 16 | ticks;
 		t.tv_sec = tk / HZ;

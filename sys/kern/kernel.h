@@ -83,6 +83,7 @@ struct proc {
 extern struct proc proc[NPROC], *cur;
 extern u32 now;
 extern volatile u16 ticks, tickhi;
+extern volatile u8 subsec;
 extern u8 resched;
 
 /* blk counts from FSBASE; earlier blocks of a disk wrap below zero. */
