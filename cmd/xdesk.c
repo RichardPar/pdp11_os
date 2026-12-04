@@ -1,7 +1,7 @@
 /* xdesk [-d NODE::n] - the desktop: a front panel in a window on another
  * node's X server.  It shows what the status page does.  Only what has
- * changed is drawn again.  The icons start xterm and xclock, and halt the system
- * on a second click.  The display is also taken from $DISPLAY. */
+ * changed is drawn again.  The icons start xterm, xclock
+ * and xfilemanager, and halt the system on a second click.  The display is also taken from $DISPLAY. */
 #include <xlib.h>
 #include <time.h>
 #include <signal.h>
@@ -304,11 +304,7 @@ static void click(int n)
 {
 	if (n < 0)
 		return;
-	if (n == 2) {
-		tell("no file browser yet");
-		return;
-	}
-	if (n != 1 && getuid()) {
+	if ((n == 0 || n == 3) && getuid()) {
 		tell("only root may do that");
 		return;
 	}
@@ -318,6 +314,9 @@ static void click(int n)
 	} else if (n == 1) {
 		tell("starting a clock...");
 		start("/bin/xclock", 1);
+	} else if (n == 2) {
+		tell("starting the file manager...");
+		start("/bin/xfilemanager", 1);
 	} else if (!sure) {
 		sure = 1;
 		tell("click Halt again to halt");

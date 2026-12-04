@@ -82,9 +82,10 @@ $O/liblwip.a: $(LWIPOBJ)
 $O/cmd/netd: $O/cmd/netd.o $O/lib/crt/crt0.o $O/liblwip.a $O/libc.a
 	$(LD) -z -Ttext 0 -e _start -s -o $@ $O/lib/crt/crt0.o $< $O/liblwip.a $O/libc.a $(LIBGCC)
 # X clients, with lib/xlib
-XCMDS := xclock xterm xdesk
-$(XCMDS:%=$O/cmd/%): $O/cmd/%: $O/cmd/%.o $O/lib/xlib/xlib.o $O/lib/crt/crt0.o $O/libc.a
-	$(LD) -z -Ttext 0 -e _start -s -o $@ $O/lib/crt/crt0.o $< $O/lib/xlib/xlib.o $O/libc.a $(LIBGCC)
+XCMDS := xclock xterm xdesk xfilemanager xviewer xedit
+XOBJ := $O/lib/xlib/xlib.o $O/lib/xlib/xui.o
+$(XCMDS:%=$O/cmd/%): $O/cmd/%: $O/cmd/%.o $(XOBJ) $O/lib/crt/crt0.o $O/libc.a
+	$(LD) -z -Ttext 0 -e _start -s -o $@ $O/lib/crt/crt0.o $< $(XOBJ) $O/libc.a $(LIBGCC)
 
 $O/cmd/%: $O/cmd/%.o $O/lib/crt/crt0.o $O/libc.a
 	$(LD) -z -Ttext 0 -e _start -s -o $@ $O/lib/crt/crt0.o $< $O/libc.a $(LIBGCC)

@@ -1,4 +1,4 @@
-/* xterm [-d NODE::n] [-fn font] - a shell in a window on another node's X
+/* xterm [-d NODE::n] [-fn font] [-e program arg...] - a shell in a window on another node's X
  * server: an 80 by 24 VT100, as much of one as the programs here use.  The
  * display is also taken from $DISPLAY.  Root only, as the terminals are. */
 #include <xlib.h>
@@ -218,8 +218,8 @@ static void key(const struct xevent *e)
 	write(pty, &c, 1);
 }
 
-/* The shell, on the other end of a terminal. */
-static int shell(void)
+/* The shell, or the command given, on the other end of a terminal. */
+static int shell(char **command)
 {
 	char *line, *sh = getenv("SHELL"), *av[2];
 	int fd, pid;
@@ -254,7 +254,11 @@ static int shell(void)
 	setenv("TERM", "vt100", 1);
 	av[0] = "-sh";
 	av[1] = 0;
-	execv(sh, av);
+	if (command) {
+		execvp(command[0], command);
+		sh = command[0];
+	} else
+		execv(sh, av);
 	perror(sh);
 	_exit(1);
 }
@@ -264,6 +268,7 @@ int main(int argc, char **argv)
 	const char *display = getenv("DISPLAY"), *name = "9x15";
 	struct pollfd p[2];
 	struct xevent e;
+	char **command = 0;
 	u8 b[128];
 	int i, n, r, got;
 
@@ -272,10 +277,14 @@ int main(int argc, char **argv)
 			display = argv[i + 1];
 		else if (!strcmp(argv[i], "-fn"))
 			name = argv[i + 1];
-		else
+		else if (!strcmp(argv[i], "-e")) {
+			command = argv + i + 1;
+			i = argc;
+			break;
+		} else
 			break;
 	if (i != argc) {
-		fprintf(stderr, "usage: xterm [-d NODE::n] [-fn font]\n");
+		fprintf(stderr, "usage: xterm [-d NODE::n] [-fn font] [-e program arg...]\n");
 		return 2;
 	}
 	if (!display) {
@@ -291,7 +300,7 @@ int main(int argc, char **argv)
 	xopen(&d, display);
 	xfont(&d, &font, name);
 	xkeymap(&d);
-	if (shell() < 0)
+	if (shell(command) < 0)
 		return 1;
 	memset(cell, ' ', sizeof cell);
 	win = xwindow(&d, COLS * font.width + 2 * MARGIN, ROWS * font.height + 2 * MARGIN,

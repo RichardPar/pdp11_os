@@ -39,6 +39,7 @@ struct xevent {
 	int code;		/* KeyPress, ButtonPress: which */
 	int state;		/* KeyPress: modifiers, X_Shift etc. */
 	int x, y;		/* ButtonPress, MotionNotify: where */
+	unsigned long time;	/* ButtonPress: the server's, in ms */
 	int closed;		/* ClientMessage: the window is to be closed */
 };
 

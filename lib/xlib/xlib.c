@@ -288,6 +288,7 @@ int xnext(struct xdisplay *d, struct xevent *e, int ms)
 		e->state = g16(b + 28);
 		e->x = (short)g16(b + 24);
 		e->y = (short)g16(b + 26);
+		e->time = g32(b + 4);
 	} else if (e->type == X_MotionNotify) {
 		e->x = (short)g16(b + 24);
 		e->y = (short)g16(b + 26);

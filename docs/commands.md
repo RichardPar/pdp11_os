@@ -15,7 +15,7 @@ failure. Commands marked *(root)* refuse other users or need root's files.
 | [Network hardware](#network-hardware) | `modload modunload lsmod ether` |
 | [TCP/IP](#tcpip) | `netd telnetd httpd ifconfig ping host ntpdate nc` |
 | [DECnet](#decnet) | `dnetd nmld ncp loop dndir dntype dncopy dndel dnrename sethost ctermd fald` |
-| [X programs](#x-programs) | `xclock xdesk xterm` |
+| [X programs](#x-programs) | `xclock xdesk xedit xfilemanager xterm xviewer` |
 | [Test programs](#test-programs) | `stress cctest` |
 
 Alphabetically: [`[`](#test), [`cat`](#cat), [`cctest`](#test-programs),
@@ -619,17 +619,47 @@ window's size; closing the window ends it.
 The desktop, 640 by 440: a clock, gauges for memory, the root disk and processor load, the
 newest processes, who is logged in and the network addresses. The icons down
 the side light up under the pointer: Terminal and Clock start `xterm` and
-`xclock` on the same display, and Halt halts the system when clicked twice
-(Terminal and Halt for root). Files does nothing yet. Close the window to end
+`xclock` on the same display, Files starts `xfilemanager`, and Halt halts the
+system when clicked twice (Terminal and Halt for root). Close the window to end
 it; programs it started carry on.
 
     xdesk -d PNW::0 &
 
 ![The desktop](images/xdesk.png)
 
+### xfilemanager
+`xfilemanager [-d NODE::n] [directory]`
+Files in a window. Click to select; double-click to open: a directory is
+entered, a file opens in `xviewer`. The buttons are Up, Home, View, Edit
+(`xedit`), New folder, Rename (files only) and Delete, which asks for a second
+click and removes only files and empty directories. Rename never replaces a
+file that is there. The wheel and scroll bar scroll; keys are the arrows, Page
+Up/Down, Home, End, Return, Backspace (up) and Delete. Up to 400 names of a
+directory are shown.
+
+![xfilemanager](images/xfilemanager.png)
+
+### xviewer
+`xviewer [-d NODE::n] file`
+Read a file of any size: as text, or in hex if it is not text. `/` or Find
+searches text and `n` goes to the next; `h` or Hex changes between the two; the
+arrows move up, down and sideways; `q` or Close ends it.
+
+![xviewer showing a program in hex](images/xviewer.png)
+
+### xedit
+`xedit [-d NODE::n] [file]`
+A text editor. Click to place the cursor. ^S saves, ^F finds and ^G finds
+again, ^K cuts a line (again to take more), ^V or ^U pastes, ^Q quits; there
+are buttons too. Quitting or closing the window with changes unsaved asks a
+second time. It takes whole text files of up to 30,000 bytes and refuses
+others, so that saving cannot spoil them. There is no undo.
+
+![xedit](images/xedit.png)
+
 ### xterm *(root)*
-`xterm [-d NODE::n] [-fn font]`
-A shell in a window: an 80 by 24 VT100, enough of one for the shell, `edit`
+`xterm [-d NODE::n] [-fn font] [-e program arg...]`
+A shell in a window, or with `-e` the program given: an 80 by 24 VT100, enough of one for the shell, `edit`
 and `more`. The shell is `$SHELL`. Typing, the arrows, Home, End, Page
 Up/Down and Ctrl keys work. The font is a fixed-width X server font, `9x15`
 unless `-fn` says otherwise. Closing the window hangs the shell up; the
