@@ -41,7 +41,8 @@ int gtty(int), stty(int, int);
 
 /* Foundation messages */
 #define F_BIND 1
-#define F_UNBIND 3
+#define F_UNBIND 2
+#define F_REBIND 3		/* PathNoWorks's unbind */
 #define F_BIND_ACCEPT 4
 #define F_ENTER_MODE 5
 #define F_EXIT_MODE 6
@@ -727,6 +728,7 @@ static void fromhost(const u8 *m, int n)
 		tohost(accept, sizeof accept);
 		break;
 	case F_UNBIND:
+	case F_REBIND:
 		unbound = 1;
 		break;
 	case F_ENTER_MODE:

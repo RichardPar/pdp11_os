@@ -14,13 +14,13 @@ failure. Commands marked *(root)* refuse other users or need root's files.
 | [Disks](#disks) | `mount umount df mkfs fsck` |
 | [Network hardware](#network-hardware) | `modload modunload lsmod ether` |
 | [TCP/IP](#tcpip) | `netd telnetd ifconfig ping host ntpdate nc` |
-| [DECnet](#decnet) | `dnetd ncp loop dndir dntype dncopy dndel dnrename sethost` |
+| [DECnet](#decnet) | `dnetd ncp loop dndir dntype dncopy dndel dnrename sethost ctermd` |
 | [Test programs](#test-programs) | `stress cctest` |
 
 Alphabetically: [`[`](#test), [`cat`](#cat), [`cctest`](#test-programs),
 [`chmod`](#chmod), [`chown`](#chown), [`cp`](#cp-mv), [`cut`](#cut),
 [`date`](#date), [`df`](#df), [`dncopy`](#dncopy), [`dndel`](#dndel), [`dndir`](#dndir), [`dnetd`](#dnetd),
-[`dnrename`](#dnrename), [`dntype`](#dntype), [`echo`](#echo),
+[`ctermd`](#ctermd), [`dnrename`](#dnrename), [`dntype`](#dntype), [`echo`](#echo),
 [`edit`](#edit), [`env`](#env), [`ether`](#ether), [`expr`](#expr),
 [`find`](#find), [`fsck`](#fsck), [`getty`](#init-getty-login),
 [`grep`](#grep), [`halt`](#halt), [`head`](#head-tail), [`host`](#host),
@@ -509,6 +509,18 @@ every CTERM message to a file in hex. **Ctrl-] q** ends the session from this
 end; Ctrl-] twice sends a Ctrl-].
 
     sethost vaxxy
+
+### ctermd
+`ctermd [-f]` *(root)*
+Logins from other nodes: `SET HOST PDPOS` from VMS, `pnw-sethost PDPOS`
+from PathNoWorks, `sethost` from another pdp11_os. Start it after `dnetd`:
+`modload /lib/xu.mod && dnetd && netd && ctermd`. It listens on object 42
+(CTERM), and gives each connection a pseudo terminal with a login, as
+`telnetd` does. The terminal sends what is typed a character at a time,
+and echo and line editing are done here, so it behaves as a terminal
+attached to this system. Logging out returns the user to the other node.
+`-f` stays in the foreground. A node that does not know this one by name
+can use its address: `SET HOST 29.152`.
 
 ## Test programs
 

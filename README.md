@@ -288,7 +288,11 @@ cppdecnet's `dnfal` and has been tried read-only against VMS.
 (object 42); Ctrl-] q leaves. It is tested against cppdecnet's `chost` gate,
 and VMS's login prompt has been reached with it.
 
-Not yet: servers for other nodes to reach this one's files and logins. Phase IV only, as an endnode: no routing, and no
+`ctermd` takes logins the other way: `SET HOST PDPOS` from VMS or
+PathNoWorks gets a login here on a pseudo terminal. The test logs in with
+PathNoWorks's `pnw-sethost` through cppdecnet; VMS has logged in too.
+
+Not yet: a file server for other nodes to reach this one's files. Phase IV only, as an endnode: no routing, and no
 Phase V.
 
 ## Looking at the system

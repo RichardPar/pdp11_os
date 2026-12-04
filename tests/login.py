@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Boot a copy of build/disk.img in simh; log in on the console and several
 DZ11 lines at once; exercise the system; halt; check the filesystem."""
-import os, pty, re, shutil, socket, struct, subprocess, sys, tempfile, time
+import os, pty, re, select, shutil, socket, struct, subprocess, sys, tempfile, time
 
 simh = os.path.abspath(sys.argv[1])
 verbose = '-v' in sys.argv
@@ -1558,6 +1558,54 @@ def falmount(con, fal, odd):
     con.cmd('cd /f; umount /f; cd /', r'^/f: \w', 60)
     con.cmd('umount /f; mount; ls /f', r'^$', 60)
 
+PNWSETHOST = os.environ.get('PNWSETHOST', os.path.expanduser('~/Source/PathNoWorks/build/tools/pnw-sethost/pnw-sethost'))
+
+def ctermd(con, api):
+    """Incoming SET HOST: PathNoWorks's pnw-sethost, through cppdecnet, to ctermd."""
+    con.cmd('ctermd', '^$')
+    if not os.path.exists(PNWSETHOST):
+        print(f'skip pnw-sethost: {PNWSETHOST} not built')
+        return
+    import pty as ptymod
+    pid, fd = ptymod.fork()
+    if pid == 0:
+        os.execv(PNWSETHOST, [PNWSETHOST, '--8bit', '-s', api, 'PDPOS'])
+    got = b''
+    def want(pat, t=60):
+        nonlocal got
+        end = time.time() + t
+        while time.time() < end:
+            m = re.search(pat, got)
+            if m:
+                got = got[m.end():]
+                return True
+            r, _, _ = select.select([fd], [], [], 0.5)
+            if r:
+                try:
+                    got += os.read(fd, 4096)
+                except OSError:
+                    break
+        print(f'pnw-sethost: no {pat!r}; got ...{got[-300:]!r}')
+        return False
+    ok = want(rb'login: ')
+    check('ctermd: pnw-sethost gets a login prompt', ok)
+    if ok:
+        os.write(fd, b'root\r')
+        ok = want(rb'Password:') and (os.write(fd, b'root\r') or True) and want(rb'# ')
+        check('ctermd: and logs in', ok)
+    if ok:
+        os.write(fd, b'echo over cterm; who\r')
+        check('ctermd: commands run, echoed and answered', want(rb'echo over cterm; who\r*\n+over cterm\r*\n(?s:.*)root +ttyp\d'))
+        os.write(fd, b'exit\r')
+        check('ctermd: logging out ends the session', want(rb'DISCONNECTED', 30))
+    try:
+        os.kill(pid, 9)
+        os.waitpid(pid, 0)
+    except OSError:
+        pass
+    os.close(fd)
+    con.cmd('who', r'^(?!(?s:.*)ttyp)')
+
 def sethost(con):
     """CTERM: sethost to cppdecnet's gate, which runs tests/ctermhost.py."""
     con.send('sethost cppnod\r')
@@ -1614,6 +1662,7 @@ node 29.152 PDPOS
 circuit eth-0 Ethernet udp:{rport}:127.0.0.1:{nport} --t3 5
 object --number 17 --name FAL --file {bin}/dnfal --argument {tmp}/fal --argument rw
 chost TEST --file {sys.executable} --argument {os.path.abspath('tests/ctermhost.py')}
+api {tmp}/api.sock
 ''')
     fal = f'{tmp}/fal'
     os.mkdir(fal)
@@ -1653,6 +1702,7 @@ chost TEST --file {sys.executable} --argument {os.path.abspath('tests/ctermhost.
         dapfiles(con, fal, odd)
         sethost(con)
         falmount(con, fal, odd)
+        ctermd(con, f'{tmp}/api.sock')
         out = con.cmd('ncp show executor')
         check('nothing dropped or resent', re.search(r'resent 0 times, dropped 0', out), out)
     finally:
