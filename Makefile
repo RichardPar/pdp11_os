@@ -109,7 +109,7 @@ fresh: all
 # Install the new kernel and programs, keeping accounts and files.
 upgrade: all
 	@[ -f run/disk.img ] || { echo "no run/disk.img yet: use 'make run'" >&2; exit 1; }
-	python3 tools/upgrade.py run/disk.img $O/disk.img
+	python3 tools/upgrade.py $(FORCE) run/disk.img $O/disk.img
 run: run/disk.img
 	@[ ! $O/disk.img -nt run/disk.img ] || echo "note: build is newer than run/disk.img; 'make upgrade' installs it"
 	$(SIMH) $(INI)
@@ -157,7 +157,7 @@ fresh-rl: all
 	cp --sparse=always $O/rlroot.img run/rlroot.img
 upgrade-rl: all
 	@[ -f run/rlroot.img ] || { echo "no run/rlroot.img yet: use 'make run-rl'" >&2; exit 1; }
-	python3 tools/upgrade.py run/rlroot.img $O/rlroot.img
+	python3 tools/upgrade.py $(FORCE) run/rlroot.img $O/rlroot.img
 run-rl: run/rlroot.img
 	$(SIMH) sim/rlboot.ini
 

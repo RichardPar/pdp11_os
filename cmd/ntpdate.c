@@ -59,7 +59,7 @@ int main(int argc, char **argv)
 		fprintf(stderr, "ntpdate: no answer from %s\n", argv[1]);
 		return 1;
 	}
-	t = ((unsigned long)p[40] << 24 | (unsigned long)p[41] << 16 | p[42] << 8 | p[43]) - EPOCH;
+	t = ((unsigned long)p[40] << 24 | (unsigned long)p[41] << 16 | (unsigned)p[42] << 8 | p[43]) - EPOCH;
 	if (p[44] & 0x80)		/* round the fraction */
 		t++;
 	gettimeofday(&tv, 0);

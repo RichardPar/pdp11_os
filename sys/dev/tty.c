@@ -298,11 +298,29 @@ int ttypoll(int m, struct file *f)
 
 int ttyctl(int m, int set, u16 flags)
 {
+	static u8 b[QSZ];
+	struct tty *t = &tty[m];
+	u16 s, i, n;
+
 	if (m >= NTTY)
 		return -ENODEV;
-	if (set)
-		tty[m].flags = flags & (T_ECHO | T_RAW | T_CRMOD);
-	return tty[m].flags;
+	if (set) {
+		s = spl(0340);
+		n = t->flags & T_RAW && !(flags & T_RAW) ? (u8)(t->iw - t->ir) : 0;
+		for (i = 0; i < n; i++)
+			b[i] = IQ(t, t->ir + i);
+		t->flags = flags & (T_ECHO | T_RAW | T_CRMOD);
+		/* Back to cooked: what was typed ahead in raw mode, and not read,
+		 * goes through again as if typed now, so a CR ends a line.  Other
+		 * changes keep the queue as it is. */
+		if (n) {
+			t->iw = t->ic = t->ir;
+			for (i = 0; i < n; i++)
+				ttyinput(m, b[i]);
+		}
+		spl(s);
+	}
+	return t->flags;
 }
 
 /* ---- pseudo-terminals: ttyp0 and up, the other end held by a program

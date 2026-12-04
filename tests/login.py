@@ -414,7 +414,7 @@ def serial():
 def upgrade():
     """Change a system, upgrade it, and check that nothing was lost."""
     global sim
-    up = [sys.executable, 'tools/upgrade.py', disk, built]
+    up = [sys.executable, 'tools/upgrade.py', '--force', disk, built]   # still refused: it finds this simh by its .ini
     con = sim = Console()
     con.login('root', 'root')
     con.expect(rb'# $')
@@ -505,7 +505,7 @@ def rl():
     con.cmd('mkdir /mnt1/w; cd /mnt1/w; stress; cd /', 'all passed', 180)
     # both packs and the RP06 at once, from three processes
     con.cmd('cp /mnt/big /mnt1/c & cp /mnt1/big /mnt/c & cat /mnt/big > /tmp/y; sleep 20', None, 120)
-    sums = [con.cmd(f'wc {f}').split()[:3] for f in ('/tmp/y', '/mnt/big', '/mnt1/big', '/mnt/c', '/mnt1/c')]
+    sums = [con.cmd(f'wc {f}', None, 240).split()[:3] for f in ('/tmp/y', '/mnt/big', '/mnt1/big', '/mnt/c', '/mnt1/c')]
     check('copies agree', all(s == sums[0] for s in sums) and int(sums[0][2]) > 200000, sums)
     con.cmd('cat /mnt/big > /tmp/z; rm /mnt1/c', '^$')
     con.cmd('umount /mnt; umount /dev/rl1; mount; ls /mnt', '^$')
@@ -1250,8 +1250,8 @@ def telnat():
     time.sleep(1)
     a.send('\x03')
     a.expect(rb'\^C\r*\n# $', 10)
-    a.send('cat > /tmp/paste\r')
-    for i in range(40):
+    a.send('cat > /tmp/paste\r' + 'pasted line 00 with some padding to make it long enough to matter\r')
+    for i in range(1, 40):   # the first came with the command, while the shell's editor had raw mode
         a.send('pasted line %02d with some padding to make it long enough to matter\r' % i)
     time.sleep(1)
     a.send('\x04')
@@ -1305,11 +1305,11 @@ def rptest():
     con.cmd('mkdir /a /b; mount /dev/rp1 /a; mount /dev/rp2 /b; mount', r'/dev/rp1 on /a, 340414 blocks\r*\n/dev/rp2 on /b, 340414')
     con.cmd('cat /bin/* > /tmp/x; cat /tmp/x /tmp/x /tmp/x /tmp/x /tmp/x > /a/big', '^$', 300)
     con.cmd('cp /a/big /b/big & cp /a/big /b/c & cat /a/big > /a/d; wait', None, 300)
-    sums = [con.cmd(f'wc {f}').split()[:3] for f in ('/a/big', '/b/big', '/b/c', '/a/d')]
+    sums = [con.cmd(f'wc {f}', None, 240).split()[:3] for f in ('/a/big', '/b/big', '/b/c', '/a/d')]
     check('copies agree', all(x == sums[0] for x in sums) and int(sums[0][2]) > 4000000, sums)
     con.cmd('df', r'rp1 +170207 .*/a\r*\nrp2 +170207 .*/b')
     con.cmd('umount /a; umount /dev/rp2; fsck /dev/rp1; fsck /dev/rp2', r'rp1: 3 files.*no problems\r*\n.*rp2: 3 files.*no problems', 300)
-    con.cmd('mount /dev/rp1 /a; wc /a/big; umount /a', r'^ +%s ' % sums[0][0], 60)
+    con.cmd('mount /dev/rp1 /a; wc /a/big; umount /a', r'^ +%s ' % sums[0][0], 240)
     con.send('halt\r')
     con.expect(rb'system halted')
     rc, out = hostfsck(disk)

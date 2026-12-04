@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""upgrade.py RUN_IMAGE NEW_IMAGE
+"""upgrade.py [--force] RUN_IMAGE NEW_IMAGE
 
 Install the kernel and programs of NEW_IMAGE in RUN_IMAGE, keeping accounts,
 settings and files.  The filesystem is rebuilt and checked before anything
@@ -11,7 +11,8 @@ import glob, os, struct, subprocess, sys, time
 import mkfs
 
 BLK, FSBASE = 512, 256
-KEEP = {'/etc/passwd', '/etc/shadow', '/etc/motd', '/etc/issue', '/etc/rc', '/etc/net'}
+KEEP = {'/etc/passwd', '/etc/shadow', '/etc/motd', '/etc/issue', '/etc/rc', '/etc/net',
+        '/etc/decnet', '/etc/dnnodes'}
 DROP = {'/etc/utmp'}
 # Settings files as an earlier build shipped them: if unedited, take the new.
 STOCK = {'/etc/net': b'# This machine: address, netmask, gateway.  These suit simh\'s NAT network.\n'
@@ -104,20 +105,74 @@ def fsck(path):
                        capture_output=True, text=True)
     return r.returncode, r.stdout + r.stderr
 
+def attaches(ini, base, st):
+    """Whether an attach line of simh's ini names the file st is of.  A
+    relative name is taken from base, where the ini was found."""
+    try:
+        lines = open(ini, errors='replace').read().splitlines()
+    except OSError:
+        return False
+    for l in lines:
+        w = l.split(';')[0].split()
+        if len(w) >= 3 and w[0].lower().startswith('at'):
+            try:
+                s = os.stat(os.path.join(base, w[-1]))
+            except OSError:
+                continue
+            if (s.st_dev, s.st_ino) == (st.st_dev, st.st_ino):
+                return True
+    return False
+
 def inuse(path):
+    """(pid, sure) of a process with path open, or (None, True).  A simh with
+    file capabilities (for a TAP) cannot be looked inside, even by its owner:
+    then its .ini files are searched for the image's name, and if they cannot
+    be found either, it might be using it (sure False)."""
     st = os.stat(path)
-    for fd in glob.glob('/proc/[0-9]*/fd/*'):
+    maybe = None
+    for d in glob.glob('/proc/[0-9]*'):
+        pid = d.split('/')[2]
         try:
-            s = os.stat(fd)
+            fds = os.listdir(d + '/fd')
+        except OSError:
+            fds = None
+        for fd in fds or ():
+            try:
+                s = os.stat(f'{d}/fd/{fd}')
+            except OSError:
+                continue
+            if (s.st_dev, s.st_ino) == (st.st_dev, st.st_ino):
+                return pid, True
+        if fds is not None:
+            continue
+        try:
+            av = open(d + '/cmdline', 'rb').read().decode(errors='replace').split('\0')
         except OSError:
             continue
-        if (s.st_dev, s.st_ino) == (st.st_dev, st.st_ino):
-            return fd.split('/')[2]
+        if not av[0] or not os.path.basename(av[0]).startswith('pdp11'):
+            continue
+        inis = [a for a in av[1:] if a]
+        found = False
+        for a in inis:
+            for base in ('', os.path.dirname(os.path.abspath(path)),
+                         os.path.dirname(os.path.dirname(os.path.abspath(path)))):
+                f = os.path.join(base, a)
+                if os.path.isfile(f):
+                    found = True
+                    if attaches(f, base, st):
+                        return pid, True
+                    break
+        if not found:
+            maybe = maybe or pid
+    return maybe, maybe is None
 
-def main(run, newimg):
-    pid = inuse(run)
-    if pid:
+def main(run, newimg, force=False):
+    pid, sure = inuse(run)
+    if pid and sure:
         sys.exit(f'upgrade: {run} is in use by process {pid}; halt the system and quit simh first')
+    if pid and not force:
+        sys.exit(f'upgrade: {run} may be in use by simulator process {pid}, which cannot be looked '
+                 f'inside; quit it, or give --force if it is not using {run}')
     rc, out = fsck(run)
     if rc:
         sys.exit(f'{out}upgrade: {run} is damaged; nothing changed')
@@ -157,6 +212,7 @@ def main(run, newimg):
     print(f'previous image: {bak}')
 
 if __name__ == '__main__':
-    if len(sys.argv) != 3:
+    args = [a for a in sys.argv[1:] if a != '--force']
+    if len(args) != 2:
         sys.exit(__doc__)
-    main(*sys.argv[1:])
+    main(*args, force='--force' in sys.argv[1:])

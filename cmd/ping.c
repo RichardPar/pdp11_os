@@ -21,9 +21,9 @@ static unsigned sum(const unsigned char *p, int n)
 	unsigned long s = 0;
 	int i;
 	for (i = 0; i + 1 < n; i += 2)
-		s += p[i] << 8 | p[i + 1];
+		s += (unsigned)p[i] << 8 | p[i + 1];
 	if (n & 1)
-		s += p[n - 1] << 8;
+		s += (unsigned)p[n - 1] << 8;
 	while (s >> 16)
 		s = (s & 0xffff) + (s >> 16);
 	return ~s & 0xffff;

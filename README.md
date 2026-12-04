@@ -357,6 +357,12 @@ copy it back over `run/disk.img` to undo, and delete it when you no longer need 
   module's.
 - Booting: the ROM reads block 0, which reads the loader (blocks 1-14). The
   loader moves itself to 192 KB, reads the kernel (block 16 on) to 0, checks
+It refuses while a simulator has the image open. A simh with file capabilities
+(given so it can use a TAP) hides its open files even from its owner, so then it
+reads the `.ini` named on that simh's command line. If it cannot find the
+`.ini`, it refuses to be safe: `make upgrade FORCE=--force` goes ahead when you
+know that simulator is using another image.
+
   it against the checksum in block 15 and starts it. If it stops with
   `boot: disk error`, `boot: no kernel` or `boot...: bad kernel checksum`,
   `make upgrade` reinstalls all of these.

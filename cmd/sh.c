@@ -1404,16 +1404,19 @@ __attribute__((noinline)) static void complete(const char *pr, char *b, int *len
 			memcpy(cand[k], cand[k - 1], DIRSIZ + 1);
 			memcpy(cand[k - 1], dir, DIRSIZ + 1);
 		}
-	out("\r\n", 2);		/* list them, then the line again */
-	for (i = col = 0; i < ncand; i++) {
-		k = strlen(cand[i]);
-		if (col && col + k > 76) {
-			out("\r\n", 2);
-			col = 0;
+	for (i = col = 0; i < ncand; i++)	/* list them in columns, as ls does */
+		if ((k = strlen(cand[i])) > col)
+			col = k;
+	col += 2;
+	n = 78 / col ? 78 / col : 1;		/* columns */
+	n = (ncand + n - 1) / n;		/* rows */
+	for (i = 0; i < n; i++) {
+		out("\r\n", 2);
+		for (k = i; k < ncand; k += n) {
+			out(cand[k], strlen(cand[k]));
+			if (k + n < ncand)
+				out("                ", col - strlen(cand[k]));
 		}
-		out(cand[i], k);
-		out("                ", 16 - k % 16);
-		col += k + 16 - k % 16;
 	}
 	out("\r\n", 2);
 	out(pr, strlen(pr));
