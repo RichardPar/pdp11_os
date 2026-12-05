@@ -10,6 +10,11 @@ Every command and its options are in the **[command reference](docs/commands.md)
 
 ![Booting pdp11_os in simh](docs/images/boot.png)
 
+<p align="center">
+  <img src="docs/images/xfract.png" width="640" alt="The Mandelbrot set, drawn by xfract on the PDP-11"><br>
+  <em>The Mandelbrot set, computed on the PDP-11 by <code>xfract</code>, with or without an FPU</em>
+</p>
+
     tools/build-toolchain.sh   # once; downloads, patches and builds pdp11-aout gcc
     make                       # build/disk.img
     make run                   # boot run/disk.img in simh; console on this terminal
