@@ -8,6 +8,7 @@
 #define ERR 010
 #define OWNBUF 020	/* malloc'd: freed by fclose */
 #define USED 040
+#define OUT 0100	/* the buffer holds output; if not, what was read */
 
 struct FILE {
 	int fd;
@@ -38,6 +39,16 @@ static int wflush(FILE *f)
 	return 0;
 }
 
+/* give back what was read ahead; -1 if the file cannot seek */
+static int unread(FILE *f)
+{
+	if (f->n > f->i && lseek(f->fd, -(long)(f->n - f->i), SEEK_CUR) < 0)
+		return -1;
+	f->n = f->i = 0;
+	f->ungot = -1;
+	return 0;
+}
+
 static void flushall(void) { fflush(0); }
 int isatty(int fd) { return gtty(fd) >= 0; }
 
@@ -53,16 +64,16 @@ int fflush(FILE *f)
 	int r = 0;
 	if (!f) {
 		for (f = iob; f < iob + FOPEN_MAX; f++)
-			if (f->flags & WR && f->n && wflush(f))
+			if (f->flags & OUT && f->n && wflush(f))
 				r = EOF;
 		return r;
 	}
-	if (f->flags & WR)
+	if (f->flags & OUT) {
+		f->flags &= ~OUT;
 		return wflush(f);
-	if (f->n > f->i)		/* give back what was read ahead */
-		lseek(f->fd, -(long)(f->n - f->i), SEEK_CUR);
-	f->n = f->i = 0;
-	f->ungot = -1;
+	}
+	if (unread(f))		/* a pipe or terminal: the input is lost */
+		f->n = f->i = 0, f->ungot = -1;
 	return 0;
 }
 void flush(void) { fflush(stdout); }
@@ -74,7 +85,9 @@ int fputc(int c, FILE *f)
 		return EOF;
 	}
 	decide(f);
-	if (f->mode == _IONBF || !f->b) {
+	/* After reading, put the file where the reader was.  Where that cannot
+	 * be done, keep the unread input and write past the buffer. */
+	if (f->mode == _IONBF || !f->b || (!(f->flags & OUT) && unread(f))) {
 		char ch = c;
 		if (write(f->fd, &ch, 1) != 1) {
 			f->flags |= ERR;
@@ -84,6 +97,7 @@ int fputc(int c, FILE *f)
 	}
 	if (f->n == f->size && wflush(f))
 		return EOF;
+	f->flags |= OUT;
 	f->b[f->n++] = c;
 	if (f->mode == _IOLBF && c == '\n' && wflush(f))
 		return EOF;
@@ -137,6 +151,8 @@ int fgetc(FILE *f)
 	int c;
 	if (!(f->flags & RD))
 		return EOF;
+	if (f->flags & OUT && fflush(f))	/* write it before reading */
+		return EOF;
 	if (f->ungot >= 0) {
 		c = f->ungot;
 		f->ungot = -1;
@@ -150,7 +166,7 @@ int getc(FILE *f) { return fgetc(f); }
 int getchar(void) { return fgetc(stdin); }
 int ungetc(int c, FILE *f)
 {
-	if (c == EOF)
+	if (c == EOF || (f->flags & OUT && fflush(f)))
 		return EOF;
 	f->ungot = (unsigned char)c;
 	f->flags &= ~ATEOF;
@@ -306,7 +322,8 @@ FILE *freopen(const char *path, const char *m, FILE *f)
 
 int fseek(FILE *f, long off, int whence)
 {
-	fflush(f);
+	if (fflush(f))
+		return -1;
 	f->flags &= ~ATEOF;
 	return lseek(f->fd, off, whence) < 0 ? -1 : 0;
 }
@@ -315,7 +332,7 @@ long ftell(FILE *f)
 	long p = lseek(f->fd, 0L, SEEK_CUR);
 	if (p < 0)
 		return p;
-	return f->flags & WR ? p + f->n : p - (f->n - f->i) - (f->ungot >= 0);
+	return f->flags & OUT ? p + f->n : p - (f->n - f->i) - (f->ungot >= 0);
 }
 void rewind(FILE *f) { fseek(f, 0L, SEEK_SET); clearerr(f); }
 
