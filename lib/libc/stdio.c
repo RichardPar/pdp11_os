@@ -241,6 +241,9 @@ int setvbuf(FILE *f, char *b, int mode, size_t size)
 	}
 	return 0;
 }
+/* GCC 14's pdp11 back end with -mlra uses r5 here without saving it; a frame
+ * pointer of its own stops that */
+__attribute__((optimize("no-omit-frame-pointer")))
 void setbuf(FILE *f, char *b) { setvbuf(f, b, b ? _IOFBF : _IONBF, BUFSIZ); }
 
 static int flagsof(const char *m)
