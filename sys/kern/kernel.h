@@ -66,6 +66,13 @@ struct file {
 #define F_SOCKCTL 0200
 #define F_RFS 0400	/* a remote mount's server channel */
 
+/* The FP11's registers, for a process.  Used only if there is one, and
+ * kept at the bottom of the process's kernel stack: see proc.c. */
+struct fpregs {
+	u16 fps;
+	u16 ac[6][4];
+};
+
 struct proc {
 	u8 state, intr;		/* intr: sleep may be broken by a signal */
 	u16 pid, ppid, pgrp, uid, euid, gid, egid, umask;
@@ -221,6 +228,8 @@ int ttypoll(int m, struct file *);
 int ptypoll(int u);
 /* auto.c */
 int probe(volatile void *);	/* low.s: 1 if the address responds */
+void fpsave(struct fpregs *), fprestore(const struct fpregs *);
+void forkret(void);
 int fpprobe(void);		/* low.s: 1 if there is an FP11 */
 extern struct machinfo mach;
 extern u16 nofault;

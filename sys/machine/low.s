@@ -194,6 +194,53 @@ _fpprobe:
 1:	clr	r0
 	rts	pc
 
+/* Where a new child first runs: load its FP registers, then return from
+ * the trap.  0150000 is the bottom of the kernel stack. */
+	.globl	_forkret
+_forkret:
+	tstb	_mach+1			/* mach.fpu */
+	beq	_trapret
+	mov	$0150000, -(sp)
+	jsr	pc, _fprestore
+	tst	(sp)+
+	jmp	_trapret
+
+/* void fpsave(struct fpregs *), fprestore(const struct fpregs *): the
+ * FP11's status and six registers.  Only on a machine with one.  040200 is
+ * double precision with interrupts off, so that no value can trap here;
+ * ac4 and ac5 can only be reached through another register. */
+	.globl	_fpsave, _fprestore
+_fpsave:
+	mov	2(sp), r0
+	stfps	(r0)+
+	ldfps	$040200
+	std	ac0, (r0)+
+	std	ac1, (r0)+
+	std	ac2, (r0)+
+	std	ac3, (r0)+
+	ldd	ac4, ac0
+	std	ac0, (r0)+
+	ldd	ac5, ac0
+	std	ac0, (r0)+
+	rts	pc
+_fprestore:
+	mov	2(sp), r0
+	mov	r0, r1
+	ldfps	$040200
+	add	$042, r0		/* fps and ac0-3: to ac4 */
+	ldd	(r0)+, ac0
+	std	ac0, ac4
+	ldd	(r0)+, ac0
+	std	ac0, ac5
+	mov	r1, r0
+	tst	(r0)+
+	ldd	(r0)+, ac0
+	ldd	(r0)+, ac1
+	ldd	(r0)+, ac2
+	ldd	(r0)+, ac3
+	ldfps	(r1)
+	rts	pc
+
 	.globl	_cpuwait, _cpuhalt
 _cpuwait:
 	wait

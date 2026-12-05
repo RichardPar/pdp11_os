@@ -3,6 +3,8 @@
 
 #define KDSA6 (*(volatile u16 *)0172374)
 #define KTOP 0160000u
+/* the current process's FP11 registers (low.s knows this address too) */
+#define UFP ((struct fpregs *)(KTOP - KSTKCL * 64u))
 
 struct proc proc[NPROC], *cur;
 static struct text text[NTEXT];
@@ -17,7 +19,11 @@ static struct proc *only;	/* at halt: the one process still run */
 void sched(void)
 {
 	u16 s = spl(0340);
+	if (mach.fpu)
+		fpsave(UFP);
 	swtch(&cur->ksp, schedsp, schedseg);
+	if (mach.fpu)
+		fprestore(UFP);
 	spl(s);
 }
 
@@ -275,7 +281,8 @@ static void kstart(struct proc *p, struct frame *f)
 	u32 top = CPA(p->kstk + KSTKCL);
 
 	memset(ctx, 0, sizeof ctx);
-	ctx[4] = (u16)trapret;
+	ctx[4] = (u16)forkret;
+	pzero(CPA(p->kstk), sizeof(struct fpregs));	/* for forkret */
 	pcopy(top - sizeof *f, kpa(f), sizeof *f);
 	pcopy(top - sizeof *f - sizeof ctx, kpa(ctx), sizeof ctx);
 	p->ksp = KTOP - sizeof *f - sizeof ctx;
@@ -319,6 +326,10 @@ int fork(struct frame *f)
 	cf.r0 = 0;
 	cf.ps &= ~1;
 	kstart(p, &cf);
+	if (mach.fpu) {		/* the child starts with the same registers */
+		fpsave(UFP);
+		pcopy(CPA(p->kstk), kpa(UFP), sizeof *UFP);
+	}
 	p->state = P_RUN;
 	return pid;
 }
@@ -406,6 +417,13 @@ int exec(struct frame *f, u16 upath, u16 uargv, u16 uenvp)
 	}
 
 	/* Commit. */
+	if (mach.fpu) {		/* a new program: clean FP registers */
+		memset(UFP, 0, sizeof *UFP);
+		/* in double mode, as compiled code expects: it saves
+		 * registers before it could set the mode itself */
+		UFP->fps = 0200;
+		fprestore(UFP);
+	}
 	memfree(cur->dclick, cur->dsize);
 	memfree(cur->sclick, CLICKS(USTKSZ));
 	if (ip->d.mode & S_ISUID)
