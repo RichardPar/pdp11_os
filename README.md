@@ -29,8 +29,7 @@ toolchain to build. Unpack the image, then:
     gunzip pdp11os-rl01.img.gz
     pdp11 pdp11os-rl01.ini
 
-Log in as `root`, password `root`, and change it with `passwd`. Release 1.0 is
-from before the X programs: build from source for those.
+Log in as `root`, password `root`, and change it with `passwd`.
 
 ## The X desktop
 
@@ -61,9 +60,8 @@ keyboard.
 The [command reference](docs/commands.md#x-programs) has each one's options.
 They share a small X library of their own, `lib/xlib`; there is no Xlib.
 
-Known fault: with simh's CPU idling (`set cpu idle`) the windows sometimes
-stall for several seconds. `set cpu noidle` seemed to stop it, at the cost of a
-busy host core; the cause is not established. `make check` does not yet cover
+Known fault: the windows sometimes stop updating for several seconds, with or
+without `set cpu idle`; the cause is not established. `make check` does not yet cover
 the X programs.
 
 ## Screenshots
