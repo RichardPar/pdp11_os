@@ -36,6 +36,13 @@ if ! cmp -s "$PATCH" "$STAMP"; then
 	patch -d "$WORK/src/gcc-$GCC" -p1 < "$PATCH"
 	cp "$PATCH" "$STAMP"
 fi
+# libgcc's own floating point (fp-bit.c) does not work with the PDP-11's F and
+# D formats: put tools/libgcc/decfp.c in its place.  Safe to repeat.
+CONF=$WORK/src/gcc-$GCC/libgcc/config
+cp "$TOP/tools/libgcc/decfp.c" "$CONF/pdp11/decfp.c"
+sed -i 's|pdp11/t-pdp11 t-fdpbit|pdp11/t-pdp11|' "$WORK/src/gcc-$GCC/libgcc/config.host"
+grep -q decfp.c "$CONF/pdp11/t-pdp11" ||
+	printf '\nLIB2ADD += $(srcdir)/config/pdp11/decfp.c\n' >> "$CONF/pdp11/t-pdp11"
 # GMP/MPFR/MPC in-tree; this GCC script checks its own checksums.
 (cd "$WORK/src/gcc-$GCC" && ./contrib/download_prerequisites)
 

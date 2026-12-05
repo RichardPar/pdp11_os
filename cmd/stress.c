@@ -20,6 +20,40 @@ static int childsig(int what)
 	return st & 0177;
 }
 
+/* a stream open both ways: the buffer holds input or output, never both */
+static void update(const char *name)
+{
+	char b[8];
+	int i;
+	FILE *f = fopen(name, "w+");
+
+	if (!f)
+		die("fopen w+");
+	for (i = 0; i < 2000; i++)
+		fputc('a' + i % 26, f);
+	if (fseek(f, 0L, SEEK_SET) || fread(b, 1, 4, f) != 4 || memcmp(b, "abcd", 4))
+		die("read after write");
+	if (fseek(f, 1000L, SEEK_SET) || ftell(f) != 1000 || fgetc(f) != 'a' + 1000 % 26)
+		die("seek after read");
+	fputs("XY", f);			/* with no seek between */
+	if (ftell(f) != 1003)
+		die("ftell after write");
+	if (fgetc(f) != 'a' + 1003 % 26)
+		die("read after write, no seek");
+	if (fseek(f, -4L, SEEK_CUR) || fread(b, 1, 4, f) != 4 || memcmp(b + 1, "XY", 2) ||
+	    b[0] != 'a' + 1000 % 26 || b[3] != 'a' + 1003 % 26)
+		die("seek back");
+	if (fclose(f) || !(f = fopen(name, "r+")))
+		die("reopen");
+	for (i = 0; i < 2000; i++)
+		if (fgetc(f) != (i == 1001 ? 'X' : i == 1002 ? 'Y' : 'a' + i % 26))
+			die("file changed");
+	if (fgetc(f) != EOF)
+		die("file grew");
+	fclose(f);
+	unlink(name);
+}
+
 int main(void)
 {
 	static char buf[512];
@@ -101,6 +135,7 @@ int main(void)
 	close(fd);
 	if (unlink(name) < 0)
 		die("unlink");
+	update(name);
 	if (childsig(0) != SIGSEGV)
 		die("segv");
 	if (childsig(1) != SIGBUS && childsig(1) != SIGILL)

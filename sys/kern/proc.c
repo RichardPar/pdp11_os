@@ -354,10 +354,51 @@ static int countv(u16 uv, u16 *strs)
 	}
 }
 
+/* "#!/path [argument]" on the first line, of at most 63 characters: splits
+ * line into the interpreter and the one argument, or returns -1. */
+static int klen(const char *s)
+{
+	int n = 0;
+	while (s[n])
+		n++;
+	return n;
+}
+
+static int hashbang(struct inode *ip, char *line, char **av)
+{
+	char *p;
+
+	memset(line, 0, 64);
+	if (readi(ip, kpa(line), 0, 63) < 2 || line[0] != '#' || line[1] != '!')
+		return -1;
+	for (p = line + 2; *p && *p != '\n'; p++)
+		;
+	if (!*p && p == line + 63)
+		return -1;	/* too long */
+	while (p > line + 2 && (p[-1] == ' ' || p[-1] == '\t' || p[-1] == '\r' || p[-1] == '\n' || !p[-1]))
+		p--;
+	*p = 0;
+	for (p = line + 2; *p == ' ' || *p == '\t'; p++)
+		;
+	if (!*p)
+		return -1;
+	av[0] = p;
+	while (*p && *p != ' ' && *p != '\t')
+		p++;
+	if (!*p)
+		return 1;
+	*p++ = 0;
+	while (*p == ' ' || *p == '\t')
+		p++;
+	av[1] = p;
+	return 2;
+}
+
 /* uenvp is 0 for the old call without an environment. */
 int exec(struct frame *f, u16 upath, u16 uargv, u16 uenvp)
 {
-	char path[128];
+	char path[128], line[64], *extra[3];
+	int nextra = 0, skip = 0, n;
 	u16 hdr[8], argc, i, sp, va, need, strs, uv, slot, dsz, sclick = 0, dclick = 0;
 	u32 sz, spa;
 	struct inode *ip;
@@ -368,11 +409,23 @@ int exec(struct frame *f, u16 upath, u16 uargv, u16 uenvp)
 		return err;
 	if (!(ip = namei(path, &err)))
 		return err;
+again:
 	ilock(ip);
 	err = -EACCES;
 	if ((ip->d.mode & S_IFMT) != S_IFREG || access(ip, 1) || !(ip->d.mode & 0111))
 		goto bad;
 	err = -ENOEXEC;
+	/* a script: run its interpreter, which must be a program, with the
+	 * script's name in place of argv[0] */
+	if (!nextra && (n = hashbang(ip, line, extra)) > 0) {
+		iunlock(ip);
+		iput(ip);
+		extra[n] = path;
+		nextra = n + 1;
+		if (!(ip = namei(extra[0], &err)))
+			return err;
+		goto again;
+	}
 	if (readi(ip, kpa(hdr), 0, 16) != 16 || hdr[0] != 0411 || !hdr[1])
 		goto bad;
 	sz = (u32)hdr[2] + hdr[3];
@@ -396,6 +449,21 @@ int exec(struct frame *f, u16 upath, u16 uargv, u16 uenvp)
 	if ((err = countv(uargv, &strs)) < 0)
 		goto bad;
 	argc = err;
+	if (nextra) {
+		if (argc) {	/* argv[0] gives way to the script's name */
+			u16 src;
+			if (copyin(&src, uargv, 2) < 0 || (len = ustrlen(src, 2048)) < 0) {
+				err = -EFAULT;
+				goto bad;
+			}
+			strs -= len + 1;
+			argc--;
+			skip = 1;
+		}
+		for (n = 0; n < nextra; n++)
+			strs += klen(extra[n]) + 1;
+		argc += nextra;
+	}
 	if ((err = envc = countv(uenvp, &strs)) < 0)
 		goto bad;
 	strs = (strs + 1) & ~1;
@@ -407,12 +475,14 @@ int exec(struct frame *f, u16 upath, u16 uargv, u16 uenvp)
 	err = -EFAULT;
 	for (i = 0; i < argc + envc; i++) {
 		u16 src;
-		uv = i < argc ? uargv + 2 * i : uenvp + 2 * (i - argc);
+		uv = i < argc ? uargv + 2 * (i - nextra + skip) : uenvp + 2 * (i - argc);
 		slot = 2 + 2 * i + (i < argc ? 0 : 2);
-		if (copyin(&src, uv, 2) < 0 || (len = ustrlen(src, 2048)) < 0)
+		if (i < (u16)nextra)
+			len = klen(extra[i]);
+		else if (copyin(&src, uv, 2) < 0 || (len = ustrlen(src, 2048)) < 0)
 			goto bad;
 		pcopy(spa - need + slot, kpa(&va), 2);
-		pcopy(spa - (u16)(0 - va), upa(src, len + 1), len + 1);
+		pcopy(spa - (u16)(0 - va), i < (u16)nextra ? kpa(extra[i]) : upa(src, len + 1), len + 1);
 		va += len + 1;
 	}
 

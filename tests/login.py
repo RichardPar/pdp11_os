@@ -195,6 +195,42 @@ def fractals(con):
     check('two processes use the FP11 at once', both == alone, (alone, both))
 
 
+def scripts(con):
+    """#! in the kernel's exec."""
+    con.cmd("cd /tmp; echo '#!/bin/sh' > u; echo 'echo n=$# 0=$0 2=$2' >> u; chmod 755 u", '^$')
+    con.cmd("./u one 'two three'", r'^n=2 0=./u 2=two three')
+    con.cmd("echo '#!  /bin/echo   an arg  ' > e; chmod 755 e; ./e x y", r'^an arg ./e x y')
+    con.cmd("echo '#!/no/such' > v; chmod 755 v; ./v", 'no such')
+    con.cmd("echo '#!/bin/basic' > b; echo '10 PRINT 6*7' >> b; chmod 755 b; ./b", r'^ 42 ')
+    con.cmd('rm u e v b; cd', '^$')
+
+
+def basic(con):
+    """The BASIC interpreter, with the FP11 and with the software routines."""
+    con.cmd('basic /lib/basic/check.bas', '^all checks passed', 120)
+    con.cmd('basic -s /lib/basic/check.bas', '^all checks passed', 120)
+    a = con.cmd('basic /lib/basic/values.bas', None, 120)
+    b = con.cmd('basic -s /lib/basic/values.bas', None, 120)
+    check('basic gives the same values in both arithmetics', len(a.split()) == 360 and a == b, (a[-300:], b[-300:]))
+    def t(keys, pat):
+        con.buf = b''
+        con.send(keys)
+        con.expect(pat.encode(), 30)
+    ready = r'Ready\r*\n\r*\n'
+    t('basic\r', ready)
+    t('10 N=N+1 : GOTO 10\rRUN\r', r'RUN\r*\n')
+    time.sleep(1)
+    t('\x03', r'Stop at line 10(?s:.*)' + ready)
+    t('PRINT N>0\r', r'\n-1 (?s:.*)' + ready)
+    t('SAVE /tmp/t\r', ready)
+    t('NEW\r', ready)
+    t('OLD /tmp/t\r', ready)
+    t('LIST\r', r'\n10 N=N\+1 : GOTO 10\r(?s:.*)' + ready)
+    t('BYE\r', r'# $')
+    con.cmd('rm /tmp/t.bas /tmp/check.dat /tmp/check.rec', '^$')
+    check('basic stops at ^C, saves and loads', True)
+
+
 def main():
     global sim
     con = sim = Console()
@@ -219,6 +255,8 @@ def main():
     check('who shows five sessions', out.count('guest') == 4 and 'root' in out, out)
 
     fractals(con)
+    scripts(con)
+    basic(con)
     a.cmd('id', r'uid=10\(guest\) gid=10 euid=10')
     a.cmd('whoami', r'^guest\r*\n$')
     con.cmd('whoami', r'^root\r*\n$')

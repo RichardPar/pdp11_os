@@ -16,6 +16,7 @@ Every command and its options are in the **[command reference](docs/commands.md)
 </p>
 
     tools/build-toolchain.sh   # once; downloads, patches and builds pdp11-aout gcc
+                               # (again if tools/patches or tools/libgcc change)
     make                       # build/disk.img
     make run                   # boot run/disk.img in simh; console on this terminal
     telnet localhost 2311      # in other terminals: serial lines tty0-tty7
@@ -522,7 +523,8 @@ know that simulator is using another image.
 | `lib/xlib/` | the X protocol, and the widgets the X programs share |
 | `lib/lwip/` | lwIP 2.2.1, the TCP/IP stack in `netd` |
 | `etc/` | `manifest` (what goes in the root filesystem), passwd, ttys, motd, net, decnet, dnnodes |
-| `tools/` | toolchain script, GCC patch, mkfs, mkdisk, fsck |
+| `lib/basic/` | the `basic` interpreter |
+| `tools/` | toolchain script, GCC patch and floating point, mkfs, mkdisk, fsck |
 | `tests/` | host tests and the multi-line login test |
 | `tools/screenshots.py` | boots the system and draws the screenshots in `docs/images` |
 | `docs/` | the command reference, and the screenshots |
@@ -539,10 +541,10 @@ know that simulator is using another image.
 
 ## Limits
 
-- No FPU is needed: everything is built soft-float, and `make check` includes a
-  run with the FPU removed. Keep it that way; any FPU support must be optional.
-- No swapping, or floating point in user programs (FPP registers are not
-  saved), or job control.
+- No FPU is needed: programs are built soft-float, and `xfract` and `basic` use
+  the FP11 only when the kernel found one. Keep it that way; any FPU support
+  must be optional.
+- No swapping or job control.
 - Delayed writes are flushed every 30 s; use `halt`, not a simulator kill, or
   the last files written may be lost.
 - The clock restarts from the image's build time; set it with `date`.
@@ -554,9 +556,18 @@ know that simulator is using another image.
   `boot: disk error`, `boot: no kernel` or `boot...: bad kernel checksum`,
   `make upgrade` reinstalls all of these.
 
+## BASIC
+
+`basic` is a BASIC in the style of DEC's BASIC-PLUS; see
+[docs/commands.md](docs/commands.md#basic). Examples are in `/lib/basic`.
+
 ## GCC patch
 
 GCC 14.3's pdp11 backend miscompiles long comparisons, byte and variable
 right shifts, and 16x16->32 multiplies.
 `tools/patches/gcc-14.3.0-pdp11-codegen.patch` fixes these; an unpatched
 compiler will not produce a working system. `cmd/cctest.c` checks for them.
+
+GCC's own software floating point does not work in the PDP-11's formats.
+`tools/libgcc/decfp.c` replaces it (the toolchain script puts it into libgcc);
+`make check-host` tests it against exact arithmetic.
