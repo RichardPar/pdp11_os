@@ -1,0 +1,22 @@
+The 2.11BSD C compiler (a descendant of Ritchie's), passes c0 and c1, on
+pdp11_os.  Experimental: it has compiled one hello world.
+
+Source: usr/lib/ccom from github.com/RetroBSD/2.11BSD.  Derived from code
+that is copyright Caldera (LICENSE, Caldera-license.pdf) with changes by
+the 2.11BSD authors and the University of California.
+
+Changes: globals defined once (g0.c, g1.c); error() and werror() use
+stdarg; const() renamed konst().  cvopt runs on the build machine.
+
+Build:   make bsdcc        gives build/bsdcc/{c0,c1,csv.o}
+On the PDP-11, with c0 and c1 copied there:
+         c0 hello.c t1 t2
+         c1 t1 t2 hello.s
+There is no assembler or linker there yet.  Copy hello.s back and, here:
+         python3 lib/bsdcc/asfix.py hello.s > hello.gas.s
+         pdp11-aout-as -o hello.o hello.gas.s
+         pdp11-aout-ld -z -Ttext 0 -e _start -o hello build/lib/crt/crt0.o \
+             hello.o build/bsdcc/csv.o build/libc.a \
+             $(pdp11-aout-gcc -msplit -msoft-float -print-libgcc-file-name)
+
+Missing: floating constants (c1 stops), cpp, the optimiser (c2), as, ld.

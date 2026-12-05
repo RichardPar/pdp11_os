@@ -31,6 +31,8 @@ INI ?= sim/boot.ini
 
 all: $O/disk.img $O/rlroot.img $O/rl01root.img
 
+include lib/bsdcc/bsdcc.mk
+
 $O/cmd/cctest.o: COMMON += -w
 
 $O/%.o: %.s | check-cross
