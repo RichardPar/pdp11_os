@@ -754,6 +754,30 @@ command. (`SAVE` does not keep the `#!` line.)
 with `FOR ... TO` may have its `NEXT` anywhere, but one that runs no times
 needs the `NEXT` below the `FOR`.
 
+## Compiling C
+
+The images carry a C compiler, from 2.11BSD, with our own assembler and
+linker. It compiles old (K&R) C: no prototypes.
+
+    $ cat hello.c
+    main()
+    {
+            printf("hello\n");
+            return 0;
+    }
+    $ cc hello.c
+    $ ./a.out
+    hello
+
+- `cc [-o out] [-c] [-S] [-E] [-O] [-v] [-Dname] [-Uname] [-Idir] file ...`:
+  `.c`, `.s`, `.o` and `.a` files; `-O` runs the optimiser.
+- `as [-o file.o] file.s`, `ld [-o a.out] file.o ... lib.a ...`
+- `yacc [-d] file.y`
+- Headers are in `/usr/include`: stdio, stdlib, string, ctype, setjmp,
+  signal, errno, fcntl, unistd.
+- `printf` cannot print floating point, and floating-point programs need an
+  FPU. Other limits: `lib/bsdcc/README`.
+
 ## Test programs
 
 `stress` exercises the kernel (fork, pipes, files, memory, faults) for the

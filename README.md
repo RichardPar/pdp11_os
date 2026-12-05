@@ -524,6 +524,7 @@ know that simulator is using another image.
 | `lib/lwip/` | lwIP 2.2.1, the TCP/IP stack in `netd` |
 | `etc/` | `manifest` (what goes in the root filesystem), passwd, ttys, motd, net, decnet, dnnodes |
 | `lib/basic/` | the `basic` interpreter |
+| `lib/bsdcc/` | the native C compiler (from 2.11BSD) and our as, ld, cc |
 | `tools/` | toolchain script, GCC patch and floating point, mkfs, mkdisk, fsck |
 | `tests/` | host tests and the multi-line login test |
 | `tools/screenshots.py` | boots the system and draws the screenshots in `docs/images` |
@@ -557,6 +558,9 @@ know that simulator is using another image.
   `make upgrade` reinstalls all of these.
 
 ## BASIC
+
+`cc` compiles old (K&R) C on the machine itself; see
+[docs/commands.md](docs/commands.md#compiling-c).
 
 `basic` is a BASIC in the style of DEC's BASIC-PLUS; see
 [docs/commands.md](docs/commands.md#basic). Examples are in `/lib/basic`.

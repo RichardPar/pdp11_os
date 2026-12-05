@@ -12,13 +12,13 @@ Our own: as.c, ld.c, cc.c, csv.s, lrt.c (long * / %), compat.c (atof),
 include/ (old-style headers for our libc).
 
 Build:   make bsdcc        gives build/bsdcc/
-It is not in any disk image; "make -s bsdcc-files" lists the files, with
-their places, as tools/mkfs.py takes them.  yacc is built for the build
-machine too, to make cpp's parser from cpy.y.
+"make" puts it on every disk image: cc, as, ld and yacc in /bin, the passes
+and libraries in /lib, headers in /usr/include.  yacc is built for the
+build machine too, to make cpp's parser from cpy.y.
 
 The C is old C (K&R): no prototypes, no ANSI headers.  The system headers
 in include/ at the top are not usable; only those listed in
-lib/bsdcc/include go on the image.
+lib/bsdcc/include go on the images.
 
 Changes to the 2.11BSD sources: globals defined once (g0.c, g1.c, g2.c);
 error() and werror() use stdarg; a few clashing names renamed (const,

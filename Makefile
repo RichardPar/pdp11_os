@@ -17,7 +17,7 @@ FSFILES = $(foreach c,$(ETCBIN),/etc/$c:0755=$O/cmd/$c) \
           /bin/modunload:0755=$O/cmd/modload /bin/lsmod:0755=$O/cmd/modload /bin/loop:0755=$O/cmd/ncp \
           $(foreach c,dndir dntype dndel dnrename,/bin/$c:0755=$O/cmd/dncopy) \
           $(foreach c,$(LIBBIN),/lib/$c:0755=$O/cmd/$c) \
-          $(foreach m,$(MODS),/lib/$m.mod:0644=$O/$m.mod)
+          $(foreach m,$(MODS),/lib/$m.mod:0644=$O/$m.mod) $(BCFILES)
 # dnmount and fald are dncopy's DAP, with a server round it
 $O/cmd/dnmount.o $O/cmd/fald.o: cmd/dncopy.c
 MODS   := $(basename $(notdir $(wildcard sys/mod/*.c)))
@@ -106,17 +106,17 @@ $(XCMDS:%=$O/cmd/%): $O/cmd/%: $O/cmd/%.o $(XOBJ) $O/lib/crt/crt0.o $O/libc.a
 $O/cmd/%: $O/cmd/%.o $O/lib/crt/crt0.o $O/libc.a
 	$(LD) -z -Ttext 0 -e _start -s -o $@ $O/lib/crt/crt0.o $< $O/libc.a $(LIBGCC)
 
-$O/root.fs: $(CMDS:%=$O/cmd/%) $(MODS:%=$O/%.mod) tools/mkfs.py $(wildcard etc/* etc/basic/* www/*)
+$O/root.fs: $(CMDS:%=$O/cmd/%) $(MODS:%=$O/%.mod) $(BCDEPS) tools/mkfs.py $(wildcard etc/* etc/basic/* www/*)
 	python3 tools/mkfs.py $@ etc/manifest etc/initial-passwords $(FSFILES)
 $O/disk.img: $O/unix $O/bootblk $O/loader $O/root.fs tools/mkdisk.py
 	python3 tools/mkdisk.py $O/bootblk $O/loader $O/unix $O/root.fs $@
-$O/rlroot.fs: $(CMDS:%=$O/cmd/%) $(MODS:%=$O/%.mod) tools/mkfs.py $(wildcard etc/* etc/basic/* www/*)
+$O/rlroot.fs: $(CMDS:%=$O/cmd/%) $(MODS:%=$O/%.mod) $(BCDEPS) tools/mkfs.py $(wildcard etc/* etc/basic/* www/*)
 	python3 tools/mkfs.py --rl02 $@ etc/manifest etc/initial-passwords $(FSFILES)
 # The same system on a bootable RL02 pack
 $O/rlroot.img: $O/unix $O/rlbootblk $O/loader $O/rlroot.fs tools/mkdisk.py
 	python3 tools/mkdisk.py --rl02 $O/rlbootblk $O/loader $O/unix $O/rlroot.fs $@
 # And on an RL01, half the size
-$O/rl01root.fs: $(CMDS:%=$O/cmd/%) $(MODS:%=$O/%.mod) tools/mkfs.py $(wildcard etc/* etc/basic/* www/*)
+$O/rl01root.fs: $(CMDS:%=$O/cmd/%) $(MODS:%=$O/%.mod) $(BCDEPS) tools/mkfs.py $(wildcard etc/* etc/basic/* www/*)
 	python3 tools/mkfs.py --rl01 $@ etc/manifest etc/initial-passwords $(FSFILES)
 $O/rl01root.img: $O/unix $O/rlbootblk $O/loader $O/rl01root.fs tools/mkdisk.py
 	python3 tools/mkdisk.py --rl01 $O/rlbootblk $O/loader $O/unix $O/rl01root.fs $@

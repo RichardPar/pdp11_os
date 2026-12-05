@@ -1,5 +1,5 @@
 # 2.11BSD's C compiler (c0, c1) with our as and ld: see lib/bsdcc/README.
-# Not part of "make all" or of any disk image.
+# On every disk image: BCFILES is part of FSFILES in the Makefile.
 BC      := lib/bsdcc
 BCO     := $O/bsdcc
 BCFLAGS  = $(CPUFLAGS) -Os -mlra -std=gnu89 -fpermissive -fcommon -w -ffreestanding \
@@ -10,6 +10,10 @@ BC0     := $(addprefix $(BCO)/,g0.o c00.o c01.o c02.o c03.o c04.o c05.o)
 BC1     := $(addprefix $(BCO)/,g1.o c10.o c11.o c12.o c13.o table.o compat.o)
 
 BCBIN   := c0 c1 c2 cpp as ld cc yacc.bin
+# what the images depend on
+BCDEPS   = $(addprefix $(BCO)/,$(BCBIN) libcc.a) $O/libc.a $O/lib/crt/crt0.o \
+           $(BC)/yacc/yaccpar $(wildcard $(BC)/include/*.h) \
+           Makefile $(BC)/bsdcc.mk
 bsdcc: $(addprefix $(BCO)/,$(BCBIN) libcc.a)
 
 # link a program for the PDP-11 from its objects
