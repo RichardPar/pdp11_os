@@ -49,6 +49,9 @@ Alphabetically: [`[`](#test), [`cat`](#cat), [`cctest`](#test-programs),
 `sh` is the login shell and runs scripts: `sh file [args]`, or a file
 that is executable.
 
+An executable file that begins `#!/path [argument]` (63 characters at most)
+is run by that program, whatever starts it.
+
 **Syntax:** pipelines `a | b`; redirection `< file`, `> file`, `>> file`;
 `;`, `&` (background), `&&`, `||`; `'single'` and `"double"` quotes and `\`;
 `*` and `?` file name patterns; `#` comments; command substitution `` `cmd` ``
@@ -688,6 +691,68 @@ may open a pseudo-terminal.
     xterm -d PNW::0 &
 
 ![A shell in xterm](images/xterm.png)
+
+### basic
+`basic [-s] [file]`
+
+A BASIC in the style of BASIC-PLUS, the BASIC of DEC's RSTS/E on the PDP-11.
+It is written for this system: it is not DEC's code and does not run every
+BASIC-PLUS program. With a file, it runs it and exits; without, it takes
+commands at `Ready`. A line with a number is added to the program (a number
+alone deletes that line); any other line runs at once.
+
+It uses the FP11 if the kernel found one and software otherwise, with the same
+results; `-s` forces software. Examples are in `/lib/basic`:
+
+    basic /lib/basic/mandel.bas
+
+**Commands:** `RUN [file]`, `LIST [10-50]`, `DELETE 10-50`, `NEW`,
+`OLD file`, `SAVE [file]`, `REPLACE [file]`, `CONT`, `BYE`. `.bas` is added
+to a file name with no dot. Ctrl-C stops a program.
+
+**Statements:** `LET`, `PRINT` (`,` `;` `TAB()`), `PRINT USING`, `INPUT`,
+`INPUT LINE`, `IF`/`THEN`/`ELSE`, `FOR`/`NEXT` (`TO`/`STEP`, or
+`WHILE`/`UNTIL`), `WHILE`/`UNTIL`/`NEXT`, `GOTO`, `GOSUB`/`RETURN`,
+`ON x GOTO`/`GOSUB`, `DIM`, `READ`/`DATA`/`RESTORE`, `DEF FN`, `RANDOMIZE`,
+`STOP`, `END`, `ON ERROR GOTO`/`RESUME`, `REM` and `!`. Statements on a line
+are separated by `\` or `:`, and may have the modifiers `IF`, `UNLESS`,
+`WHILE`, `UNTIL` and `FOR`: `PRINT I*I FOR I=1 TO 10`.
+
+**Functions of more than one line** run from `DEF FNA(X)` to `FNEND`; assign
+the result to the function's name, and `FNEXIT` returns early. An error inside
+one is retried by `RESUME` from the statement that called it.
+
+**Files:** `OPEN "name" FOR INPUT|OUTPUT AS FILE #n`, `PRINT #n,`,
+`INPUT #n,`, `INPUT LINE #n,`, `CLOSE #n` (n from 1 to 8).
+
+**Records:** `OPEN "name" AS FILE #n, RECORDSIZE 64` (512 if not given),
+`FIELD #n, 10 AS A$, 2 AS B$`, `LSET`, `RSET`, `GET #n, RECORD r`, `PUT #n`;
+without `RECORD` they take the next. `CVT%$ CVT$% CVTF$ CVT$F` put numbers in
+strings. `PUT` builds the record from the fielded variables' values.
+
+**Matrices** use rows and columns from 1: `MAT READ`, `MAT PRINT A;` (or `,`),
+`MAT INPUT` (`&` ends a line that goes on; `NUM` and `NUM2` say how much came),
+`MAT B = A`, `A + B`, `A - B`, `A * B`, `(k) * A`, `ZER`, `CON`, `IDN`,
+`TRN(A)`, `INV(A)` (then `DET`).
+
+**PRINT USING** fields: `###.##`, commas, `**` and `$$`, `^^^^`, a trailing
+`-`; `!`, `\   \`, and `'LLL` `'RRR` `'CCC` `'E` for strings. Numbers show at
+most 6 significant digits; one too big for its field is marked `%`.
+
+**Functions:** `ABS INT FIX SGN SQR SIN COS ATN EXP LOG LOG10 RND PI`,
+`LEN LEFT$ RIGHT$ MID$ INSTR CHR$ ASCII STR$ NUM$ VAL SPACE$ STRING$`,
+`ERR ERL`.
+
+**Numbers** are 32 bits, about 7 digits, printed to 6. Names ending `%` are
+16-bit integers (`7%/2%` is 3) and `$` strings.
+
+**Scripts:** a program that begins `#!/bin/basic` and is executable runs as a
+command. (`SAVE` does not keep the `#!` line.)
+
+**Different from BASIC-PLUS:** it is a subset; there are no virtual arrays,
+`SYS` calls or `MAT` of strings beyond `READ`, `PRINT` and `INPUT`. A loop
+with `FOR ... TO` may have its `NEXT` anywhere, but one that runs no times
+needs the `NEXT` below the `FOR`.
 
 ## Test programs
 

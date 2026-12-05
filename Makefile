@@ -81,6 +81,11 @@ $O/liblwip.a: $(LWIPOBJ)
 	$(AR) rcs $@ $^
 $O/cmd/netd: $O/cmd/netd.o $O/lib/crt/crt0.o $O/liblwip.a $O/libc.a
 	$(LD) -z -Ttext 0 -e _start -s -o $@ $O/lib/crt/crt0.o $< $O/liblwip.a $O/libc.a $(LIBGCC)
+# basic: its arithmetic is libgcc's (tools/libgcc), or an FP11's
+BASOBJ := $(patsubst %,$O/lib/basic/%.o,compile run num mat using fp11)
+$O/cmd/basic.o $O/lib/basic/compile.o $O/lib/basic/run.o $O/lib/basic/num.o $O/lib/basic/mat.o $O/lib/basic/using.o: lib/basic/basic.h lib/basic/num.h
+$O/cmd/basic: $O/cmd/basic.o $(BASOBJ) $O/lib/crt/crt0.o $O/libc.a
+	$(LD) -z -Ttext 0 -e _start -s -o $@ $O/lib/crt/crt0.o $< $(BASOBJ) $O/libc.a $(LIBGCC)
 # X clients, with lib/xlib
 XCMDS := xclock xterm xdesk xfilemanager xviewer xedit
 XOBJ := $O/lib/xlib/xlib.o $O/lib/xlib/xui.o
@@ -99,17 +104,17 @@ $(XCMDS:%=$O/cmd/%): $O/cmd/%: $O/cmd/%.o $(XOBJ) $O/lib/crt/crt0.o $O/libc.a
 $O/cmd/%: $O/cmd/%.o $O/lib/crt/crt0.o $O/libc.a
 	$(LD) -z -Ttext 0 -e _start -s -o $@ $O/lib/crt/crt0.o $< $O/libc.a $(LIBGCC)
 
-$O/root.fs: $(CMDS:%=$O/cmd/%) $(MODS:%=$O/%.mod) tools/mkfs.py $(wildcard etc/* www/*)
+$O/root.fs: $(CMDS:%=$O/cmd/%) $(MODS:%=$O/%.mod) tools/mkfs.py $(wildcard etc/* etc/basic/* www/*)
 	python3 tools/mkfs.py $@ etc/manifest etc/initial-passwords $(FSFILES)
 $O/disk.img: $O/unix $O/bootblk $O/loader $O/root.fs tools/mkdisk.py
 	python3 tools/mkdisk.py $O/bootblk $O/loader $O/unix $O/root.fs $@
-$O/rlroot.fs: $(CMDS:%=$O/cmd/%) $(MODS:%=$O/%.mod) tools/mkfs.py $(wildcard etc/* www/*)
+$O/rlroot.fs: $(CMDS:%=$O/cmd/%) $(MODS:%=$O/%.mod) tools/mkfs.py $(wildcard etc/* etc/basic/* www/*)
 	python3 tools/mkfs.py --rl02 $@ etc/manifest etc/initial-passwords $(FSFILES)
 # The same system on a bootable RL02 pack
 $O/rlroot.img: $O/unix $O/rlbootblk $O/loader $O/rlroot.fs tools/mkdisk.py
 	python3 tools/mkdisk.py --rl02 $O/rlbootblk $O/loader $O/unix $O/rlroot.fs $@
 # And on an RL01, half the size
-$O/rl01root.fs: $(CMDS:%=$O/cmd/%) $(MODS:%=$O/%.mod) tools/mkfs.py $(wildcard etc/* www/*)
+$O/rl01root.fs: $(CMDS:%=$O/cmd/%) $(MODS:%=$O/%.mod) tools/mkfs.py $(wildcard etc/* etc/basic/* www/*)
 	python3 tools/mkfs.py --rl01 $@ etc/manifest etc/initial-passwords $(FSFILES)
 $O/rl01root.img: $O/unix $O/rlbootblk $O/loader $O/rl01root.fs tools/mkdisk.py
 	python3 tools/mkdisk.py --rl01 $O/rlbootblk $O/loader $O/unix $O/rl01root.fs $@
@@ -200,6 +205,9 @@ run-rl01: run/rl01root.img
 
 check-host:
 	python3 tests/test_mkdisk.py
+	@mkdir -p $O
+	cc -O2 -DDECFP_HOST -o $O/decfp.host tools/libgcc/test.c tools/libgcc/decfp.c -lquadmath -lm
+	$O/decfp.host
 $O/cctest.host: cmd/cctest.c
 	@mkdir -p $(@D)
 	cc -DHOST -fwrapv -O1 -w -o $@ $<

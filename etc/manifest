@@ -4,6 +4,7 @@
 /dev 0755 0 0 d
 /etc 0755 0 0 d
 /lib 0755 0 0 d
+/lib/basic 0755 0 0 d
 /mnt 0755 0 0 d
 /tmp 1777 0 0 d
 /home 0755 0 0 d
@@ -88,3 +89,9 @@
 /www 0755 0 0 d
 /www/index.html 0644 0 0 f:www/index.html
 /www/style.css 0644 0 0 f:www/style.css
+/lib/basic/check.bas 0644 0 0 f:etc/basic/check.bas
+/lib/basic/guess.bas 0644 0 0 f:etc/basic/guess.bas
+/lib/basic/hello.bas 0644 0 0 f:etc/basic/hello.bas
+/lib/basic/mandel.bas 0644 0 0 f:etc/basic/mandel.bas
+/lib/basic/primes.bas 0644 0 0 f:etc/basic/primes.bas
+/lib/basic/values.bas 0644 0 0 f:etc/basic/values.bas
