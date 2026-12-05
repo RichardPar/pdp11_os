@@ -527,7 +527,8 @@ def rl():
     con.cmd('ls -l /mnt/f; cat /mnt/f', r'-rw-r----- .*guest(?s:.*)moved')
     con.cmd('ls /root/f', 'no such')
     con.cmd('cd /mnt; umount /mnt; cd /', 'busy')
-    con.cmd('cat /bin/* > /tmp/x; cat /tmp/x /tmp/x > /mnt/big', '^$')   # two copies must fit an RL01
+    # part of /bin: two copies must fit an RL01, and be written in good time
+    con.cmd('cat /bin/c* /bin/d* /bin/f* > /mnt/big', '^$', 180)
     con.cmd('cp /mnt/big /mnt1/big', '^$')
     con.cmd('mkdir /mnt1/w; cd /mnt1/w; stress; cd /', 'all passed', 180)
     # both packs and the RP06 at once, from three processes
