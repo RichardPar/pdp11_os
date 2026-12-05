@@ -15,7 +15,7 @@ failure. Commands marked *(root)* refuse other users or need root's files.
 | [Network hardware](#network-hardware) | `modload modunload lsmod ether` |
 | [TCP/IP](#tcpip) | `netd telnetd httpd ifconfig ping host ntpdate nc` |
 | [DECnet](#decnet) | `dnetd nmld ncp loop dndir dntype dncopy dndel dnrename sethost ctermd fald` |
-| [X programs](#x-programs) | `xclock xdesk xedit xfilemanager xterm xviewer` |
+| [X programs](#x-programs) | `xclock xdesk xedit xfilemanager xfract xterm xviewer` |
 | [Test programs](#test-programs) | `stress cctest` |
 
 Alphabetically: [`[`](#test), [`cat`](#cat), [`cctest`](#test-programs),
@@ -656,6 +656,24 @@ second time. It takes whole text files of up to 30,000 bytes and refuses
 others, so that saving cannot spoil them. There is no undo.
 
 ![xedit](images/xedit.png)
+
+### xfract
+`xfract [-d NODE::n] [-f | -i] [-j]`
+`xfract -c [-f | -i] [-j] [passes]`
+
+Mandelbrot and Julia sets, with or without an FPU. If the kernel found an
+FP11 it computes in double precision (`-f`); otherwise, or with `-i`, in
+fixed point using the integer multiply. `-j` starts with a Julia set.
+
+    xfract -d PNW::0 &
+
+Left button zooms in, right zooms out, middle centres. Keys: `j` Julia set
+of the centre (again for Mandelbrot), `f` change arithmetic (only with an
+FP11), `+` `-` iteration limit, `r` start again, `q` quit. Fixed point stops
+at 4096 times; double goes much further. `-c` needs no display: it prints a
+sum over a small picture and the time taken.
+
+![xfract](images/xfract.png)
 
 ### xterm *(root)*
 `xterm [-d NODE::n] [-fn font] [-e program arg...]`

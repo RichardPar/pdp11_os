@@ -84,6 +84,15 @@ $O/cmd/netd: $O/cmd/netd.o $O/lib/crt/crt0.o $O/liblwip.a $O/libc.a
 # X clients, with lib/xlib
 XCMDS := xclock xterm xdesk xfilemanager xviewer xedit
 XOBJ := $O/lib/xlib/xlib.o $O/lib/xlib/xui.o
+# xfract: its FP11 half is the one thing built to use the FPU
+FRACTOBJ := $O/lib/fract/fixed.o $O/lib/fract/fpu.o
+$O/lib/fract/fpu.o: lib/fract/fpu.c lib/fract/fract.h $(HDRS) config.mk | check-cross
+	@mkdir -p $(@D)
+	$(CC) $(filter-out -msoft-float,$(COMMON)) -mfpu -c -o $@ $<
+$O/lib/fract/fixed.o: lib/fract/fract.h
+$O/cmd/xfract.o: lib/fract/fract.h
+$O/cmd/xfract: $O/cmd/xfract.o $(FRACTOBJ) $(XOBJ) $O/lib/crt/crt0.o $O/libc.a
+	$(LD) -z -Ttext 0 -e _start -s -o $@ $O/lib/crt/crt0.o $< $(FRACTOBJ) $(XOBJ) $O/libc.a $(LIBGCC)
 $(XCMDS:%=$O/cmd/%): $O/cmd/%: $O/cmd/%.o $(XOBJ) $O/lib/crt/crt0.o $O/libc.a
 	$(LD) -z -Ttext 0 -e _start -s -o $@ $O/lib/crt/crt0.o $< $(XOBJ) $O/libc.a $(LIBGCC)
 

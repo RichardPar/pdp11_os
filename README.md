@@ -55,8 +55,8 @@ keyboard.
 | `xfilemanager`: browse, open, rename, delete | `xedit`, a text editor |
 | ![xviewer](docs/images/xviewer.png) | ![xterm](docs/images/xterm.png) |
 | `xviewer`: text with search, or hex | `xterm`, a shell in a window (root) |
-| ![xclock](docs/images/xclock.png) | |
-| `xclock` | |
+| ![xclock](docs/images/xclock.png) | ![xfract](docs/images/xfract.png) |
+| `xclock` | `xfract`: fractals, with or without an FPU |
 
 The [command reference](docs/commands.md#x-programs) has each one's options.
 They share a small X library of their own, `lib/xlib`; there is no Xlib.

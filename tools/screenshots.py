@@ -430,7 +430,8 @@ api {api}
                 ('xterm -e /bin/sh /tmp/demo', 'xterm (PDP-11)', 'xterm.png'),
                 ('xfilemanager /etc', 'files (PDP-11)', 'xfilemanager.png'),
                 ('xviewer /bin/ls', 'viewer (PDP-11)', 'xviewer.png'),
-                ('xedit /etc/rc', 'editor (PDP-11)', 'xedit.png')):
+                ('xedit /etc/rc', 'editor (PDP-11)', 'xedit.png'),
+                ('xfract', 'xfract (PDP-11)', 'xfract.png')):
             program, _, rest = command.partition(' ')
             con.read()
             n = len(con.log)

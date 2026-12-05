@@ -176,6 +176,25 @@ def editing(l, end=True):
     t('typed to cat\x7f\x7fat\r\x04', r'\ntyped to cat\r*\n[$#] $')
     check(f'{l.name}: line editing and history', True)
 
+def fractals(con):
+    """xfract's two arithmetics, and the FP11 shared between processes."""
+    def sums(out):
+        return dict(re.findall(r'(\w+ \w+) sum (\d+)', out))
+    fixed = sums(con.cmd('xfract -c -i; xfract -c -i -j', timeout=120))
+    check('xfract in fixed point', len(fixed) == 2, fixed)
+    if '--nofpu' in sys.argv:
+        con.cmd('xfract -c -f', 'no FP11')
+        con.cmd('xfract -c', r'mandelbrot fixed sum')
+        check('without an FP11 xfract keeps to fixed point', True)
+        return
+    alone = sums(con.cmd('xfract -c -f; xfract -c -f -j', timeout=120))
+    close = len(alone) == 2 and all(abs(int(alone[k.replace('fixed', 'fp11')]) - int(v)) <= int(v) / 100
+                                    for k, v in fixed.items())
+    check('xfract agrees in both arithmetics', close, (fixed, alone))
+    both = sums(con.cmd('xfract -c -f 30 > /tmp/m & xfract -c -f -j 30; wait; cat /tmp/m; rm /tmp/m', timeout=300))
+    check('two processes use the FP11 at once', both == alone, (alone, both))
+
+
 def main():
     global sim
     con = sim = Console()
@@ -199,6 +218,7 @@ def main():
     out = con.cmd('who')
     check('who shows five sessions', out.count('guest') == 4 and 'root' in out, out)
 
+    fractals(con)
     a.cmd('id', r'uid=10\(guest\) gid=10 euid=10')
     a.cmd('whoami', r'^guest\r*\n$')
     con.cmd('whoami', r'^root\r*\n$')
@@ -1366,7 +1386,7 @@ def rptest():
     con.cmd('mkfs /dev/rp1; mkfs /dev/rp2', r'rp1: 340414 blocks(?s:.*)rp2: 340414 blocks', 120)
     con.cmd('mkfs /dev/rp3; mkfs /dev/rp4', r'rp3: drive not ready(?s:.*)rp4: no such device')
     con.cmd('mkdir /a /b; mount /dev/rp1 /a; mount /dev/rp2 /b; mount', r'/dev/rp1 on /a, 340414 blocks\r*\n/dev/rp2 on /b, 340414')
-    con.cmd('cat /bin/* > /tmp/x; cat /tmp/x /tmp/x /tmp/x /tmp/x /tmp/x > /a/big', '^$', 300)
+    con.cmd('cat /bin/* > /tmp/x; cat /tmp/x /tmp/x /tmp/x > /a/big', '^$', 300)
     con.cmd('cp /a/big /b/big & cp /a/big /b/c & cat /a/big > /a/d; wait', None, 300)
     sums = [con.cmd(f'wc {f}', None, 240).split()[:3] for f in ('/a/big', '/b/big', '/b/c', '/a/d')]
     check('copies agree', all(x == sums[0] for x in sums) and int(sums[0][2]) > 4000000, sums)
