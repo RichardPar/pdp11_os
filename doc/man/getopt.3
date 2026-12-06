@@ -1,0 +1,13 @@
+.TH GETOPT 3
+.SH NAME
+getopt \- parse command options
+.SH SYNOPSIS
+.B int getopt(int argc, char *const argv[], const char *optstring);
+.br
+.B extern char *optarg; extern int optind, opterr, optopt;
+.SH DESCRIPTION
+As in POSIX: returns the next option letter, with its argument in
+.I optarg
+if the letter is followed by a colon in
+.IR optstring ,
+and \-1 at the first non-option.

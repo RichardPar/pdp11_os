@@ -1,0 +1,33 @@
+.TH SYNC 2
+.SH NAME
+sync, halt, modload, modunload \- system control
+.SH SYNOPSIS
+.B void sync(void);
+.br
+.B int halt(void);
+.br
+.B int modload(const char *file);
+.br
+.B int modunload(void);
+.SH DESCRIPTION
+.I Sync
+writes the delayed disk writes now, and does not return before they are on
+the disk.
+The system also does it every 30 seconds.
+.PP
+.I Halt
+is for the super-user: it kills every process but
+.IR init ,
+waits up to 10 seconds for them, writes and marks clean the disks, and stops
+the processor.
+It fails with EBUSY if it is already running.
+.PP
+.I Modload
+reads a loadable driver module into the kernel; only one can be loaded.
+It is checked to belong to this kernel, and has a limit of 8 KB of text and 3 KB
+of data.
+.I Modunload
+removes it.
+Both are for the super-user.
+.SH "SEE ALSO"
+halt(8), modload(8)

@@ -1,0 +1,76 @@
+.TH STDIO 3
+.SH NAME
+stdio, fopen, fclose, fread, fwrite, fgets, fputs, getc, putc, fseek, ftell, printf, sscanf, perror \- buffered input and output
+.SH SYNOPSIS
+.nf
+.B #include <stdio.h>
+.B FILE *fopen(const char *path, const char *mode), *fdopen(int fd, const char *mode);
+.B FILE *freopen(const char *path, const char *mode, FILE *f);
+.B int fclose(FILE *f), fflush(FILE *f), fileno(FILE *f), feof(FILE *f), ferror(FILE *f);
+.B size_t fread(void *p, size_t size, size_t n, FILE *f);
+.B size_t fwrite(const void *p, size_t size, size_t n, FILE *f);
+.B int fgetc(FILE *f), getc(FILE *f), getchar(void), ungetc(int c, FILE *f);
+.B int fputc(int c, FILE *f), putc(int c, FILE *f), putchar(int c);
+.B char *fgets(char *s, int n, FILE *f);
+.B int fputs(const char *s, FILE *f), puts(const char *s);
+.B ssize_t getline(char **line, size_t *n, FILE *f);
+.B int fseek(FILE *f, long off, int whence); long ftell(FILE *f); void rewind(FILE *f);
+.B int printf(const char *fmt, ...), fprintf(FILE *f, const char *fmt, ...);
+.B int sprintf(char *s, const char *fmt, ...), snprintf(char *s, size_t n, const char *fmt, ...);
+.B int dprintf(int fd, const char *fmt, ...), sscanf(const char *s, const char *fmt, ...);
+.B int vprintf, vfprintf, vsprintf, vsnprintf, vdprintf;
+.B void perror(const char *s);
+.B int remove(const char *path), rename(const char *old, const char *new);
+.fi
+.SH DESCRIPTION
+A
+.I FILE
+is a descriptor with a 512-byte buffer;
+.BR stdin ,
+.B stdout
+and
+.B stderr
+are open at program start and
+.B stdout
+is flushed when the program exits.
+Up to 16 are open at once.
+.PP
+.I Modes
+for
+.I fopen
+are
+.BR r ,
+.BR w ,
+.BR a
+and the same with
+.BR + ,
+to read and write one stream.
+.PP
+.I Printf
+and its relatives know
+.BR %d ,
+.BR %i ,
+.BR %u ,
+.BR %o ,
+.BR %x ,
+.BR %X ,
+.BR %c ,
+.BR %s ,
+.BR %p ,
+.B %%
+with the flags
+.BR \- ,
+.BR 0 ,
+a width, a precision and the length
+.B l
+for 32-bit values.
+It does not print floating-point values.
+.I Sscanf
+reads the corresponding integers, strings and characters.
+.SH DIAGNOSTICS
+Functions that return pointers return NULL, the others EOF or \-1, on failure,
+with
+.I errno
+set.
+.SH "SEE ALSO"
+open(2), read(2), extras(3)

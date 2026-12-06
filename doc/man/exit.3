@@ -1,0 +1,17 @@
+.TH EXIT 3
+.SH NAME
+exit, atexit, abort, _Exit \- end the program
+.SH SYNOPSIS
+.B void exit(int status), _Exit(int status), abort(void);
+.br
+.B int atexit(void (*fn)(void));
+.SH DESCRIPTION
+.I Exit
+runs the functions registered by
+.IR atexit ,
+flushes the standard streams and calls
+.IR _exit (2).
+.I _Exit
+does not run them.
+.I Abort
+raises SIGABRT, after setting its action to the default.

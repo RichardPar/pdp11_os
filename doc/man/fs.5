@@ -1,0 +1,56 @@
+.TH FS 5
+.SH NAME
+fs \- format of the file system
+.SH DESCRIPTION
+A disk begins with
+.B 256
+blocks (128 KB) reserved for the boot block, loader and kernel;
+the file system's block 0 follows.
+Blocks are 512 bytes.
+Block numbers below are relative to the start of the file system.
+.TP 10
+0
+The superblock: the magic number 0x50444631 (`PDF1'), the sizes
+(blocks, inodes), the block numbers of the bitmap, the inode table and the
+first data block, the time of the last mount, and a state: 0 clean, 1 in use,
+2 needs
+.IR fsck (8).
+.TP
+1 ...
+The free block bitmap, one bit a block, 4096 blocks to a block.
+.TP
+then
+The inode table, 8 inodes of 64 bytes to a block, inode 1 being the root
+directory.
+.TP
+then
+Data blocks.
+.PP
+An inode holds
+.PP
+.nf
+	u16 mode, nlink, uid, gid;
+	u32 size, mtime;
+	u32 addr[12];	/* 9 direct, indirect, double indirect, spare */
+.fi
+.PP
+For a device,
+.I addr[0]
+is the major number in its high byte and the minor in its low.
+A file has at most 9 direct blocks, 128 through the indirect block and
+128\(mu128 through the double indirect; it can reach about 8 MB.
+A directory is a file of 16-byte entries, a 16-bit inode number (0 for a
+free entry) and a name of at most 14 bytes, null-padded.
+The first two entries are
+.B .
+and
+.BR .. .
+.PP
+A disk not unmounted cleanly is marked in the superblock; the system refuses to
+mount it, and
+.I init
+checks the root disk at boot, until
+.I fsck
+has cleaned it.
+.SH "SEE ALSO"
+mkfs(8), fsck(8), mount(8), stat(2)

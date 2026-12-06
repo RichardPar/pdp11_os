@@ -1,0 +1,3982 @@
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                            PDP-11 OS
+
+
+
+                       Programmer’s Manual
+
+
+
+
+
+
+
+      for a PDP-11/70 with split instruction and data space
+
+                    and other 22-bit PDP-11s
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+CONTENTS(0)                                                        CONTENTS(0)
+
+NAME
+       contents - table of contents
+
+SECTION 0: INTRODUCTION
+       intro(0)      introduction to PDP-11 OS
+
+       machine(0)    the hardware PDP-11 OS runs on
+
+       start(0)      getting started
+
+SECTION 1: COMMANDS
+       basic(1)      the BASIC interpreter and its programs
+
+       cat(1)        concatenate and print files
+
+       cc, as, ld, yacc(1)
+                     C  compiler,  assembler,  linker,  parser
+                     generator
+
+       chmod(1)      change the mode of files
+
+       chown(1)      change the owner of files
+
+       cp, mv(1)     copy or move files
+
+       cut(1)        select columns or fields of lines
+
+       date(1)       show or set the date
+
+       decnet(1)     the DECnet commands
+
+       df(1)         show free disk space
+
+       dncopy(1)     copy files to and from a DECnet node
+
+       dndel(1)      delete a file on a DECnet node
+
+       dndir(1)      list a directory on a DECnet node
+
+       dnrename(1)   rename a file on a DECnet node
+
+       dntype(1)     print a file on a DECnet node
+
+       echo(1)       print the arguments
+
+       edit(1)       full-screen text editor
+
+       env(1)        print the environment
+
+       expr(1)       evaluate arguments as an expression
+
+       find(1)       find files
+
+       grep(1)       search files for a pattern
+
+       head, tail(1) print the first or last lines of files
+
+       host(1)       look up a name in the DNS
+
+       kill(1)       send a signal to a process
+
+       ln(1)         make a link to a file
+
+       loop(1)       test a DECnet node with the loop object
+
+       ls(1)         list directories
+
+       mem(1)        show memory and table use
+
+       mkdir, rmdir(1)
+                     make or remove directories
+
+       more(1)       show a file a screen at a time
+
+       nc(1)         connect to a TCP or UDP port
+
+       ncp(1)        DECnet network control
+
+       ntpdate(1)    set the date from an NTP server
+
+       passwd(1)     change a password
+
+       ping(1)       send ICMP echo requests
+
+       ps(1)         show process status
+
+       pwd(1)        print the working directory
+
+       remote(1)     files on another DECnet node
+
+       rm(1)         remove files
+
+       sethost(1)    log in to another DECnet node over CTERM
+
+       sh(1)         command language
+
+       sleep(1)      suspend execution for an interval
+
+       sort(1)       sort lines
+
+       su(1)         become another user
+
+       sync(1)       write the disk buffers
+
+       sysinfo(1)    describe the machine and the system
+
+       test(1)       test a condition
+
+       test-programs(1)
+                     programs that test the system
+
+       tr(1)         translate characters
+
+       uniq(1)       report repeated lines
+
+       wc(1)         count lines, words and bytes
+
+       who(1)        show who is logged in
+
+       whoami, id(1) print the user name and ids
+
+       x(1)          the X programs
+
+       xclock(1)     an analogue clock
+
+       xdesk(1)      the desktop
+
+       xedit(1)      a text editor
+
+       xfilemanager(1)
+                     a file manager
+
+       xfract(1)     a fractal viewer
+
+       xterm(1)      a shell in a window
+
+       xviewer(1)    a text and hex viewer
+
+SECTION 2: SYSTEM CALLS
+       intro(2)      introduction to system calls
+
+       _exit, wait, waitpid(2)
+                     end a process, wait for one
+
+       brk, sbrk(2)  change the size of the data segment
+
+       chmod, chown, umask(2)
+                     permissions
+
+       dup, dup2, pipe(2)
+                     duplicate a descriptor; make a pipe
+
+       execve, execv(2)
+                     run a program
+
+       fcntl(2)      file descriptor control
+
+       fork(2)       create a process
+
+       getpid, getppid, getuid, geteuid, getgid, setuid, set‐
+       gid, setpgrp(2)
+                     process identity
+
+       getproc, getmem, machinfo, getdf, getmod(2)
+                     system information
+
+       gtty, stty(2) terminal modes
+
+       kpoll(2)      wait for a descriptor to be ready
+
+       ktime, stime, clockget(2)
+                     the clock
+
+       link, unlink, mkdir, rmdir, chdir(2)
+                     directories and names
+
+       lseek(2)      move a file's read/write offset
+
+       mount, umount, getmnt, rfsmount(2)
+                     mounted file systems
+
+       open, creat, close(2)
+                     open and close a file
+
+       read, write(2)
+                     read or write a file
+
+       signal, kill, alarm, pause, sleep(2)
+                     signals and timers
+
+       sock(2)       the kernel half of sockets
+
+       stat, fstat(2)
+                     file status
+
+       sync, halt, modload, modunload(2)
+                     system control
+
+SECTION 3: LIBRARY
+       intro(3)      introduction to library functions
+
+       atoi, strtol, abs, getenv, setenv, rand, qsort,
+       bsearch, system(3)
+                     general utilities
+
+       dnet_conn, dnet_addr, dnet_htoa, getnodebyname(3)
+                     DECnet
+
+       exit, atexit, abort, _Exit(3)
+                     end the program
+
+       fdprintf, fdgetline, rdopen, rdline, copyfd, basename,
+       timestr, octal(3)
+                     this system's own helpers
+
+       getopt(3)     parse command options
+
+       getpwnam, getpwuid, pwcheck, getpass(3)
+                     the password file
+
+       isalpha, isdigit, isspace, toupper, tolower(3)
+                     character classes
+
+       malloc, calloc, realloc, free(3)
+                     memory allocator
+
+       setjmp, longjmp(3)
+                     non-local jump
+
+       socket, bind, listen, accept, connect, send, recv,
+       sendto, recvfrom, getaddrinfo, gethostbyname,
+       inet_ntoa(3)
+                     network calls
+
+       stdio, fopen, fclose, fread, fwrite, fgets, fputs,
+       getc, putc, fseek, ftell, printf, sscanf, perror(3)
+                     buffered input and output
+
+       strcpy, strcat, strcmp, strlen, strchr, strstr, strtok,
+       memcpy, memset, strerror(3)
+                     string and memory operations
+
+       time, gmtime, localtime, mktime, ctime, asctime, strf‐
+       time, clock, clock_gettime, nanosleep(3)
+                     date and time
+
+SECTION 4: SPECIAL FILES
+       console, tty0, ttyS1, ttyp0, ptmx(4)
+                     terminals
+
+       eth0(4)       the Ethernet card
+
+       null(4)       the empty file
+
+       rp, rl, rk, root(4)
+                     disks
+
+SECTION 5: FILE FORMATS
+       a.out(5)      executable file format
+
+       fs(5)         format of the file system
+
+       passwd, shadow, ttys, issue, motd, net, rc, httpd, dnn‐
+       odes, decnet(5)
+                     the files of /etc
+
+SECTION 6: GAMES
+       games(6)      the games
+
+SECTION 8: SYSTEM MAINTENANCE
+       boot(8)       starting and stopping the system
+
+       build(8)      building  and  running  the  system  from
+                     source
+
+       ctermd(8)     CTERM terminal server
+
+       dnetd(8)      DECnet daemon
+
+       ether(8)      try the Ethernet driver
+
+       fald(8)       DECnet file access server
+
+       fsck(8)       check and repair a file system
+
+       halt(8)       stop the system
+
+       httpd(8)      web server
+
+       ifconfig(8)   configure the network interface
+
+       init, getty, login(8)
+                     process control initialization, login
+
+       mkfs(8)       make a file system
+
+       modload, modunload, lsmod(8)
+                     load and unload a kernel module
+
+       mount(8)      mount a file system
+
+       netd(8)       TCP/IP stack
+
+       nmld(8)       DECnet network management listener
+
+       telnetd(8)    telnet server
+
+       umount(8)     unmount a file system
+
+       user(8)       manage user accounts
+
+PDP-11 OS                        December 2026                     CONTENTS(0)
+───────────────────────────────────────────────────────────────
+INTRO(0)                                                              INTRO(0)
+
+NAME
+       intro - introduction to PDP-11 OS
+
+DESCRIPTION
+       PDP-11  OS  is a Unix-style multi-user operating system
+       for the PDP-11/70, written from scratch  for  fun.   It
+       runs on a machine with split instruction and data space
+       and  22-bit  addressing,  normally with 4 MB of memory.
+       It boots from an RP06 disk, or from  an  RL01  or  RL02
+       pack, and takes logins on the console, on 8 DZ11 serial
+       lines,  on  up  to 3 more KL11 lines, and over the net‐
+       work.
+
+       There is a TCP/IP  stack  (lwIP)  with  telnetd(8)  and
+       httpd(8),  and  DECnet Phase IV, with its own file ser‐
+       vice, terminal service and an X client  that  draws  on
+       another machine's screen.
+
+       This  manual  is  in  the style of the old Programmer's
+       Manual.  It has these sections:
+
+       0.  Introduction: this page, a tutorial and a  descrip‐
+           tion of the machine.
+
+       1.  Commands: the programs a user runs.
+
+       2.  System calls: the kernel's interface, in the manner
+           of the C library.
+
+       3.  Library functions: the C library.
+
+       4.  Special files: the devices in /dev.
+
+       5.  File formats: the file system, executable files and
+           the files in /etc.
+
+       6.  Games.
+
+       8.  System  maintenance:  daemons  and the programs the
+           super-user runs.
+
+       Each page has a NAME line, a SYNOPSIS and a DESCRIPTION
+       .  Square brackets in a synopsis mark what may be  left
+       out;  an ellipsis marks what may be repeated.  A refer‐
+       ence such as cp(1) is to the page for cp in section 1.
+
+       A first reading should begin with start(0).
+
+SEE ALSO
+       start(0), machine(0), intro(2)
+
+BUGS
+       It is a hobby system, tested in simh only.  There is no
+       job control, no symbolic links, no  here-documents  and
+       no floating point in printf.  Telnet sends passwords in
+       the clear.
+
+
+PDP-11 OS                        December 2026                        INTRO(0)
+───────────────────────────────────────────────────────────────
+MACHINE(0)                                                          MACHINE(0)
+
+NAME
+       machine - the hardware PDP-11 OS runs on
+
+DESCRIPTION
+   Processor and memory
+       A PDP-11/70, or another 22-bit PDP-11 with separate in‐
+       struction  and  data space (the 11/44, and the J-11 ma‐
+       chines 11/53, 11/73, 11/83, 11/84,  11/93  and  11/94).
+       Only  the 11/70 has been tried, and only in simh.  Mod‐
+       els with 18-bit addressing or without split I/D  cannot
+       run it.  The kernel finds the memory size from the sys‐
+       tem size register.
+
+       A floating-point processor (FP11) is optional: the ker‐
+       nel probes for one and saves and restores its registers
+       only  if  there is one.  Without one, the programs that
+       use floating point are built to emulate it.
+
+   Devices
+       The kernel finds its serial hardware at boot, and works
+       out the floating vectors by making each  device  inter‐
+       rupt.
+
+       ┌───────────────────────────────────────────────────────────────┐
+       │ Device              Address               Used for            │
+       ├───────────────────────────────────────────────────────────────┤
+       │ KW11-L              17777546              line  clock, vector │
+       │                                           100                 │
+       │ KL11                17777560              the console         │
+       │ DZ11                17760100              8  lines,  tty0  to │
+       │                                           tty7                │
+       │ KL11 1-3            17776500 – 17776520   ttyS1 to ttyS3      │
+       │ RH70 + RP04/05/06   17776700              unit  0 root, units │
+       │                                           1-7 packs           │
+       │ RL11 + RL01/02      17774400              vector 160, rl0  to │
+       │                                           rl3                 │
+       │ RK11 + RK05         17777400              vector  220, rk0 to │
+       │                                           rk7                 │
+       │ DEUNA/DELUA         17774510              vector  120,   with │
+       │                                           the network module  │
+       └───────────────────────────────────────────────────────────────┘
+
+       The  line  clock must run at the mains frequency of the
+       machine, 50 or 60 Hz; see LINE_HZ  in  build(8).   Sec‐
+       onds, alarms and sleeps are counted in its interrupts.
+
+   Memory layout
+       A  user  program  has  up to 64 KB of text (instruction
+       space) and 56 KB of data, with an 8 KB stack at the top
+       of its data space.  Text is  shared  between  processes
+       running  the  same  file.  The kernel has 32 KB of data
+       space, with the buffer cache and process memory outside
+       it, in the rest of memory.
+
+SEE ALSO
+       sysinfo(1), mem(1), tty(4), disk(4), eth(4), build(8)
+
+
+PDP-11 OS                        December 2026                      MACHINE(0)
+───────────────────────────────────────────────────────────────
+START(0)                                                              START(0)
+
+NAME
+       start - getting started
+
+DESCRIPTION
+   Logging in
+       Log in on the console, or from  another  terminal  with
+       telnet(1)  to  the  machine's address, as root with the
+       password root, or as guest  with  the  password  guest.
+       Change both at once:
+
+              # passwd
+              # passwd guest
+
+       Create an account of your own with user(8):
+
+              # user add ann Ann Example
+
+       The  prompt  is # for the super-user and $ for everyone
+       else.  Type ^D at an empty line, or exit, to log out.
+
+   Files and directories
+       A file is a sequence of bytes.  Directories hold  files
+       and  other directories.  A name beginning with / starts
+       at the root; any other name starts at the  current  di‐
+       rectory.  Names are at most 14 characters.
+
+              $ pwd
+              /home/guest
+              $ mkdir notes
+              $ cd notes
+              $ echo hello > first
+              $ ls -l
+              $ cat first
+              hello
+              $ cp first second; mv second third
+              $ rm first third
+
+       There  are  no symbolic links; a hard link is made with
+       ln(1).  Every file has an  owner  and  nine  permission
+       bits; see chmod(1).
+
+   The shell
+       The  shell  reads a line, splits it into words and runs
+       the first as a program.  Output may be sent to  a  file
+       with  > (or appended with >>), input read from one with
+       <, and programs joined so that the output of one is the
+       input of the next:
+
+              $ ls /bin | wc
+              $ grep -n main *.c | sort | more
+              $ sleep 60 &
+
+       A line ending in & runs in  the  background.   Commands
+       may  be saved in a file and run as sh file, or the file
+       made executable.  A script  may  begin  with  #!/bin/sh
+       (sh(1) has if, while, for and case).
+
+   Editing
+       edit(1) is a full-screen editor for a VT100:
+
+              $ edit hello.c
+
+       Save with ^O and leave with ^X.
+
+   Compiling a C program
+              $ cat hello.c
+              main()
+              {
+                      printf("hello\n");
+                      return 0;
+              }
+              $ cc hello.c
+              $ ./a.out
+              hello
+
+       The  compiler is the 2.11BSD one: it takes old-style C.
+       See cc(1).
+
+   The network
+       As root, load the network driver and start the stack:
+
+              # modload /lib/xu.mod && netd && telnetd
+              # ifconfig
+              # ping 10.0.2.2
+
+       Put the modload line in /etc/rc to  have  it  at  every
+       boot.
+
+   Leaving
+       Never just stop the machine.  As root,
+
+              # halt
+
+       stops  every  process,  writes the disks and marks them
+       clean.  In simh, then type  quit.   A  machine  stopped
+       without halt is checked by fsck(8) at the next boot.
+
+SEE ALSO
+       intro(0),   sh(1),   ls(1),  cc(1),  edit(1),  halt(8),
+       user(8)
+
+
+PDP-11 OS                        December 2026                        START(0)
+───────────────────────────────────────────────────────────────
+BASIC(1)                    General Commands Manual                   BASIC(1)
+
+NAME
+       basic - the BASIC interpreter and its programs
+
+SYNOPSIS
+       basic [-s] [file]
+
+DESCRIPTION
+       A BASIC in the style of BASIC-PLUS, the BASIC of  DEC's
+       RSTS/E  on  the PDP-11.  It is written for this system:
+       it is not DEC's code and does not run every  BASIC-PLUS
+       program. With a file, it runs it and exits; without, it
+       takes  commands at Ready. A line with a number is added
+       to the program (a number alone deletes that line);  any
+       other line runs at once.
+
+       It  uses  the FP11 if the kernel found one and software
+       otherwise, with the same results; -s  forces  software.
+       Examples are in /lib/basic:
+
+              basic /lib/basic/mandel.bas
+
+       Games for it, written for this system: hamurabi (rule a
+       city  for  ten  years),  lander  (land  a module on the
+       moon), bagels (find a three digit number), nim (against
+       a computer that plays well) and trek (clear a sector of
+       Klingons), for example basic /lib/basic/lander.bas.
+
+       Commands: RUN [file], LIST [10-50], DELETE 10-50,  NEW,
+       OLD  file, SAVE [file], REPLACE [file], CONT, BYE. .bas
+       is added to a file name with no  dot.  Ctrl-C  stops  a
+       program.
+
+       Statements: LET, PRINT (, ; TAB()), PRINT USING, INPUT,
+       INPUT   LINE,   IF/THEN/ELSE,   FOR/NEXT  (TO/STEP,  or
+       WHILE/UNTIL), WHILE/UNTIL/NEXT, GOTO, GOSUB/RETURN,  ON
+       x  GOTO/GOSUB,  DIM, READ/DATA/RESTORE, DEF FN, RANDOM‐
+       IZE, STOP, END, ON ERROR GOTO/RESUME, REM and !. State‐
+       ments on a line are separated by \ or :, and  may  have
+       the  modifiers  IF, UNLESS, WHILE, UNTIL and FOR: PRINT
+       I*I FOR I=1 TO 10.
+
+       Functions of more than one line run from DEF FNA(X)  to
+       FNEND;  assign  the  result to the function's name, and
+       FNEXIT returns early. An error inside one is retried by
+       RESUME from the statement that called it.
+
+       Files: OPEN "name" FOR INPUT|OUTPUT AS FILE  #n,  PRINT
+       #n,,  INPUT  #n,, INPUT LINE #n,, CLOSE #n (n from 1 to
+       8).
+
+       Records: OPEN "name" AS FILE #n, RECORDSIZE 64 (512  if
+       not  given),  FIELD  #n, 10 AS A$, 2 AS B$, LSET, RSET,
+       GET #n, RECORD r, PUT #n; without RECORD they take  the
+       next.  CVT%$  CVT$% CVTF$ CVT$F put numbers in strings.
+       PUT builds the record from the fielded variables'  val‐
+       ues.
+
+       Matrices  use  rows  and  columns from 1: MAT READ, MAT
+       PRINT A; (or ,), MAT INPUT (& ends a line that goes on;
+       NUM and NUM2 say how much came), MAT B = A, A + B, A  -
+       B,  A * B, (k) * A, ZER, CON, IDN, TRN(A), INV(A) (then
+       DET).
+
+       PRINT USING fields: ###.##, commas, ** and $$, ^^^^,  a
+       trailing  -;  !,  \    \,  and  'LLL  'RRR  'CCC 'E for
+       strings. Numbers show at most 6 significant digits; one
+       too big for its field is marked %.
+
+       Functions: ABS INT FIX SGN SQR  SIN  COS  ATN  EXP  LOG
+       LOG10  RND  PI,  LEN LEFT$ RIGHT$ MID$ INSTR CHR$ ASCII
+       STR$ NUM$ VAL SPACE$ STRING$, ERR ERL.
+
+       Numbers are 32 bits, about  7  digits,  printed  to  6.
+       Names  ending  % are 16-bit integers (7%/2% is 3) and $
+       strings.
+
+       Scripts: a program that begins #!/bin/basic and is exe‐
+       cutable runs as a command. (SAVE does not keep  the  #!
+       line.)
+
+       Different from BASIC-PLUS: it is a subset; there are no
+       virtual  arrays,  SYS  calls  or  MAT of strings beyond
+       READ, PRINT and INPUT. A loop with FOR ... TO may  have
+       its NEXT anywhere, but one that runs no times needs the
+       NEXT below the FOR.
+
+PDP-11 OS                        December 2026                        BASIC(1)
+───────────────────────────────────────────────────────────────
+CAT(1)                      General Commands Manual                     CAT(1)
+
+NAME
+       cat - concatenate and print files
+
+SYNOPSIS
+       cat [file...]
+
+DESCRIPTION
+       Copy the files, or standard input, to standard output.
+
+PDP-11 OS                        December 2026                          CAT(1)
+───────────────────────────────────────────────────────────────
+CC(1)                       General Commands Manual                      CC(1)
+
+NAME
+       cc,  as,  ld,  yacc  -  C  compiler, assembler, linker,
+       parser generator
+
+DESCRIPTION
+       The images carry a C compiler, from 2.11BSD,  with  our
+       own  assembler  and linker. It compiles old (K&R) C: no
+       prototypes.
+
+              $ cat hello.c
+              main()
+              {
+                      printf("hello\n");
+                      return 0;
+              }
+              $ cc hello.c
+              $ ./a.out
+              hello
+
+       •  cc [-o out] [-c] [-S] [-E] [-O] [-v] [-Dname]  [-Un‐
+          ame]  [-Idir]  file ...: .c, .s, .o and .a files; -O
+          runs the optimiser.
+
+       •  Examples are in /usr/examples; check.c there  checks
+          the compiler.
+
+       •  as  [-o  file.o]  file.s,  ld  [-o a.out] file.o ...
+          lib.a ...
+
+       •  yacc [-d] file.y
+
+       •  Headers are in /usr/include: stdio, stdlib,  string,
+          ctype, setjmp, signal, errno, fcntl, unistd.
+
+       •  printf  cannot  print  floating point, and floating-
+          point programs need an FPU.  Other  limits:  lib/bs‐
+          dcc/README.
+
+PDP-11 OS                        December 2026                           CC(1)
+───────────────────────────────────────────────────────────────
+CHMOD(1)                    General Commands Manual                   CHMOD(1)
+
+NAME
+       chmod - change the mode of files
+
+SYNOPSIS
+       chmod octal-mode file...
+
+DESCRIPTION
+       Set  the  mode,  in  octal  only, for example chmod 755
+       script.  Set-uid  (4000),  set-gid  (2000)  and  sticky
+       (1000) bits are allowed.
+
+PDP-11 OS                        December 2026                        CHMOD(1)
+───────────────────────────────────────────────────────────────
+CHOWN(1)                    General Commands Manual                   CHOWN(1)
+
+NAME
+       chown - change the owner of files
+
+SYNOPSIS
+       chown user file... (root)
+
+DESCRIPTION
+       Give files to user.
+
+PDP-11 OS                        December 2026                        CHOWN(1)
+───────────────────────────────────────────────────────────────
+CP(1)                       General Commands Manual                      CP(1)
+
+NAME
+       cp, mv - copy or move files
+
+SYNOPSIS
+       cp from to, cp from... directory
+       mv from to, mv from... directory
+
+DESCRIPTION
+       Copy or move files (not directories). The target is re‐
+       placed.  With several sources the last argument must be
+       a directory. mv renames within a disk  and  copies  and
+       removes across disks.
+
+PDP-11 OS                        December 2026                           CP(1)
+───────────────────────────────────────────────────────────────
+CUT(1)                      General Commands Manual                     CUT(1)
+
+NAME
+       cut - select columns or fields of lines
+
+SYNOPSIS
+       cut -c list [file...], cut -f list [-d char] [file...]
+
+DESCRIPTION
+       Characters,  or  fields  separated by tabs (or char). A
+       list is like 1,3-5,7-.
+
+PDP-11 OS                        December 2026                          CUT(1)
+───────────────────────────────────────────────────────────────
+DATE(1)                     General Commands Manual                    DATE(1)
+
+NAME
+       date - show or set the date
+
+SYNOPSIS
+       date, date YYYYMMDDhhmm[ss] (root to set)
+
+DESCRIPTION
+       Show or set the time, in UTC. The clock  restarts  from
+       the  image's  build time at each boot; set it with date
+       or ntpdate.
+
+PDP-11 OS                        December 2026                         DATE(1)
+───────────────────────────────────────────────────────────────
+DECNET(1)                   General Commands Manual                  DECNET(1)
+
+NAME
+       decnet - the DECnet commands
+
+DESCRIPTION
+       Start dnetd before netd, because it changes the  card's
+       address:  modload  /lib/xu.mod  &&  dnetd && netd. Node
+       names are in /etc/decnet (this node)  and  /etc/dnnodes
+       (the others), one area.node NAME a line.
+
+PDP-11 OS                        December 2026                       DECNET(1)
+───────────────────────────────────────────────────────────────
+DF(1)                       General Commands Manual                      DF(1)
+
+NAME
+       df - show free disk space
+
+SYNOPSIS
+       df
+
+DESCRIPTION
+       Size,  used and free space, in KB, of the root and each
+       mounted disk.
+
+PDP-11 OS                        December 2026                           DF(1)
+───────────────────────────────────────────────────────────────
+DNCOPY(1)                   General Commands Manual                  DNCOPY(1)
+
+NAME
+       dncopy - copy files to and from a DECnet node
+
+SYNOPSIS
+       dncopy [-abv] 'NODE::files' local      # a wildcard goes into a directory
+       dncopy [-abv] local... 'NODE::dest'    # several go into NODE::[DIR], NODE::dir/ or NODE::
+
+DESCRIPTION
+       Copy files from or to another node. -a copies as  text,
+       one  record  a  line;  -b  as bytes, exactly as stored.
+       Without either, a file sent is text if  it  looks  like
+       text,  and a file received is text if its records imply
+       line ends.  Binary files keep their exact  length  both
+       ways.  A  remote  name  in  capitals becomes lower case
+       here, without its version. -v names each file copied.
+
+              dncopy 'cppnod::*.mar' /tmp
+              dncopy -v report.txt 'VAXXY"me secret"::[ME]'
+
+PDP-11 OS                        December 2026                       DNCOPY(1)
+───────────────────────────────────────────────────────────────
+DNDEL(1)                    General Commands Manual                   DNDEL(1)
+
+NAME
+       dndel - delete a file on a DECnet node
+
+SYNOPSIS
+       dndel 'NODE::spec'
+
+DESCRIPTION
+       Delete remote files; wildcards as the other system  al‐
+       lows them.
+
+PDP-11 OS                        December 2026                        DNDEL(1)
+───────────────────────────────────────────────────────────────
+DNDIR(1)                    General Commands Manual                   DNDIR(1)
+
+NAME
+       dndir - list a directory on a DECnet node
+
+SYNOPSIS
+       dndir 'NODE::[spec]'
+
+DESCRIPTION
+       List  remote  files,  with  their size in blocks, date,
+       owner and protection.  Without a spec, the default  di‐
+       rectory: dndir cppnod::.
+
+PDP-11 OS                        December 2026                        DNDIR(1)
+───────────────────────────────────────────────────────────────
+DNRENAME(1)                 General Commands Manual                DNRENAME(1)
+
+NAME
+       dnrename - rename a file on a DECnet node
+
+SYNOPSIS
+       dnrename 'NODE::file' newname
+
+DESCRIPTION
+       Rename a remote file on its own node.
+
+PDP-11 OS                        December 2026                     DNRENAME(1)
+───────────────────────────────────────────────────────────────
+DNTYPE(1)                   General Commands Manual                  DNTYPE(1)
+
+NAME
+       dntype - print a file on a DECnet node
+
+SYNOPSIS
+       dntype 'NODE::file'
+
+DESCRIPTION
+       Write a remote file to standard output, as text.
+
+PDP-11 OS                        December 2026                       DNTYPE(1)
+───────────────────────────────────────────────────────────────
+ECHO(1)                     General Commands Manual                    ECHO(1)
+
+NAME
+       echo - print the arguments
+
+SYNOPSIS
+       echo [word...]
+
+DESCRIPTION
+       Print  the words, separated by spaces. There are no op‐
+       tions.
+
+NOTES
+       Lines longer than 999 characters are split,  except  by
+       head, tail and tr.
+
+PDP-11 OS                        December 2026                         ECHO(1)
+───────────────────────────────────────────────────────────────
+EDIT(1)                     General Commands Manual                    EDIT(1)
+
+NAME
+       edit - full-screen text editor
+
+SYNOPSIS
+       edit file
+
+DESCRIPTION
+       A full-screen editor for a 24x80 VT100, for files up to
+       40,000 bytes.
+
+       Keys
+
+       arrows, Home, End
+                   move
+
+       ^Y / ^V, PgUp / PgDn
+                   a screen up, down
+
+       ^O          save
+
+       ^X          exit
+
+       ^W          find
+
+       ^K          cut the line; repeat to collect several
+
+       ^U          paste
+
+       ^L          redraw
+
+       There is no undo.
+
+PDP-11 OS                        December 2026                         EDIT(1)
+───────────────────────────────────────────────────────────────
+ENV(1)                      General Commands Manual                     ENV(1)
+
+NAME
+       env - print the environment
+
+SYNOPSIS
+       env
+
+DESCRIPTION
+       Print the environment.
+
+PDP-11 OS                        December 2026                          ENV(1)
+───────────────────────────────────────────────────────────────
+EXPR(1)                     General Commands Manual                    EXPR(1)
+
+NAME
+       expr - evaluate arguments as an expression
+
+SYNOPSIS
+       expr arg op arg ...
+
+DESCRIPTION
+       32-bit  integer and string expressions, one operator or
+       operand per argument: | & = != < <= > >= + - * / % ( ).
+       Quote *, <, >, |, &, ( and ) from the shell. Status  0,
+       or 1 if the result is empty or zero, 2 on error.
+
+              i=$(expr $i + 1)
+
+PDP-11 OS                        December 2026                         EXPR(1)
+───────────────────────────────────────────────────────────────
+FIND(1)                     General Commands Manual                    FIND(1)
+
+NAME
+       find - find files
+
+SYNOPSIS
+       find [path...] [-name pattern] [-type f|d|c]
+
+DESCRIPTION
+       Print every path under the given paths (default .) that
+       matches.  Patterns  use  *  and ?; quote them. -type is
+       file, directory or character device.
+
+PDP-11 OS                        December 2026                         FIND(1)
+───────────────────────────────────────────────────────────────
+GREP(1)                     General Commands Manual                    GREP(1)
+
+NAME
+       grep - search files for a pattern
+
+SYNOPSIS
+       grep [-vinclq] pattern [file...]
+
+DESCRIPTION
+       Print lines that  match.  Patterns:  .  any  character,
+       [a-z]  and [^a-z], * repeat, ^ and $ anchors, \c a lit‐
+       eral character. -v lines that don't  match,  -i  ignore
+       case,  -n  line  numbers,  -c  count  only, -l names of
+       matching files only, -q no output. Status 0 if any line
+       matched, 1 if none, 2 on error.
+
+PDP-11 OS                        December 2026                         GREP(1)
+───────────────────────────────────────────────────────────────
+HEAD(1)                     General Commands Manual                    HEAD(1)
+
+NAME
+       head, tail - print the first or last lines of files
+
+SYNOPSIS
+       head [-n N | -N] [file...], tail [-n N | -N] [file...]
+
+DESCRIPTION
+       The first or last N lines (default 10). tail keeps  the
+       last 30,000 bytes.
+
+PDP-11 OS                        December 2026                         HEAD(1)
+───────────────────────────────────────────────────────────────
+HOST(1)                     General Commands Manual                    HOST(1)
+
+NAME
+       host - look up a name in the DNS
+
+SYNOPSIS
+       host name...
+
+DESCRIPTION
+       Look  up  names'  addresses  with  the  DNS  server  in
+       /etc/net.
+
+PDP-11 OS                        December 2026                         HOST(1)
+───────────────────────────────────────────────────────────────
+KILL(1)                     General Commands Manual                    KILL(1)
+
+NAME
+       kill - send a signal to a process
+
+SYNOPSIS
+       kill [-signo] pid...
+
+DESCRIPTION
+       Send a signal, by number (default 15, SIGTERM). kill -9
+       pid cannot be caught. A negative pid  signals  a  whole
+       process  group.  A  user  may  signal  only  their  own
+       processes.
+
+PDP-11 OS                        December 2026                         KILL(1)
+───────────────────────────────────────────────────────────────
+LN(1)                       General Commands Manual                      LN(1)
+
+NAME
+       ln - make a link to a file
+
+SYNOPSIS
+       ln existing new
+
+DESCRIPTION
+       Make a hard link. There are no symbolic links.
+
+PDP-11 OS                        December 2026                           LN(1)
+───────────────────────────────────────────────────────────────
+LOOP(1)                     General Commands Manual                    LOOP(1)
+
+NAME
+       loop - test a DECnet node with the loop object
+
+SYNOPSIS
+       loop [node] NAME [count N] [length N]
+
+DESCRIPTION
+       Loop test another node through its MIRROR:  send  count
+       messages  (default  1)  of length bytes (default 40, at
+       most 1023) and check that each comes back unchanged. If
+       the other node takes less, the length is  cut  down  to
+       fit,  and  loop  says  so. It reports the average round
+       trip, or why the connection failed (unknown  node,  un‐
+       reachable, timed out, and so on).
+
+              loop cppnod count 10 length 300
+
+PDP-11 OS                        December 2026                         LOOP(1)
+───────────────────────────────────────────────────────────────
+LS(1)                       General Commands Manual                      LS(1)
+
+NAME
+       ls - list directories
+
+SYNOPSIS
+       ls [-lad] [file...]
+
+DESCRIPTION
+       List  directories,  or  name files. -l long form (mode,
+       links, owner, size, time), -a  include  names  starting
+       with  .,  -d list a directory itself, not its contents.
+       Several arguments are each headed with their name.
+
+PDP-11 OS                        December 2026                           LS(1)
+───────────────────────────────────────────────────────────────
+MEM(1)                      General Commands Manual                     MEM(1)
+
+NAME
+       mem - show memory and table use
+
+SYNOPSIS
+       mem
+
+DESCRIPTION
+       Memory in use and free, the disk cache,  and  how  full
+       the kernel's process, file and inode tables are.
+
+PDP-11 OS                        December 2026                          MEM(1)
+───────────────────────────────────────────────────────────────
+MKDIR(1)                    General Commands Manual                   MKDIR(1)
+
+NAME
+       mkdir, rmdir - make or remove directories
+
+SYNOPSIS
+       mkdir dir..., rmdir dir...
+
+DESCRIPTION
+       Make  directories (mode 0777 less the umask), or remove
+       empty ones.
+
+PDP-11 OS                        December 2026                        MKDIR(1)
+───────────────────────────────────────────────────────────────
+MORE(1)                     General Commands Manual                    MORE(1)
+
+NAME
+       more - show a file a screen at a time
+
+SYNOPSIS
+       more [file...]
+
+DESCRIPTION
+       Show text a screen  at  a  time:  Space  for  the  next
+       screen, Return for the next line, q or ^C to stop. Keys
+       are read from the terminal, so it works at the end of a
+       pipeline.
+
+PDP-11 OS                        December 2026                         MORE(1)
+───────────────────────────────────────────────────────────────
+NC(1)                       General Commands Manual                      NC(1)
+
+NAME
+       nc - connect to a TCP or UDP port
+
+SYNOPSIS
+       nc [-u] host port          # connect
+       nc -l [-u] port            # wait for one connection, or the first datagram
+
+DESCRIPTION
+       Netcat: standard input goes out, and what comes in goes
+       to standard output.  -u uses UDP. It ends when both di‐
+       rections  are  done (with -u, at the end of input or on
+       ^C).
+
+PDP-11 OS                        December 2026                           NC(1)
+───────────────────────────────────────────────────────────────
+NCP(1)                      General Commands Manual                     NCP(1)
+
+NAME
+       ncp - DECnet network control
+
+SYNOPSIS
+       ncp show executor                       # this node, its router, counters
+       ncp show known nodes                    # the node database
+       ncp show node NAME                      # one node, by name or address
+       ncp show known links                    # logical links in use
+       ncp show known circuits                 # the Ethernet circuit and its router
+       ncp define node 29.160 name NEWBIE      # (root) add to /etc/dnnodes
+       ncp purge node NEWBIE                   # (root) remove from /etc/dnnodes
+       ncp loop node NAME [count N] [length N] # as loop
+
+DESCRIPTION
+       Network control, after RSX's and VMS's NCP. list  works
+       for show, set for define and clear for purge. Words may
+       be shortened to three letters: ncp sho kno nod.
+
+PDP-11 OS                        December 2026                          NCP(1)
+───────────────────────────────────────────────────────────────
+NTPDATE(1)                  General Commands Manual                 NTPDATE(1)
+
+NAME
+       ntpdate - set the date from an NTP server
+
+SYNOPSIS
+       ntpdate [-q] server[:port] (root to set)
+
+DESCRIPTION
+       Set  the  clock  from  an NTP server. -q only shows the
+       difference.
+
+PDP-11 OS                        December 2026                      NTPDATE(1)
+───────────────────────────────────────────────────────────────
+PASSWD(1)                   General Commands Manual                  PASSWD(1)
+
+NAME
+       passwd - change a password
+
+SYNOPSIS
+       passwd [name]
+
+DESCRIPTION
+       Change your password, asking for  the  old  one  first.
+       Root  may  change  anyone's  without  it. Passwords are
+       salted, iterated SHA-256 in /etc/shadow.
+
+PDP-11 OS                        December 2026                       PASSWD(1)
+───────────────────────────────────────────────────────────────
+PING(1)                     General Commands Manual                    PING(1)
+
+NAME
+       ping - send ICMP echo requests
+
+SYNOPSIS
+       ping [-c count] host
+
+DESCRIPTION
+       Send ICMP echo requests, one a second (default 4),  and
+       report the replies.
+
+PDP-11 OS                        December 2026                         PING(1)
+───────────────────────────────────────────────────────────────
+PS(1)                       General Commands Manual                      PS(1)
+
+NAME
+       ps - show process status
+
+SYNOPSIS
+       ps [-l] [-u user] [-t line]
+
+DESCRIPTION
+       Processes  in  pid  order: pid, parent, user, terminal,
+       state, memory in KB, CPU time and  command.  States:  R
+       running, S sleeping, Z exited but not yet waited for, N
+       starting.  -l adds the process group and the text, data
+       and stack sizes. -u and -t choose  one  user's  or  one
+       terminal's  processes. Text is shared, so the KB column
+       summed overstates memory use.
+
+PDP-11 OS                        December 2026                           PS(1)
+───────────────────────────────────────────────────────────────
+PWD(1)                      General Commands Manual                     PWD(1)
+
+NAME
+       pwd - print the working directory
+
+SYNOPSIS
+       pwd
+
+DESCRIPTION
+       Print the current directory.
+
+PDP-11 OS                        December 2026                          PWD(1)
+───────────────────────────────────────────────────────────────
+REMOTE(1)                   General Commands Manual                  REMOTE(1)
+
+NAME
+       remote - files on another DECnet node
+
+DESCRIPTION
+       These use the other node's file server (FAL, object 17)
+       through DAP, as VMS's DIRECTORY, TYPE and  COPY  do.  A
+       remote  file  is written NODE::file, or NODE"user pass‐
+       word"::file where the node wants an account.  Quote  it
+       from  the shell, which has its own ideas about ", *, [,
+       ] and ;. The file name is in  the  other  system's  own
+       form:   'VAXXY"me   secret"::[ME]LOGIN.COM'   on   VMS,
+       cppnod::sub/notes.txt on a Unix-like node. -t on any of
+       them traces the DAP messages.
+
+PDP-11 OS                        December 2026                       REMOTE(1)
+───────────────────────────────────────────────────────────────
+RM(1)                       General Commands Manual                      RM(1)
+
+NAME
+       rm - remove files
+
+SYNOPSIS
+       rm [-rf] file...
+
+DESCRIPTION
+       Remove files. -r removes directories and everything  in
+       them, but never files on a disk mounted inside them. -f
+       says nothing about missing files.
+
+PDP-11 OS                        December 2026                           RM(1)
+───────────────────────────────────────────────────────────────
+SETHOST(1)                  General Commands Manual                 SETHOST(1)
+
+NAME
+       sethost - log in to another DECnet node over CTERM
+
+SYNOPSIS
+       sethost [-t type] [-d tracefile] NODE
+
+DESCRIPTION
+       Log in to another node, as VMS's SET HOST does, through
+       its command terminal (CTERM, object 42). The other node
+       runs the session: this end reads lines as it asks, with
+       its  prompt,  echo  and  editing (DEL, ^U, ^W, ^R), and
+       shows what it writes. ^C, ^Y and ^O do what  the  other
+       node has set up for them. -t gives the terminal type to
+       report  (default  VT100); -d writes every CTERM message
+       to a file in hex. Ctrl-] q ends the session  from  this
+       end; Ctrl-] twice sends a Ctrl-].
+
+              sethost vaxxy
+
+PDP-11 OS                        December 2026                      SETHOST(1)
+───────────────────────────────────────────────────────────────
+SH(1)                       General Commands Manual                      SH(1)
+
+NAME
+       sh - command language
+
+SYNOPSIS
+       sh [file [argument...]]
+
+DESCRIPTION
+       sh is the login shell and runs scripts: sh file [args],
+       or a file that is executable.
+
+       An  executable  file that begins #!/path [argument] (63
+       characters at most) is run by  that  program,  whatever
+       starts it.
+
+       Syntax: pipelines a | b; redirection < file, > file, >>
+       file;  ;, & (background), &&, ||; 'single' and "double"
+       quotes and \; * and ? file name patterns;  #  comments;
+       command substitution  cmd and $(cmd).
+
+       Variables:  NAME=value,  $NAME,  ${NAME}; $? (last sta‐
+       tus), $$  (the  shell's  pid),  $0-$9,  $#,  $*,  "$@".
+       NAME=value command sets a variable for one command. Un‐
+       quoted expansions are split into words.
+
+       Control:
+
+              if cmd; then ...; elif cmd; then ...; else ...; fi
+              while cmd; do ...; done              # until cmd; do ...; done
+              for x in a b *.c; do ...; done       # without `in`: the arguments
+              case $x in a|b) ...;; *.c) ...;; *) ...;; esac
+
+       Builtins:
+
+       Builtin
+
+       cd [dir]    change directory; $HOME without an argument
+
+       exit [n]    leave the shell, with status n
+
+       exec cmd [args]
+                   replace the shell with cmd
+
+       umask [octal]
+                   show or set the file creation mask
+
+       wait        wait for all background commands
+
+       export NAME[=value]
+                   pass a variable to programs
+
+       unset NAME...
+                   remove variables
+
+       set         list all variables
+
+       . file      read commands from file in this shell
+
+       read NAME...
+                   read  a  line; split it into the variables,
+                   the last takes the rest
+
+       shift [n]   drop the first n arguments (default 1)
+
+       break [n], continue [n]
+                   leave, or go round again, n enclosing loops
+
+       true, false, :
+                   status 0, 1, 0
+
+       At a prompt the shell edits the  line  itself:  arrows,
+       Home/End,  ^A ^E ^B ^F, Up/Down (or ^P ^N) for the last
+       16 lines, ^U and ^K to erase, ^L to redraw, Tab to com‐
+       plete a command or file name. ^D on an empty line  logs
+       out.
+
+       Not  supported: functions, ( ) subshells, $(( )), [a-z]
+       patterns, 2>, here-documents and job control.  A  login
+       shell reads ~/.profile.
+
+PDP-11 OS                        December 2026                           SH(1)
+───────────────────────────────────────────────────────────────
+SLEEP(1)                    General Commands Manual                   SLEEP(1)
+
+NAME
+       sleep - suspend execution for an interval
+
+SYNOPSIS
+       sleep seconds
+
+DESCRIPTION
+PDP-11 OS                        December 2026                        SLEEP(1)
+───────────────────────────────────────────────────────────────
+SORT(1)                     General Commands Manual                    SORT(1)
+
+NAME
+       sort - sort lines
+
+SYNOPSIS
+       sort [-rnu] [-k field] [file...]
+
+DESCRIPTION
+       Sort lines. -r reverse, -n by number, -k N from the Nth
+       blank-separated  field  on,  -u keep one of each set of
+       equal lines. Input beyond 24 KB is sorted  in  runs  in
+       /tmp and merged, up to about 240 KB.
+
+PDP-11 OS                        December 2026                         SORT(1)
+───────────────────────────────────────────────────────────────
+SU(1)                       General Commands Manual                      SU(1)
+
+NAME
+       su - become another user
+
+SYNOPSIS
+       su [user]
+
+DESCRIPTION
+       Start a shell as user (default root), after their pass‐
+       word  unless you are root. It starts with a clean envi‐
+       ronment and PATH.
+
+PDP-11 OS                        December 2026                           SU(1)
+───────────────────────────────────────────────────────────────
+SYNC(1)                     General Commands Manual                    SYNC(1)
+
+NAME
+       sync - write the disk buffers
+
+SYNOPSIS
+       sync
+
+DESCRIPTION
+       Write delayed disk writes now. The system also does  it
+       every 30 seconds.
+
+PDP-11 OS                        December 2026                         SYNC(1)
+───────────────────────────────────────────────────────────────
+SYSINFO(1)                  General Commands Manual                 SYSINFO(1)
+
+NAME
+       sysinfo - describe the machine and the system
+
+SYNOPSIS
+       sysinfo
+
+DESCRIPTION
+       The CPU, the floating-point unit if fitted, memory, the
+       disks  and terminals found at boot, the network module,
+       the time and the uptime.
+
+PDP-11 OS                        December 2026                      SYSINFO(1)
+───────────────────────────────────────────────────────────────
+TEST(1)                     General Commands Manual                    TEST(1)
+
+NAME
+       test - test a condition
+
+SYNOPSIS
+       test expression, [ expression ]
+
+DESCRIPTION
+       Status 0 if true, 1 if  false.  Files:  -e  exists,  -f
+       file,  -d  directory,  -s not empty, -r -w -x readable,
+       writable, executable. Strings: -n, -z, =, !=.  Numbers:
+       -eq  -ne  -lt -le -gt -ge. Combine with !, -a, -o and (
+       ).
+
+PDP-11 OS                        December 2026                         TEST(1)
+───────────────────────────────────────────────────────────────
+TEST-PROGRAMS(1)            General Commands Manual           TEST-PROGRAMS(1)
+
+NAME
+       test-programs - programs that test the system
+
+DESCRIPTION
+       stress exercises the kernel (fork, pipes,  files,  mem‐
+       ory, faults) for the test suite. cctest checks the com‐
+       piler  for the code-generation bugs that tools/patches/
+       fixes; its output must match the host build's.
+
+PDP-11 OS                        December 2026                TEST-PROGRAMS(1)
+───────────────────────────────────────────────────────────────
+TR(1)                       General Commands Manual                      TR(1)
+
+NAME
+       tr - translate characters
+
+SYNOPSIS
+       tr [-ds] set1 [set2]
+
+DESCRIPTION
+       Translate characters of set1 to those of set2, which is
+       padded with its last character. -d  deletes  characters
+       in  set1, -s squeezes repeats. Sets may have ranges a-z
+       and \n, \t, \\, \ooo.
+
+PDP-11 OS                        December 2026                           TR(1)
+───────────────────────────────────────────────────────────────
+UNIQ(1)                     General Commands Manual                    UNIQ(1)
+
+NAME
+       uniq - report repeated lines
+
+SYNOPSIS
+       uniq [-cdu] [file]
+
+DESCRIPTION
+       Drop adjacent repeated lines. -c  count  each,  -d  re‐
+       peated lines only, -u unrepeated lines only.
+
+PDP-11 OS                        December 2026                         UNIQ(1)
+───────────────────────────────────────────────────────────────
+WC(1)                       General Commands Manual                      WC(1)
+
+NAME
+       wc - count lines, words and bytes
+
+SYNOPSIS
+       wc [file...]
+
+DESCRIPTION
+       Lines, words and bytes.
+
+PDP-11 OS                        December 2026                           WC(1)
+───────────────────────────────────────────────────────────────
+WHO(1)                      General Commands Manual                     WHO(1)
+
+NAME
+       who - show who is logged in
+
+SYNOPSIS
+       who
+
+DESCRIPTION
+       Who is logged in, on which line, since when.
+
+PDP-11 OS                        December 2026                          WHO(1)
+───────────────────────────────────────────────────────────────
+WHOAMI(1)                   General Commands Manual                  WHOAMI(1)
+
+NAME
+       whoami, id - print the user name and ids
+
+DESCRIPTION
+       whoami prints your user name; id the real and effective
+       user ids and the group id.
+
+PDP-11 OS                        December 2026                       WHOAMI(1)
+───────────────────────────────────────────────────────────────
+X(1)                        General Commands Manual                       X(1)
+
+NAME
+       x - the X programs
+
+DESCRIPTION
+       These draw in a window on another machine's screen. The
+       X protocol goes over DECnet to object X$Xn of the node,
+       so  run  dnetd first. On a Linux machine, PathNoWorks's
+       pnw-x11 takes those connections for the local X server:
+
+              pnw-x11 serve --allow PDPOS        # on the machine with the screen
+
+       The node must be in /etc/dnnodes. Anyone allowed in can
+       read that screen and keyboard, so allow only nodes  you
+       trust.
+
+PDP-11 OS                        December 2026                            X(1)
+───────────────────────────────────────────────────────────────
+XCLOCK(1)                   General Commands Manual                  XCLOCK(1)
+
+NAME
+       xclock - an analogue clock
+
+SYNOPSIS
+       xclock [-d NODE::n]
+
+DESCRIPTION
+       An analogue clock. The display is -d, or else $DISPLAY.
+       It  follows  the window's size; closing the window ends
+       it.
+
+              modload /lib/xu.mod && dnetd
+              xclock -d PNW::0 &
+
+PDP-11 OS                        December 2026                       XCLOCK(1)
+───────────────────────────────────────────────────────────────
+XDESK(1)                    General Commands Manual                   XDESK(1)
+
+NAME
+       xdesk - the desktop
+
+SYNOPSIS
+       xdesk [-d NODE::n]
+
+DESCRIPTION
+       The desktop, 640 by 440: a clock,  gauges  for  memory,
+       the root disk and processor load, the newest processes,
+       who  is  logged in and the network addresses. The icons
+       down the side light up under the pointer: Terminal  and
+       Clock start xterm and xclock on the same display, Files
+       starts  xfilemanager,  and  Halt  halts the system when
+       clicked twice (Terminal and Halt for root).  Close  the
+       window to end it; programs it started carry on.
+
+              xdesk -d PNW::0 &
+
+PDP-11 OS                        December 2026                        XDESK(1)
+───────────────────────────────────────────────────────────────
+XEDIT(1)                    General Commands Manual                   XEDIT(1)
+
+NAME
+       xedit - a text editor
+
+SYNOPSIS
+       xedit [-d NODE::n] [file]
+
+DESCRIPTION
+       A  text editor. Click to place the cursor. ^S saves, ^F
+       finds and ^G finds again, ^K cuts a line (again to take
+       more), ^V or ^U pastes, ^Q  quits;  there  are  buttons
+       too.  Quitting  or  closing the window with changes un‐
+       saved asks a second time. It takes whole text files  of
+       up  to  30,000 bytes and refuses others, so that saving
+       cannot spoil them. There is no undo.
+
+PDP-11 OS                        December 2026                        XEDIT(1)
+───────────────────────────────────────────────────────────────
+XFILEMANAGER(1)             General Commands Manual            XFILEMANAGER(1)
+
+NAME
+       xfilemanager - a file manager
+
+SYNOPSIS
+       xfilemanager [-d NODE::n] [directory]
+
+DESCRIPTION
+       Files in a window. Click  to  select;  double-click  to
+       open:  a directory is entered, a file opens in xviewer.
+       The buttons are  Up,  Home,  View,  Edit  (xedit),  New
+       folder,  Rename (files only) and Delete, which asks for
+       a second click and removes only files and empty  direc‐
+       tories. Rename never replaces a file that is there. The
+       wheel  and scroll bar scroll; keys are the arrows, Page
+       Up/Down, Home, End, Return, Backspace (up) and  Delete.
+       Up to 400 names of a directory are shown.
+
+PDP-11 OS                        December 2026                 XFILEMANAGER(1)
+───────────────────────────────────────────────────────────────
+XFRACT(1)                   General Commands Manual                  XFRACT(1)
+
+NAME
+       xfract - a fractal viewer
+
+SYNOPSIS
+       xfract [-d NODE::n] [-f | -i] [-j]
+       xfract -c [-f | -i] [-j] [passes]
+
+DESCRIPTION
+       Mandelbrot  and  Julia sets, with or without an FPU. If
+       the kernel found an FP11 it computes in  double  preci‐
+       sion  (-f); otherwise, or with -i, in fixed point using
+       the integer multiply. -j starts with a Julia set.
+
+              xfract -d PNW::0 &
+
+       Left button zooms in, right zooms out, middle  centres.
+       Keys: j Julia set of the centre (again for Mandelbrot),
+       f  change arithmetic (only with an FP11), + - iteration
+       limit, r start again, q quit. Fixed point stops at 4096
+       times; double goes much further. -c needs  no  display:
+       it  prints  a  sum  over  a  small picture and the time
+       taken.
+
+PDP-11 OS                        December 2026                       XFRACT(1)
+───────────────────────────────────────────────────────────────
+XTERM(1)                    General Commands Manual                   XTERM(1)
+
+NAME
+       xterm - a shell in a window
+
+SYNOPSIS
+       xterm [-d NODE::n] [-fn font] [-e program arg...]
+
+DESCRIPTION
+       A shell in a window, or with -e the program  given:  an
+       80  by  24 VT100, enough of one for the shell, edit and
+       more. The shell is $SHELL. Typing,  the  arrows,  Home,
+       End,  Page  Up/Down  and  Ctrl keys work. The font is a
+       fixed-width X server font, 9x15 unless -fn says  other‐
+       wise.  Closing  the  window  hangs  the  shell  up; the
+       shell's exit closes the window. The  window  cannot  be
+       resized,  and there is no scrollback, mouse or copy and
+       paste. Only root may run it, because only root may open
+       a pseudo-terminal.
+
+              xterm -d PNW::0 &
+
+PDP-11 OS                        December 2026                        XTERM(1)
+───────────────────────────────────────────────────────────────
+XVIEWER(1)                  General Commands Manual                 XVIEWER(1)
+
+NAME
+       xviewer - a text and hex viewer
+
+SYNOPSIS
+       xviewer [-d NODE::n] file
+
+DESCRIPTION
+       Read a file of any size: as text, or in hex  if  it  is
+       not  text.  /  or  Find searches text and n goes to the
+       next; h or Hex changes between the two; the arrows move
+       up, down and sideways; q or Close ends it.
+
+PDP-11 OS                        December 2026                      XVIEWER(1)
+───────────────────────────────────────────────────────────────
+INTRO(2)                      System Calls Manual                     INTRO(2)
+
+NAME
+       intro - introduction to system calls
+
+DESCRIPTION
+       The functions of this section are the interface to  the
+       kernel.   Each  is entered by the trap instruction with
+       the call number in r0,  the  arguments  on  the  user's
+       stack  as for an ordinary C call, and the result in r0.
+       The numbers are in <sys/syscall.h>; the C library has a
+       stub for each.
+
+       When a call fails the stub returns -1 and leaves a code
+       from <errno.h> in errno.  Calls that return  a  pointer
+       or length do so with the same convention.
+
+   Error codes
+       EPERM 1        Not  the owner, or not the su‐
+                      per-user
+       ENOENT 2       No such file or directory
+       ESRCH 3        No such process
+       EINTR 4        A signal  arrived  during  the
+                      call
+       EIO 5          Disk error
+       ENXIO 6        No such device or address
+       E2BIG 7        Argument list too long
+       ENOEXEC 8      Not an executable file
+       EBADF 9        Bad file descriptor
+       ECHILD 10      No children
+       EAGAIN 11      Would  block,  or  no  process
+                      slot (also EWOULDBLOCK)
+       ENOMEM 12      Out of memory
+       EACCES 13      Permission denied
+       EFAULT 14      Bad address in an argument
+       EBUSY 16       Device or disk in use
+       EEXIST 17      File exists
+       EXDEV 18       Link across disks
+       ENODEV 19      No such device
+       ENOTDIR 20     Not a directory
+       EISDIR 21      Is a directory
+       EINVAL 22      Invalid argument
+       ENFILE 23      Too many  open  files  in  the
+                      system
+       EMFILE 24      Too  many  open files for this
+                      process
+       ENOTTY 25      Not a terminal
+       ETXTBSY 26     Text file busy
+       EFBIG 27       File too large
+       ENOSPC 28      No space left on the disk
+       EROFS 30       Read-only disk
+       EPIPE 32       Broken pipe
+       EUCLEAN 35     Disk  not  unmounted  cleanly:
+                      run fsck
+       ENOTEMPTY 39   Directory not empty
+
+       The  socket  errors  use  the  numbers Linux gives them
+       (ENOTSOCK 88, EADDRINUSE 98, ECONNREFUSED  111  and  so
+       on).
+
+   Process ids and users
+       Each  process  has  a  process  id, a parent, a process
+       group, real and effective user and  group  ids,  and  a
+       file  creation mask.  The super-user, user id 0, may do
+       anything.
+
+   Limits
+       Processes                  64
+       Open files per process     16
+       Open files in the system   120
+       Active inodes              80
+       Disk buffers (512 bytes)   200
+       Shared text segments       30
+       Length of a file name      14
+       Length of a path name      127
+
+SEE ALSO
+       the other pages of section 2, intro(3), errno.h
+
+
+PDP-11 OS                        December 2026                        INTRO(2)
+───────────────────────────────────────────────────────────────
+EXIT(2)                       System Calls Manual                      EXIT(2)
+
+NAME
+       _exit, wait, waitpid - end a process, wait for one
+
+SYNOPSIS
+       void _exit(int status);
+       pid_t wait(int *status);
+       pid_t waitpid(pid_t pid, int *status, int options);
+
+DESCRIPTION
+       _exit closes all the process's files, frees its  memory
+       and  makes  it  a  zombie  until its parent waits.  Its
+       children are inherited by process 1.  The low 8 bits of
+       status are passed to the parent.
+
+       Wait sleeps until a child has  ended  and  returns  its
+       process  id,  storing in status its exit status in bits
+       8-15 and the signal that killed it,  if  any,  in  bits
+       0-6.   The  macros  WIFEXITED, WEXITSTATUS, WIFSIGNALED
+       and WTERMSIG of <sys/wait.h> take it apart.  Wait fails
+       with ECHILD if there are none.
+
+SEE ALSO
+       fork(2), signal(2), exit(3)
+
+
+PDP-11 OS                        December 2026                         EXIT(2)
+───────────────────────────────────────────────────────────────
+BRK(2)                        System Calls Manual                       BRK(2)
+
+NAME
+       brk, sbrk - change the size of the data segment
+
+SYNOPSIS
+       int brk(void *end);
+       void *sbrk(int increment);
+
+DESCRIPTION
+       Brk sets the end of the data segment, which  starts  at
+       address 0 and is rounded up to 64 bytes.  The data seg‐
+       ment may reach the stack page, 0160000, and not beyond.
+       Memory  gained  is  zero-filled.  Sbrk adds to the size
+       and returns the old end.  The  data  is  contiguous  in
+       physical  memory,  so the kernel may move it, which the
+       program does not see; growing fails with ENOMEM when no
+       run of memory is big enough.
+
+SEE ALSO
+       malloc(3)
+
+
+PDP-11 OS                        December 2026                          BRK(2)
+───────────────────────────────────────────────────────────────
+CHMOD(2)                      System Calls Manual                     CHMOD(2)
+
+NAME
+       chmod, chown, umask - permissions
+
+SYNOPSIS
+       int chmod(const char *path, mode_t mode);
+       int chown(const char *path, uid_t uid, gid_t gid);
+       mode_t umask(mode_t mask);
+
+DESCRIPTION
+       Chmod sets the 12 low bits of a file's mode:  the  nine
+       permission  bits  for  the  owner, the group and others
+       (read 4, write 2, execute or search 1),  and  the  set-
+       user-id,  set-group-id and sticky bits.  Only the owner
+       or the super-user may, and the set-group-id  bit  stays
+       off  unless  the  caller is in the file's group.  Chown
+       changes the owner and group, for the  super-user  only,
+       and clears the set-user-id and set-group-id bits.
+
+       Umask  sets  the  mask of bits cleared from the mode of
+       every file the process creates,  and  returns  the  old
+       one.
+
+       A  write  by anyone but the super-user to a file clears
+       its set-id bits.
+
+SEE ALSO
+       chmod(1), chown(1)
+
+
+PDP-11 OS                        December 2026                        CHMOD(2)
+───────────────────────────────────────────────────────────────
+DUP(2)                        System Calls Manual                       DUP(2)
+
+NAME
+       dup, dup2, pipe - duplicate a descriptor; make a pipe
+
+SYNOPSIS
+       int dup(int fd);
+       int dup2(int fd, int newfd);
+       int pipe(int fds[2]);
+
+DESCRIPTION
+       Dup returns a new descriptor, the  lowest  unused,  for
+       the  same  open file; the two share their offset.  Dup2
+       makes newfd refer to it, closing newfd first if  it  is
+       open.
+
+       Pipe  makes  a pipe: a 4096-byte buffer written through
+       fds[1] and read through fds[0].  A  read  of  an  empty
+       pipe  waits  until  there  is data or no writer remains
+       (then returns 0).
+
+ERRORS
+       EBADF, EMFILE, ENFILE, ENOMEM.
+
+
+PDP-11 OS                        December 2026                          DUP(2)
+───────────────────────────────────────────────────────────────
+EXEC(2)                       System Calls Manual                      EXEC(2)
+
+NAME
+       execve, execv - run a program
+
+SYNOPSIS
+       int execve(const char *path, char *const  argv[],  char
+       *const envp[]);
+       int execv(const char *path, char *const argv[]);
+       int execl(const char *path, const char *arg0, ... );
+       int execvp(const char *file, char *const argv[]);
+
+DESCRIPTION
+       Execve  replaces  the  process's  program with the file
+       path.  The file must be a regular file the user may ex‐
+       ecute, in the format of a.out(5), or a script:  a  file
+       whose  first  line is #!interpreter [argument] (at most
+       63 characters) is run by that  interpreter,  given  the
+       script's name as its argument.
+
+       The process keeps its id, open files, current directory
+       and  user and group ids, unless the file is set-user-id
+       or set-group-id, when  the  effective  id  becomes  the
+       file's owner.  Caught signals are reset to the default;
+       ignored  ones  stay  ignored.  Argument and environment
+       strings together may take 4096  bytes,  up  to  255  of
+       them.
+
+       Execv  passes the current environ.  Execvp searches the
+       directories of PATH if file has no slash.   It  returns
+       only on an error.
+
+ERRORS
+       ENOENT,   ENOTDIR,   EACCES,  ENOEXEC,  ENOMEM,  E2BIG,
+       EFAULT, ETXTBSY.
+
+SEE ALSO
+       fork(2), a.out(5), sh(1)
+
+
+PDP-11 OS                        December 2026                         EXEC(2)
+───────────────────────────────────────────────────────────────
+FCNTL(2)                      System Calls Manual                     FCNTL(2)
+
+NAME
+       fcntl - file descriptor control
+
+SYNOPSIS
+       int fcntl(int fd, int cmd, ... );
+
+DESCRIPTION
+       F_DUPFD       Duplicate to the  lowest  descriptor  not
+                     below the argument.
+
+       F_GETFD, F_SETFD
+                     Accepted; close-on-exec is not kept.
+
+       F_GETFL, F_SETFL
+                     Get  the access mode, O_APPEND and O_NON‐
+                     BLOCK; set the last two.
+
+       F_PTYUNIT     On a pty master, which pty it is (for pt‐
+                     sname(3)).
+
+       F_SETMAC      On /dev/eth0, set the card's station  ad‐
+                     dress  from  6 bytes (all zero: its own).
+                     Super-user only.
+
+ERRORS
+       EBADF, EINVAL, EMFILE, ENOTTY, EPERM.
+
+
+PDP-11 OS                        December 2026                        FCNTL(2)
+───────────────────────────────────────────────────────────────
+FORK(2)                       System Calls Manual                      FORK(2)
+
+NAME
+       fork - create a process
+
+SYNOPSIS
+       pid_t fork(void);
+
+DESCRIPTION
+       Fork makes a copy of the calling  process.   The  child
+       has  its  own  copy  of the data and stack; the text is
+       shared.  It inherits the open files (sharing  offsets),
+       the current directory, the signal settings and the user
+       and  group  ids.   Its  pending  signals  and alarm are
+       cleared.
+
+       It returns the child's process id to the parent  and  0
+       to  the child.  If the system is being halted, or there
+       is no free process slot or memory, it fails with EAGAIN
+       or ENOMEM.
+
+SEE ALSO
+       exec(2), exit(2)
+
+BUGS
+       The whole data segment is copied, not  shared  copy-on-
+       write.
+
+
+PDP-11 OS                        December 2026                         FORK(2)
+───────────────────────────────────────────────────────────────
+GETPID(2)                     System Calls Manual                    GETPID(2)
+
+NAME
+       getpid,  getppid, getuid, geteuid, getgid, setuid, set‐
+       gid, setpgrp - process identity
+
+SYNOPSIS
+       pid_t getpid(void), getppid(void);
+       uid_t getuid(void), geteuid(void);
+       gid_t getgid(void), getegid(void);
+       int setuid(uid_t uid), setgid(gid_t gid);
+       pid_t setpgrp(void);
+
+DESCRIPTION
+       The process and parent process ids, and  the  real  and
+       effective  user  and  group ids.  Setuid and setgid set
+       both the real and the effective id when the  super-user
+       calls  them,  and any id.  Anyone else may only set the
+       effective id back to the real one.
+
+       Setpgrp makes the process the leader of a  new  process
+       group,  named  by  its process id, and gives it no con‐
+       trolling terminal until it opens one.  Signals from the
+       terminal go to its group.
+
+SEE ALSO
+       kill(2), login(8)
+
+
+PDP-11 OS                        December 2026                       GETPID(2)
+───────────────────────────────────────────────────────────────
+GETPROC(2)                    System Calls Manual                   GETPROC(2)
+
+NAME
+       getproc, getmem, machinfo, getdf, getmod -  system  in‐
+       formation
+
+SYNOPSIS
+       int getproc(int slot, struct pinfo *p);
+       int getmem(struct minfo *m);
+       int machinfo(struct machinfo *m);
+       int getdf(int disk, struct dfree *d);
+       int getmod(struct modinfo *m);
+
+DESCRIPTION
+       These return the system's state for ps(1), mem(1), sys‐
+       info(1),  df(1)  and  lsmod(1).   Getproc  fills in the
+       process table entry slot (0 to 63; state P_FREE if  un‐
+       used)  with  the  process  and parent ids, group, user,
+       terminal, memory sizes in KB,  CPU  ticks  and  command
+       name.  Getmem returns sizes of memory, the buffer cache
+       (with  how  much  is  valid and dirty) and how full the
+       process, file and inode tables are.   Machinfo  returns
+       what  the  kernel found at boot: the CPU, whether there
+       is an FP11, the memory, the serial hardware, the  clock
+       and its frequency.  Getdf returns the blocks of a disk,
+       used and free; and getmod the loaded module.
+
+SEE ALSO
+       ps(1), mem(1), sysinfo(1), df(1)
+
+
+PDP-11 OS                        December 2026                      GETPROC(2)
+───────────────────────────────────────────────────────────────
+STTY(2)                       System Calls Manual                      STTY(2)
+
+NAME
+       gtty, stty - terminal modes
+
+SYNOPSIS
+       int gtty(int fd);
+       int stty(int fd, int flags);
+
+DESCRIPTION
+       Gtty returns the mode flags of the terminal open on fd;
+       stty sets them.
+
+       T_ECHO 1  Echo input.
+
+       T_RAW 2   No line editing, no signals, no flow control:
+                 each character is returned as it is typed.
+
+       T_CRMOD 4 Input carriage return becomes newline; output
+                 newline becomes carriage return and newline.
+
+       The  default is echo and crmod.  In the cooked mode the
+       terminal handles ^C (interrupt), ^\ (quit), ^D (end  of
+       file), ^S and ^Q (stop and start output), ^U (erase the
+       line) and ^H or DEL (erase a character).  Programs that
+       draw the screen set raw mode and restore it on exit.
+
+ERRORS
+       ENOTTY, EBADF.
+
+
+PDP-11 OS                        December 2026                         STTY(2)
+───────────────────────────────────────────────────────────────
+POLL(2)                       System Calls Manual                      POLL(2)
+
+NAME
+       kpoll - wait for a descriptor to be ready
+
+SYNOPSIS
+       int kpoll(struct pollfd *fds, unsigned n, long ms);
+
+DESCRIPTION
+       The  kernel's multiplexing call; the library's poll and
+       select are built on it.  Fds is an array of n (≤32) en‐
+       tries of struct pollfd { int fd; short events, revents;
+       }, with events made of POLLIN  (1),  POLLOUT  (4);  the
+       call  returns  in  revents  those  that  hold  and also
+       POLLERR (010), POLLHUP (020) and POLLNVAL (040).  Nega‐
+       tive descriptors are skipped.  ms is the  longest  wait
+       in  milliseconds,  -1 for ever, 0 for none.  It returns
+       the number of descriptors ready, 0 on a timeout, or  -1
+       with EINTR.
+
+       A  process  waiting  in  kpoll  is  woken by any kernel
+       wakeup that concerns terminals, pipes  or  sockets  and
+       looks again; it is not woken by disk events.
+
+SEE ALSO
+       read(2), sock(2)
+
+
+PDP-11 OS                        December 2026                         POLL(2)
+───────────────────────────────────────────────────────────────
+TIME(2)                       System Calls Manual                      TIME(2)
+
+NAME
+       ktime, stime, clockget - the clock
+
+SYNOPSIS
+       long ktime(void);
+       int stime(long t);
+       int clockget(int which, struct timespec *ts);
+
+DESCRIPTION
+       The  kernel  counts  seconds from its line clock inter‐
+       rupt: HZ interrupts, 60 or 50 as built, make a second.
+
+       Ktime returns the time of day in seconds since 1  Janu‐
+       ary  1970  UTC;  the  C library's time calls it.  Stime
+       sets it, for the super-user.  The clock starts at  each
+       boot  from  the time at which the disk image was built,
+       until date(1) or ntpdate(1) sets it.
+
+       Clockget fills in a struct timespec with CLOCK_REALTIME
+       (0), the same time to the tick, or CLOCK_MONOTONIC (1),
+       the time since boot, which stime does not disturb.  Its
+       resolution is one tick, 1/HZ second.  The  C  library's
+       clock_gettime(3) calls it.
+
+SEE ALSO
+       time(3), date(1), ntpdate(1), signal(2)
+
+
+PDP-11 OS                        December 2026                         TIME(2)
+───────────────────────────────────────────────────────────────
+LINK(2)                       System Calls Manual                      LINK(2)
+
+NAME
+       link,  unlink,  mkdir,  rmdir,  chdir - directories and
+       names
+
+SYNOPSIS
+       int link(const char *old, const char *new);
+       int unlink(const char *path);
+       int mkdir(const char *path, mode_t mode);
+       int rmdir(const char *path);
+       int chdir(const char *path);
+
+DESCRIPTION
+       Link gives an existing file another name.   Directories
+       cannot  be  linked,  and both names must be on the same
+       disk (EXDEV).  There are no symbolic links.  Unlink re‐
+       moves a name; the file goes when its last name and last
+       open descriptor are gone.
+
+       Mkdir makes a directory with mode less the  mask,  with
+       entries   .    and  ..;  rmdir  removes  an  empty  one
+       (ENOTEMPTY).  Chdir makes path the  current  directory.
+       A  disk mounted on a directory is entered when its name
+       is looked up.  Writing to a directory needs write  per‐
+       mission on it.
+
+ERRORS
+       ENOENT,  ENOTDIR, EACCES, EEXIST, EXDEV, EPERM, EISDIR,
+       ENOSPC, EBUSY.
+
+
+PDP-11 OS                        December 2026                         LINK(2)
+───────────────────────────────────────────────────────────────
+LSEEK(2)                      System Calls Manual                     LSEEK(2)
+
+NAME
+       lseek - move a file's read/write offset
+
+SYNOPSIS
+       off_t lseek(int fd, off_t offset, int whence);
+
+DESCRIPTION
+       The offset becomes offset bytes from the start  of  the
+       file  (SEEK_SET, 0), from the current offset (SEEK_CUR,
+       1) or from the end (SEEK_END, 2).   The  offset  is  32
+       bits.   The  result is the new offset.  Only files, and
+       disks such as /dev/rp1, can be moved:  on  a  terminal,
+       pipe  or  socket  the call fails.  Offsets past the end
+       are allowed; a read there returns 0, and a write leaves
+       a hole that reads as zeroes.
+
+ERRORS
+       EBADF, EINVAL (a negative result, or a file that cannot
+       be moved).
+
+
+PDP-11 OS                        December 2026                        LSEEK(2)
+───────────────────────────────────────────────────────────────
+MOUNT(2)                      System Calls Manual                     MOUNT(2)
+
+NAME
+       mount, umount, getmnt, rfsmount - mounted file systems
+
+SYNOPSIS
+       int mount(const char *device, const char *dir);
+       int umount(int unit);
+       int getmnt(int unit, struct mnt *m);
+       int rfsmount(const char *dir, const char *from);
+
+DESCRIPTION
+       For the super-user only.  Mount makes the  file  system
+       on  the  disk device (a special file of major 3) appear
+       on the directory dir, whose full path  must  be  given.
+       It  is  refused  if  the  file system was not unmounted
+       cleanly (EUCLEAN), has an unusable layout  (EINVAL)  or
+       the  directory is the root or busy (EBUSY).  Umount de‐
+       taches the disk, numbered from 0 for  rl0  on,  writing
+       its  buffers  and marking it clean; it fails with EBUSY
+       while any file on it is in  use.   Getmnt  returns  the
+       name and size of what is mounted on a unit, or zeros.
+
+       Rfsmount  mounts another DECnet node's files, served by
+       the program that holds the descriptor it returns; clos‐
+       ing the  descriptor  unmounts  them.   It  is  used  by
+       mount(8).
+
+SEE ALSO
+       mount(8), umount(8), fsck(8), fs(5)
+
+
+PDP-11 OS                        December 2026                        MOUNT(2)
+───────────────────────────────────────────────────────────────
+OPEN(2)                       System Calls Manual                      OPEN(2)
+
+NAME
+       open, creat, close - open and close a file
+
+SYNOPSIS
+       #include <fcntl.h>
+       int open(const char *path, int flags, mode_t mode);
+       int creat(const char *path, mode_t mode);
+       int close(int fd);
+
+DESCRIPTION
+       Open opens path and returns a file descriptor, the low‐
+       est unused.  Flags is one of O_RDONLY (0), O_WRONLY (1)
+       or O_RDWR (2), with any of
+
+       O_CREAT     Create  the file if it does not exist, with
+                   mode   less   the   process's   mask   (see
+                   umask(2)).
+
+       O_EXCL      With O_CREAT, fail if the file exists.
+
+       O_TRUNC     Set the length to 0.
+
+       O_APPEND    Every write goes to the end.
+
+       O_NONBLOCK  Reads  and writes that would wait fail with
+                   EAGAIN.
+
+       O_NDELAY    On a terminal, do not wait for carrier.
+
+       Creat is open  with  O_WRONLY|O_CREAT|O_TRUNC.   A  new
+       file  belongs  to  the  effective user and group of the
+       process.
+
+       Close releases a descriptor.  When the last  descriptor
+       for  a pipe end, socket or file is closed the object is
+       released.
+
+RETURN VALUE
+       The descriptor, or -1.
+
+ERRORS
+       ENOENT, ENOTDIR, EACCES, EISDIR (a directory opened for
+       writing), ETXTBSY (a program being run opened for writ‐
+       ing), EEXIST, ENFILE, EMFILE, ENODEV and EBUSY (a  disk
+       being used as a filesystem opened for writing).
+
+SEE ALSO
+       read(2), dup(2), umask(2)
+
+
+PDP-11 OS                        December 2026                         OPEN(2)
+───────────────────────────────────────────────────────────────
+READ(2)                       System Calls Manual                      READ(2)
+
+NAME
+       read, write - read or write a file
+
+SYNOPSIS
+       ssize_t read(int fd, void *buf, size_t n);
+       ssize_t write(int fd, const void *buf, size_t n);
+
+DESCRIPTION
+       Read  transfers  up to n bytes from the file to buf and
+       returns how many.  At the end of a file it  returns  0.
+       A single call moves at most 30720 bytes.  A read from a
+       terminal  returns one line; from a pipe or socket, what
+       is there, waiting if it is empty and a writer exists.
+
+       Write transfers n bytes to the file.  Writing to a pipe
+       with no reader sends SIGPIPE and fails with EPIPE.  Or‐
+       dinary files and disks are written through  the  buffer
+       cache:  the data reaches the disk later, within 30 sec‐
+       onds, or at sync(2).
+
+       On a file the transfer begins at the descriptor's  off‐
+       set, which it advances; see lseek(2).
+
+RETURN VALUE
+       The count, or -1.
+
+ERRORS
+       EBADF,  EFAULT, EIO, EINTR, EAGAIN (O_NONBLOCK), EPIPE,
+       ENOSPC, EINVAL.
+
+SEE ALSO
+       open(2), lseek(2), pipe(2)
+
+
+PDP-11 OS                        December 2026                         READ(2)
+───────────────────────────────────────────────────────────────
+SIGNAL(2)                     System Calls Manual                    SIGNAL(2)
+
+NAME
+       signal, kill, alarm, pause, sleep - signals and timers
+
+SYNOPSIS
+       #include <signal.h>
+       sig_t signal(int sig, sig_t handler);
+       int kill(int pid, int sig);
+       unsigned alarm(unsigned seconds);
+       int pause(void);
+       unsigned sleep(unsigned seconds);
+
+DESCRIPTION
+       There are 15 signals:
+
+       SIGHUP    1    hangup: the  termi‐
+                      nal's       carrier
+                      dropped
+       SIGINT    2    interrupt, from ^C
+       SIGQUIT   3    quit, from ^\
+       SIGILL    4    reserved   instruc‐
+                      tion
+       SIGTRAP   5    trace trap
+       SIGABRT   6    from abort(3)
+       SIGFPE    8    floating-point  ex‐
+                      ception
+       SIGKILL   9    kill:   cannot   be
+                      caught or ignored
+       SIGBUS    10   bus  error  (odd or
+                      non-existent    ad‐
+                      dress)
+       SIGSEGV   11   address outside the
+                      program's memory
+       SIGSYS    12   defined, never sent
+                      by the kernel
+       SIGPIPE   13   write   to  a  pipe
+                      with no reader
+       SIGALRM   14   from alarm
+       SIGTERM   15   from kill,  by  de‐
+                      fault
+
+       Signal  sets  the  action for sig to SIG_DFL (terminate
+       the process), to SIG_IGN (ignore it) or to a  function,
+       and  returns the previous action.  The action stays set
+       after the signal: it is not reset on delivery.  A func‐
+       tion is called with the signal number, and  returns  to
+       where the process was.  A fault signal (SIGILL, SIGBUS,
+       SIGSEGV, SIGFPE) cannot be ignored.
+
+       Kill  sends  sig  to the process pid, or to the process
+       group -pid if negative.  A user may signal  only  their
+       own  processes.   Alarm  sends SIGALRM after seconds (0
+       cancels) and returns the time  that  was  left.   Pause
+       sleeps  until a signal arrives, and returns -1 with er‐
+       rno EINTR.  Sleep suspends for the number  of  seconds,
+       or until a signal.
+
+       A signal interrupts a sleeping system call, which fails
+       with EINTR, unless it is waiting for a disk.
+
+       The terminal sends SIGINT for ^C and SIGQUIT for ^\, to
+       the terminal's process group.
+
+SEE ALSO
+       kill(1), stty(2), setjmp(3)
+
+
+PDP-11 OS                        December 2026                       SIGNAL(2)
+───────────────────────────────────────────────────────────────
+SOCK(2)                       System Calls Manual                      SOCK(2)
+
+NAME
+       sock - the kernel half of sockets
+
+SYNOPSIS
+       int sock(int op, ... );
+
+DESCRIPTION
+       The kernel does not itself speak any protocol.  It pro‐
+       vides  sockets  as  descriptors,  with buffers, and two
+       servers, the TCP/IP stack netd(8) and  the  DECnet  one
+       dnetd(8), which each ask the kernel for the requests of
+       their  clients  and  answer them.  Sock is the one call
+       for both sides; the C library turns socket, bind,  con‐
+       nect, send, recv and the rest into it.  Programs should
+       use  those,  from <sys/socket.h> and <netinet/in.h>, or
+       <netdnet/dn.h> for DECnet.
+
+       The  operations  are  SOCK_NEW,  SOCK_ASK,   SOCK_RECV,
+       SOCK_SEND,  SOCK_NREAD  for  clients,  and  SOCK_SERVE,
+       SOCK_EVENTS, SOCK_SPARE, SOCK_STAT, SOCK_TAKE, SOCK_RE‐
+       PLY, SOCK_PULL, SOCK_PUSH,  SOCK_FLAGS,  SOCK_FREE  for
+       servers,  as listed in <sys/abi.h>.  A server is one of
+       a few, found by number.
+
+SEE ALSO
+       socket(3), netd(8), dnetd(8)
+
+
+PDP-11 OS                        December 2026                         SOCK(2)
+───────────────────────────────────────────────────────────────
+STAT(2)                       System Calls Manual                      STAT(2)
+
+NAME
+       stat, fstat - file status
+
+SYNOPSIS
+       #include <sys/stat.h>
+       int stat(const char *path, struct stat *buf);
+       int fstat(int fd, struct stat *buf);
+
+DESCRIPTION
+       Fills in buf:
+
+            u16 st_ino, st_mode, st_nlink, st_uid, st_gid, st_rdev;
+            u32 st_size, st_mtime;
+            u16 st_dev;    /* 0 rp0, 1-4 rl0-rl3 ... */
+
+       st_mode holds the type, in st_mode  &  S_IFMT:  S_IFREG
+       (0100000),  S_IFDIR  (040000)  or S_IFCHR (020000), and
+       the permission bits; S_ISUID, S_ISGID and  S_ISVTX  are
+       04000,  02000  and 01000.  For a device, st_rdev is the
+       major number in the high byte and the minor in the low.
+       st_mtime is the time of the last write.
+
+ERRORS
+       ENOENT, ENOTDIR, EACCES, EBADF, EFAULT.
+
+
+PDP-11 OS                        December 2026                         STAT(2)
+───────────────────────────────────────────────────────────────
+SYNC(2)                       System Calls Manual                      SYNC(2)
+
+NAME
+       sync, halt, modload, modunload - system control
+
+SYNOPSIS
+       void sync(void);
+       int halt(void);
+       int modload(const char *file);
+       int modunload(void);
+
+DESCRIPTION
+       Sync writes the delayed disk writes now, and  does  not
+       return  before  they  are on the disk.  The system also
+       does it every 30 seconds.
+
+       Halt is for the super-user: it kills every process  but
+       init, waits up to 10 seconds for them, writes and marks
+       clean  the  disks,  and  stops the processor.  It fails
+       with EBUSY if it is already running.
+
+       Modload reads a loadable driver module into the kernel;
+       only one can be loaded.  It is  checked  to  belong  to
+       this  kernel,  and has a limit of 8 KB of text and 3 KB
+       of data.  Modunload removes it.  Both are for  the  su‐
+       per-user.
+
+SEE ALSO
+       halt(8), modload(8)
+
+
+PDP-11 OS                        December 2026                         SYNC(2)
+───────────────────────────────────────────────────────────────
+INTRO(3)                   Library Functions Manual                   INTRO(3)
+
+NAME
+       intro - introduction to library functions
+
+DESCRIPTION
+       The  C library is /lib/libc.a, searched by cc(1) and by
+       the cross compiler.  Its functions  are  those  of  the
+       standard  C  library  and  POSIX that a program of this
+       size needs, with the system's own calls of  section  2.
+       The headers are in /usr/include.
+
+       int         is  16  bits,  as  is short; long is 32.  A
+                   program has 64 KB of  code  and  56  KB  of
+                   data.
+
+       printf      has  no  floating-point conversions.  There
+                   are no threads and no IPv6.
+
+       For a program written to the cross compiler,  an  extra
+       header  <libc.h> declares this system's calls and a few
+       helpers (see extras(3)).
+
+
+PDP-11 OS                        December 2026                        INTRO(3)
+───────────────────────────────────────────────────────────────
+STDLIB(3)                  Library Functions Manual                  STDLIB(3)
+
+NAME
+       atoi,  strtol,  abs,  getenv,  setenv,   rand,   qsort,
+       bsearch, system - general utilities
+
+SYNOPSIS
+       #include <stdlib.h>
+       int atoi(const char *), abs(int); long atol(const char *), labs(long);
+       long strtol(const char *s, char **end, int base); unsigned long strtoul(...);
+       char *getenv(const char *); int setenv(const char *, const char *, int), unsetenv(const char *);
+       int rand(void); void srand(unsigned seed);   /* 0 to 32767 */
+       void qsort(void *base, size_t n, size_t size, int (*cmp)(const void *, const void *));
+       void *bsearch(const void *key, const void *base, size_t n, size_t size, int (*cmp)(...));
+       int system(const char *command);
+
+DESCRIPTION
+       System runs command with ``/bin/sh -c'' and returns its
+       status as wait(2) does.  Getenv looks in environ, which
+       execve hands on.
+
+SEE ALSO
+       exit(3), sh(1)
+
+
+PDP-11 OS                        December 2026                       STDLIB(3)
+───────────────────────────────────────────────────────────────
+DNET(3)                    Library Functions Manual                    DNET(3)
+
+NAME
+       dnet_conn, dnet_addr, dnet_htoa, getnodebyname - DECnet
+
+SYNOPSIS
+       #include <netdnet/dn.h>
+       int dnet_conn(char *node, char *object, int type, u8 *opt_out, int opt_outl, u8 *opt_in, int *opt_inl);
+       struct dn_naddr *dnet_addr(const char *name);     /* name or area.node */
+       char *dnet_ntoa(struct dn_naddr *), *dnet_htoa(struct dn_naddr *);
+       struct nodeent *getnodebyname(const char *), *getnodebyaddr(const char *, int, int);
+       const char *dnet_reason(int);
+       int dnet_lastreason(void);
+
+DESCRIPTION
+       Phase  IV  DECnet  logical  links  as sockets of domain
+       AF_DECnet, in the style of libdnet.  Dnet_conn connects
+       to an object of a node and returns  a  descriptor;  the
+       node  may  be  a  name  from /etc/dnnodes or an address
+       area.node.  On failure, dnet_reason gives the reason in
+       words.
+
+SEE ALSO
+       dnetd(8), socket(3), dnnodes(5)
+
+
+PDP-11 OS                        December 2026                         DNET(3)
+───────────────────────────────────────────────────────────────
+EXIT(3)                    Library Functions Manual                    EXIT(3)
+
+NAME
+       exit, atexit, abort, _Exit - end the program
+
+SYNOPSIS
+       void exit(int status), _Exit(int status), abort(void);
+       int atexit(void (*fn)(void));
+
+DESCRIPTION
+       Exit runs the functions registered by  atexit,  flushes
+       the  standard  streams  and calls _exit(2).  _Exit does
+       not run them.  Abort raises SIGABRT, after setting  its
+       action to the default.
+
+
+PDP-11 OS                        December 2026                         EXIT(3)
+───────────────────────────────────────────────────────────────
+EXTRAS(3)                  Library Functions Manual                  EXTRAS(3)
+
+NAME
+       fdprintf,  fdgetline, rdopen, rdline, copyfd, basename,
+       timestr, octal - this system's own helpers
+
+SYNOPSIS
+       #include <libc.h>
+       int fdprintf(int fd, const char *fmt, ...);  /* unbuffered, to a descriptor */
+       int fdgetline(int fd, char *buf, int max);   /* length, or -1 at EOF; strips the newline */
+       int rdopen(struct rd *, const char *path), rdline(struct rd *, char *buf, int max); void rdclose(struct rd *);
+       int copyfd(int from, int to);
+       int putline(int fd, const char *s);
+       char *basename(char *), *timestr(long t);
+       char *ttyline(unsigned minor, char *buf), *diskname(unsigned minor, char *buf);
+       int octal(const char *);
+       void flush(void);
+
+DESCRIPTION
+       Small helpers the programs of  this  system  share,  in
+       <libc.h>,  which  also  declares the calls of section 2
+       not in a standard header (stime, gtty, getproc,  mount,
+       modload, halt, kpoll, sock).
+
+       Copyfd  copies  one  descriptor to another until end of
+       file.  Timestr formats a time as in date(1).  Rd  gives
+       buffered  line  input from a file without the weight of
+       stdio.
+
+
+PDP-11 OS                        December 2026                       EXTRAS(3)
+───────────────────────────────────────────────────────────────
+GETOPT(3)                  Library Functions Manual                  GETOPT(3)
+
+NAME
+       getopt - parse command options
+
+SYNOPSIS
+       int getopt(int argc, char  *const  argv[],  const  char
+       *optstring);
+       extern char *optarg; extern int optind, opterr, optopt;
+
+DESCRIPTION
+       As  in  POSIX: returns the next option letter, with its
+       argument in optarg if the letter is followed by a colon
+       in optstring, and -1 at the first non-option.
+
+
+PDP-11 OS                        December 2026                       GETOPT(3)
+───────────────────────────────────────────────────────────────
+PASSWD(3)                  Library Functions Manual                  PASSWD(3)
+
+NAME
+       getpwnam, getpwuid, pwcheck,  getpass  -  the  password
+       file
+
+SYNOPSIS
+       struct passwd { char name[16], home[40], shell[40]; unsigned uid, gid; };
+       int getpwnam(const char *name, struct passwd *pw), getpwuid(unsigned uid, struct passwd *pw);
+       void pwhash(char *out, const char *salt, const char *pw);
+       int pwcheck(const char *user, const char *pw);    /* needs root */
+       int pwedit(const char *path, int mode, const char *user, const char *line);
+       int newpass(const char *user);
+       int getpass(const char *prompt, char *buf, int max);
+
+DESCRIPTION
+       The functions fill a caller's structure and return 0 if
+       the  user was found.  Passwords are kept in /etc/shadow
+       as a salted SHA-256,  iterated,  which  only  root  can
+       read;  pwcheck  tests  a  password against it.  Getpass
+       prompts on the terminal with echo off.
+
+FILES
+       /etc/passwd, /etc/shadow
+
+SEE ALSO
+       passwd(5), passwd(1), user(8)
+
+
+PDP-11 OS                        December 2026                       PASSWD(3)
+───────────────────────────────────────────────────────────────
+CTYPE(3)                   Library Functions Manual                   CTYPE(3)
+
+NAME
+       isalpha, isdigit, isspace, toupper, tolower - character
+       classes
+
+SYNOPSIS
+       #include <ctype.h>
+       int isalpha(int c), isdigit, isalnum, isspace, isupper,
+       islower, isxdigit, isprint, isgraph, ispunct,  iscntrl,
+       isascii;
+       int toupper(int c), tolower(int c);
+
+DESCRIPTION
+       The  usual  tests,  for the ASCII set only, and the two
+       conversions.
+
+
+PDP-11 OS                        December 2026                        CTYPE(3)
+───────────────────────────────────────────────────────────────
+MALLOC(3)                  Library Functions Manual                  MALLOC(3)
+
+NAME
+       malloc, calloc, realloc, free - memory allocator
+
+SYNOPSIS
+       #include <stdlib.h>
+       void *malloc(size_t n), *calloc(size_t n, size_t size),
+       *realloc(void *p, size_t n);
+       void free(void *p);
+
+DESCRIPTION
+       Memory comes from the data segment,  grown  by  brk(2).
+       Calloc  zeroes it; realloc changes a block's size, mov‐
+       ing it if needed.  They return NULL when the  program's
+       56 KB of data are used.
+
+SEE ALSO
+       brk(2)
+
+
+PDP-11 OS                        December 2026                       MALLOC(3)
+───────────────────────────────────────────────────────────────
+SETJMP(3)                  Library Functions Manual                  SETJMP(3)
+
+NAME
+       setjmp, longjmp - non-local jump
+
+SYNOPSIS
+       #include <setjmp.h>
+       int  setjmp(jmp_buf env); void longjmp(jmp_buf env, int
+       val);
+
+DESCRIPTION
+       Setjmp saves registers r2-r5, the stack pointer and the
+       return address; longjmp returns from it again with val.
+
+
+PDP-11 OS                        December 2026                       SETJMP(3)
+───────────────────────────────────────────────────────────────
+SOCKET(3)                  Library Functions Manual                  SOCKET(3)
+
+NAME
+       socket, bind,  listen,  accept,  connect,  send,  recv,
+       sendto, recvfrom, getaddrinfo, gethostbyname, inet_ntoa
+       - network calls
+
+SYNOPSIS
+       #include <sys/socket.h>
+       #include <netinet/in.h>
+       #include <arpa/inet.h>
+       #include <netdb.h>
+       int socket(int domain, int type, int protocol), socketpair(...);
+       int bind(int, const struct sockaddr *, socklen_t), listen(int, int);
+       int accept(int, struct sockaddr *, socklen_t *), connect(int, const struct sockaddr *, socklen_t);
+       ssize_t send, recv, sendto, recvfrom;
+       int shutdown, getsockname, getpeername, setsockopt, getsockopt;
+       int poll(struct pollfd *, nfds_t, int); int select(int, fd_set *, fd_set *, fd_set *, struct timeval *);
+       int getaddrinfo(const char *host, const char *service, const struct addrinfo *hints, struct addrinfo **res);
+       struct hostent *gethostbyname(const char *);
+       in_addr_t inet_addr(const char *); char *inet_ntoa(struct in_addr);
+
+DESCRIPTION
+       The  usual  BSD  socket interface, for TCP, UDP and raw
+       ICMP over IPv4, served by  netd(8).   Sockets  are  de‐
+       scriptors,  and are used with read, write, poll and se‐
+       lect.  Names are looked up through the DNS server given
+       in /etc/net.
+
+       Not supported: IPv6, MSG_PEEK, close-on-exec, and  more
+       than  32  descriptors in select.  DECnet sockets are of
+       the domain AF_DECnet; see dnet(3).
+
+SEE ALSO
+       netd(8), sock(2), dnet(3)
+
+
+PDP-11 OS                        December 2026                       SOCKET(3)
+───────────────────────────────────────────────────────────────
+STDIO(3)                   Library Functions Manual                   STDIO(3)
+
+NAME
+       stdio, fopen,  fclose,  fread,  fwrite,  fgets,  fputs,
+       getc,  putc,  fseek,  ftell,  printf,  sscanf, perror -
+       buffered input and output
+
+SYNOPSIS
+       #include <stdio.h>
+       FILE *fopen(const char *path, const char *mode), *fdopen(int fd, const char *mode);
+       FILE *freopen(const char *path, const char *mode, FILE *f);
+       int fclose(FILE *f), fflush(FILE *f), fileno(FILE *f), feof(FILE *f), ferror(FILE *f);
+       size_t fread(void *p, size_t size, size_t n, FILE *f);
+       size_t fwrite(const void *p, size_t size, size_t n, FILE *f);
+       int fgetc(FILE *f), getc(FILE *f), getchar(void), ungetc(int c, FILE *f);
+       int fputc(int c, FILE *f), putc(int c, FILE *f), putchar(int c);
+       char *fgets(char *s, int n, FILE *f);
+       int fputs(const char *s, FILE *f), puts(const char *s);
+       ssize_t getline(char **line, size_t *n, FILE *f);
+       int fseek(FILE *f, long off, int whence); long ftell(FILE *f); void rewind(FILE *f);
+       int printf(const char *fmt, ...), fprintf(FILE *f, const char *fmt, ...);
+       int sprintf(char *s, const char *fmt, ...), snprintf(char *s, size_t n, const char *fmt, ...);
+       int dprintf(int fd, const char *fmt, ...), sscanf(const char *s, const char *fmt, ...);
+       int vprintf, vfprintf, vsprintf, vsnprintf, vdprintf;
+       void perror(const char *s);
+       int remove(const char *path), rename(const char *old, const char *new);
+
+DESCRIPTION
+       A FILE is a descriptor with a 512-byte  buffer;  stdin,
+       stdout  and stderr are open at program start and stdout
+       is flushed when the program exits.  Up to 16  are  open
+       at once.
+
+       Modes  for  fopen  are  r, w, a and the same with +, to
+       read and write one stream.
+
+       Printf and its relatives know %d, %i, %u, %o,  %x,  %X,
+       %c,  %s,  %p, %% with the flags -, 0, a width, a preci‐
+       sion and the length l for 32-bit values.  It  does  not
+       print  floating-point  values.  Sscanf reads the corre‐
+       sponding integers, strings and characters.
+
+DIAGNOSTICS
+       Functions that return pointers return NULL, the  others
+       EOF or -1, on failure, with errno set.
+
+SEE ALSO
+       open(2), read(2), extras(3)
+
+
+PDP-11 OS                        December 2026                        STDIO(3)
+───────────────────────────────────────────────────────────────
+STRING(3)                  Library Functions Manual                  STRING(3)
+
+NAME
+       strcpy, strcat, strcmp, strlen, strchr, strstr, strtok,
+       memcpy, memset, strerror - string and memory operations
+
+SYNOPSIS
+       #include <string.h>
+       char *strcpy, *strncpy, *strcat, *strncat, *strchr, *strrchr, *strstr;
+       char *strdup(const char *), *strndup(const char *, size_t), *strpbrk, *strtok;
+       char *strtok_r(char *s, const char *delim, char **save);
+       int strcmp, strncmp, memcmp, strcoll;
+       size_t strlen, strnlen, strspn, strcspn;
+       void *memcpy, *memmove, *memset, *memchr;
+       char *strerror(int errnum);
+
+DESCRIPTION
+       As  in the C standard.  Memcpy and memset are in assem‐
+       bler and move words, eight at  a  time,  when  the  ad‐
+       dresses  are  even;  they  are  used by the kernel too.
+       Strerror returns the text of an errno value.
+
+SEE ALSO
+       stdio(3)
+
+
+PDP-11 OS                        December 2026                       STRING(3)
+───────────────────────────────────────────────────────────────
+TIME(3)                    Library Functions Manual                    TIME(3)
+
+NAME
+       time, gmtime, localtime, mktime, ctime, asctime,  strf‐
+       time, clock, clock_gettime, nanosleep - date and time
+
+SYNOPSIS
+       #include <time.h>
+       time_t time(time_t *t); clock_t clock(void);
+       struct tm *gmtime(const time_t *), *localtime(const time_t *);
+       time_t mktime(struct tm *), timegm(struct tm *);
+       char *asctime(const struct tm *), *ctime(const time_t *);
+       size_t strftime(char *s, size_t max, const char *fmt, const struct tm *tm);
+       int clock_gettime(clockid_t, struct timespec *), clock_settime(...), nanosleep(...);
+
+DESCRIPTION
+       Time  is in UTC: there are no time zones, and localtime
+       equals gmtime.  Time returns seconds  since  1  January
+       1970;  the  library  handles  the  years  1970 to 2099.
+       Clock counts in CLOCKS_PER_SEC  (60)  ticks.   Difftime
+       returns  whole  seconds,  because  there is no floating
+       point.
+
+SEE ALSO
+       time(2), date(1)
+
+
+PDP-11 OS                        December 2026                         TIME(3)
+───────────────────────────────────────────────────────────────
+TTY(4)                     Kernel Interfaces Manual                     TTY(4)
+
+NAME
+       console, tty0, ttyS1, ttyp0, ptmx - terminals
+
+DESCRIPTION
+       The terminals are character special files of major  de‐
+       vice 1:
+
+       /dev/console          minor 0: the console KL11
+       /dev/tty0 - tty7      minors 1-8: the DZ11 lines
+       /dev/ttyS1 - ttyS3    minors 9-11: KL11 units 1-3
+       /dev/ttyp0 - ttyp31   minors 12-43: pseudo-terminals
+       /dev/ptmx             major  5:  opens the next free
+                             pty master
+
+       A terminal is opened without  waiting  for  carrier  if
+       O_NDELAY  is given; otherwise the open waits for it.  A
+       line whose carrier drops sends SIGHUP  to  its  process
+       group.   The  KL11s have no modem control, so a dropped
+       connection there does not log the user out.
+
+       Input is collected a line at a time, with  the  editing
+       characters  described in stty(2).  The modes are set by
+       stty(2).
+
+       ptmx opens a master, and a program learns  the  slave's
+       name  with  ptsname(3)  and  grants it with grantpt(3).
+       telnetd(8) opens one for each connection and runs a lo‐
+       gin on the slave.  Up to 32 pseudo-terminals exist.
+
+FILES
+       /dev/console, /dev/tty*, /dev/ptmx
+
+SEE ALSO
+       stty(2), getty(8), telnetd(8)
+
+
+PDP-11 OS                        December 2026                          TTY(4)
+───────────────────────────────────────────────────────────────
+ETH(4)                     Kernel Interfaces Manual                     ETH(4)
+
+NAME
+       eth0 - the Ethernet card
+
+DESCRIPTION
+       /dev/eth0 (major 4) carries raw Ethernet frames, one to
+       a read or write, when the module  /lib/xu.mod  for  the
+       DEUNA  or DELUA at 17774510 is loaded.  Up to four pro‐
+       grams may have it open; each gets its own copy of every
+       frame received.  fcntl(2) F_SETMAC changes the  station
+       address, which dnetd(8) does.
+
+       The TCP/IP and DECnet stacks run on it; use ether(8) to
+       try it by hand.
+
+SEE ALSO
+       ether(8), modload(8), netd(8)
+
+
+PDP-11 OS                        December 2026                          ETH(4)
+───────────────────────────────────────────────────────────────
+NULL(4)                    Kernel Interfaces Manual                    NULL(4)
+
+NAME
+       null - the empty file
+
+DESCRIPTION
+       /dev/null  (major 2) discards what is written to it and
+       returns end of file on a read.
+
+
+PDP-11 OS                        December 2026                         NULL(4)
+───────────────────────────────────────────────────────────────
+DISK(4)                    Kernel Interfaces Manual                    DISK(4)
+
+NAME
+       rp, rl, rk, root - disks
+
+DESCRIPTION
+       Disks are character special files of  major  device  3,
+       and  are  read  and written in bytes through the buffer
+       cache:
+
+       /dev/rp1 - rp7   RP04/05/06 on the RH70   units 1-7  (unit  0
+                                                 is the root)
+       /dev/rl0 - rl3   RL01/02                  units 0-3
+       /dev/rk0 - rk7   RK05                     units 0-7
+       /dev/root        the disk booted from
+
+       Reads  and  writes  may  be  of  any length and offset;
+       lseek(2) with SEEK_END gives the size.  A disk carrying
+       a mounted file system can be read, but is  refused  for
+       writing (EBUSY), except the root disk by the super-user
+       at boot while only init and fsck exist.
+
+       On  an RL pack, a pack changed while mounted is refused
+       and never overwritten.  The RK and RP  drivers  do  not
+       notice a change: unmount first.  There is no bad-sector
+       handling.   Writes  to  a  disk  are queued; the buffer
+       cache writes dirty buffers  back  without  waiting  for
+       each,  so  a  flush  finishes  only when the queues are
+       empty.
+
+SEE ALSO
+       mkfs(8), mount(8), fsck(8), fs(5)
+
+
+PDP-11 OS                        December 2026                         DISK(4)
+───────────────────────────────────────────────────────────────
+A.OUT(5)                      File Formats Manual                     A.OUT(5)
+
+NAME
+       a.out - executable file format
+
+DESCRIPTION
+       An executable file has a 16-byte header of eight 16-bit
+       words:
+
+       0     magic  number  0411  (separate
+             instruction and data spaces)
+       1     size of text in bytes
+       2     size of initialised data
+       3     size   of  uninitialised  data
+             (bss)
+       4-7   symbol table size, entry point
+             and so on  (not  used  by  the
+             kernel)
+
+       followed  by the text and the data.  The text is loaded
+       at address 0 of the instruction space and is shared  by
+       every  process  running  the file; the data goes at ad‐
+       dress 0 of the data space, followed by the bss, zeroed,
+       and the break.  The stack starts at the top, 0160000 to
+       0177777, and grows down.
+
+       The entry point is address 0.  The  kernel  pushes  the
+       argument  count, the argument pointers, a null, the en‐
+       vironment pointers and another null,  and  the  strings
+       above them.  The file must not be written while it runs
+       (ETXTBSY).
+
+SEE ALSO
+       exec(2)
+
+
+PDP-11 OS                        December 2026                        A.OUT(5)
+───────────────────────────────────────────────────────────────
+FS(5)                         File Formats Manual                        FS(5)
+
+NAME
+       fs - format of the file system
+
+DESCRIPTION
+       A disk begins with 256 blocks (128 KB) reserved for the
+       boot  block, loader and kernel; the file system's block
+       0 follows.  Blocks are 512 bytes.  Block numbers  below
+       are relative to the start of the file system.
+
+       0         The  superblock:  the magic number 0x50444631
+                 (`PDF1'), the  sizes  (blocks,  inodes),  the
+                 block  numbers of the bitmap, the inode table
+                 and the first data block,  the  time  of  the
+                 last mount, and a state: 0 clean, 1 in use, 2
+                 needs fsck(8).
+
+       1 ...     The  free block bitmap, one bit a block, 4096
+                 blocks to a block.
+
+       then      The inode table, 8 inodes of 64  bytes  to  a
+                 block, inode 1 being the root directory.
+
+       then      Data blocks.
+
+       An inode holds
+
+            u16 mode, nlink, uid, gid;
+            u32 size, mtime;
+            u32 addr[12];  /* 9 direct, indirect, double indirect, spare */
+
+       For  a  device, addr[0] is the major number in its high
+       byte and the minor in its low.  A file has  at  most  9
+       direct  blocks,  128  through  the  indirect  block and
+       128×128 through the double indirect; it can reach about
+       8 MB.  A directory is a  file  of  16-byte  entries,  a
+       16-bit  inode number (0 for a free entry) and a name of
+       at most 14 bytes, null-padded.  The first  two  entries
+       are .  and ...
+
+       A  disk  not  unmounted  cleanly  is  marked in the su‐
+       perblock; the system refuses  to  mount  it,  and  init
+       checks  the  root  disk at boot, until fsck has cleaned
+       it.
+
+SEE ALSO
+       mkfs(8), fsck(8), mount(8), stat(2)
+
+
+PDP-11 OS                        December 2026                           FS(5)
+───────────────────────────────────────────────────────────────
+PASSWD(5)                     File Formats Manual                    PASSWD(5)
+
+NAME
+       passwd, shadow, ttys, issue, motd, net, rc, httpd, dnn‐
+       odes, decnet - the files of /etc
+
+DESCRIPTION
+       /etc/passwd One   line   a    user,    colon-separated:
+                   name:x:uid:gid:full  name:home:shell.   The
+                   passwords are in /etc/shadow,  readable  by
+                   root only, as salted, iterated SHA-256.
+
+       /etc/ttys   The lines init starts a getty(8) on, one to
+                   a  line:  console,  tty0-tty7, ttyS1-ttyS3.
+                   Lines whose  hardware  is  not  fitted  are
+                   skipped.
+
+       /etc/issue  Printed  by  getty before the login prompt;
+                   \l becomes the line name.
+
+       /etc/motd   Printed by login after a good login.
+
+       /etc/rc     A shell script init runs as root  at  boot,
+                   before anyone can log in; ^C stops it.  Put
+                   the network start-up here.
+
+       /etc/net    This  machine's  address,  netmask, gateway
+                   and DNS server, one to a line; dhcp instead
+                   of the address asks a DHCP server.
+
+       /etc/httpd  Settings for httpd(8): port 80, root  /www,
+                   user guest.
+
+       /etc/decnet This node's DECnet address and name: 29.152
+                   PDPOS.
+
+       /etc/dnnodes
+                   Other  nodes, by name, one area.node NAME a
+                   line.
+
+SEE ALSO
+       init(8), login(8), netd(8), dnetd(8), user(8)
+
+
+PDP-11 OS                        December 2026                       PASSWD(5)
+───────────────────────────────────────────────────────────────
+GAMES(6)                         Games Manual                         GAMES(6)
+
+NAME
+       games - the games
+
+DESCRIPTION
+       Written for this system (more, in BASIC, are under  ba‐
+       sic).  All but wump draw on a VT100-style terminal (the
+       console, a serial line or a telnet window) and need  no
+       FPU.
+
+       Command     Game
+
+       snake       eat,  grow, don't hit the wall or yourself;
+                   arrows or wasd
+
+       g2048       slide tiles, merge equal ones, reach  2048;
+                   arrows or wasd, r restarts
+
+       life        Conway's  Life  on  a  60 x 20 board; space
+                   runs/pauses, s steps, r random, g glider, c
+                   clear, + - speed
+
+       blackjack   beat the dealer; h hit, s stand,  d  double
+                   down, you start with $200
+
+       hangman     guess the word; Esc quits
+
+       wump        Hunt  the  Wumpus, after Gregory Yob's 1973
+                   game; m <cave>, s, q
+
+       q quits (or Ctrl-C) in the screen games.
+
+PDP-11 OS                        December 2026                        GAMES(6)
+───────────────────────────────────────────────────────────────
+BOOT(8)                     System Manager's Manual                    BOOT(8)
+
+NAME
+       boot - starting and stopping the system
+
+DESCRIPTION
+   Starting
+       simh or the machine's boot ROM reads the first block of
+       the root disk, the boot block, which  loads  a  loader,
+       which loads the kernel from the 256 reserved blocks and
+       starts it.  The kernel
+
+       •  sizes  the  memory,  finds  the  devices (setting up
+          their floating vectors), the FP11 if any, and starts
+          the line clock;
+
+       •  creates process 1, which runs /etc/init.
+
+       Init checks the root disk  if  it  was  not  shut  down
+       cleanly  (see fsck(8)), runs /etc/rc and starts a getty
+       on each line of /etc/ttys.
+
+   Stopping
+       As root, halt(8).  It writes and marks clean the  disks
+       that were in use, so that the next boot needs no check.
+       Stopping  the machine any other way leaves them marked,
+       and the next boot runs fsck on the root.
+
+   Booting from an RL pack
+       The system boots from an RL01 (5 MB) or  RL02  (10  MB)
+       pack  as  well,  with  no RP06 fitted.  The disk booted
+       from becomes the root, wherever it is, and a RP06  can‐
+       not then be mounted.
+
+FILES
+       /etc/init, /etc/rc, /etc/ttys
+
+SEE ALSO
+       init(8), halt(8), fsck(8), rc(5)
+
+
+PDP-11 OS                        December 2026                         BOOT(8)
+───────────────────────────────────────────────────────────────
+BUILD(8)                    System Manager's Manual                   BUILD(8)
+
+NAME
+       build - building and running the system from source
+
+DESCRIPTION
+   Building
+       The  system  is  built with a cross compiler, a patched
+       gcc for pdp11-aout:
+
+            tools/build-toolchain.sh # once: downloads, patches, builds it
+            make           # build/disk.img
+
+       make check boots a scratch copy of the  image  in  simh
+       and   runs  the  whole  test  suite.   make  run  boots
+       run/disk.img with the console on the terminal  and  the
+       serial  lines  on telnet localhost 2311 (tty0 to tty7).
+       make upgrade puts the  new  kernel  and  programs  into
+       run/disk.img  keeping accounts and files, and keeps the
+       old image; make fresh replaces  it  (ERASES  it).   The
+       simulator is SIMH in config.mk.
+
+   Configurations
+       make run        RP06  root, DZ11 on telnet lo‐
+                       calhost 2311
+       make net        as run, plus a DELUA on simh's
+                       NAT; telnet localhost 2323
+       make rl02       as  run,   plus   RL02   packs
+                       run/rl0.img, run/rl1.img
+       make full       a  second RP06, two RL02s, two
+                       RK05s, DZ11 and DELUA
+       make bridge     as full,  with  the  DELUA  on
+                       tap2 in a bridge
+       make lan        as  full,  with  the  DELUA on
+                       tap0: a machine of its own  on
+                       your LAN
+       make run-rl     root on an RL02
+       make run-rl01   root on an RL01
+
+   Line frequency
+       The  kernel counts seconds in line clock interrupts, so
+       it must know the frequency of the clock: 60 Hz  by  de‐
+       fault.  For a 50 Hz machine build with
+
+            make LINE_HZ=50
+
+       and in simh, set clk 50Hz.
+
+FILES
+       config.mk, Makefile, sim/*.ini, tools/
+
+SEE ALSO
+       machine(0), boot(8)
+
+
+PDP-11 OS                        December 2026                        BUILD(8)
+───────────────────────────────────────────────────────────────
+CTERMD(8)                   System Manager's Manual                  CTERMD(8)
+
+NAME
+       ctermd - CTERM terminal server
+
+SYNOPSIS
+       ctermd [-f] (root)
+
+DESCRIPTION
+       Logins  from  other  nodes:  SET  HOST  PDPOS from VMS,
+       pnw-sethost PDPOS from PathNoWorks,  sethost  from  an‐
+       other   pdp11_os.   Start   it   after  dnetd:  modload
+       /lib/xu.mod && dnetd && netd && ctermd. It  listens  on
+       object  42  (CTERM), and gives each connection a pseudo
+       terminal with a login, as telnetd  does.  The  terminal
+       sends what is typed a character at a time, and echo and
+       line editing are done here, so it behaves as a terminal
+       attached  to  this system. Logging out returns the user
+       to the other node.  -f stays in the foreground. A  node
+       that  does  not  know  this one by name can use its ad‐
+       dress: SET HOST 29.152.
+
+PDP-11 OS                        December 2026                       CTERMD(8)
+───────────────────────────────────────────────────────────────
+DNETD(8)                    System Manager's Manual                   DNETD(8)
+
+NAME
+       dnetd - DECnet daemon
+
+SYNOPSIS
+       dnetd [-f] (root)
+
+DESCRIPTION
+       DECnet Phase IV, as an endnode. It gives the  card  the
+       address AA-00-04-00-xx-xx for this node, finds the des‐
+       ignated  router from its hellos, runs the logical links
+       for every program's DECnet sockets,  and  answers  loop
+       tests  itself  (MIRROR,  object 25). It starts nmld. -f
+       stays in the foreground.
+
+PDP-11 OS                        December 2026                        DNETD(8)
+───────────────────────────────────────────────────────────────
+ETHER(8)                    System Manager's Manual                   ETHER(8)
+
+NAME
+       ether - try the Ethernet driver
+
+SYNOPSIS
+       ether                      # station address and counters
+       ether listen [count]       # show frames as they arrive
+       ether send address text    # send one frame, Ethernet type 88b5
+
+DESCRIPTION
+       Try out the network driver directly, through /dev/eth0.
+       (root)
+
+PDP-11 OS                        December 2026                        ETHER(8)
+───────────────────────────────────────────────────────────────
+FALD(8)                     System Manager's Manual                    FALD(8)
+
+NAME
+       fald - DECnet file access server
+
+SYNOPSIS
+       fald [-f] [-d tracefile] [-g guest] (root)
+
+DESCRIPTION
+       The file access listener (FAL,  object  17),  so  other
+       nodes  can  reach  this  one's  files: DIRECTORY, TYPE,
+       COPY, DELETE and RENAME from VMS, the  pnw-dir/pnw-copy
+       tools  from  PathNoWorks,  and dndir, dncopy and `mount
+       'PDPOS::dir' from  another  pdp11_os.  Start  it  after
+       dnetd`.  A  connection must give an account, PDPOS"user
+       password"::, which is checked as login checks  it.  VMS
+       sends  both  in capitals, so the name is taken in lower
+       case and the password either as sent or in lower  case.
+       The  connection then runs as that user, from their home
+       directory, so their own permissions apply.  Without  an
+       account  it  is  refused, unless -g names an account to
+       use.
+
+       Names may be Unix  paths  (/tmp/a.txt,  or  notes/a.txt
+       from  home)  or VMS ones ([TMP]A.TXT;1 from /, [.NOTES]
+       from home). A device and  version  are  ignored,  names
+       match  in  any  case, and * and % are wildcards. A name
+       longer than 14 characters keeps its  extension  and  is
+       shortened  before  it,  as  dncopy does. VMS gets names
+       back in its own form ([ETC], MOTD.;1, SUB.DIR;1), since
+       it parses them. Text files go as a record a line. Other
+       files go as 512-byte records with the  exact  size,  so
+       they  come back byte for byte. Files that come from VMS
+       are  made  into  Unix  ones:  variable-length  and  VFC
+       records  become  lines,  and  the  disk blocks VMS COPY
+       sends to a node it takes for VMS are unpacked. VMS DIF‐
+       FERENCES finds a VFC text file and an  image  unchanged
+       after  a  round  trip.  -f  stays in the foreground and
+       traces; -d traces to a file.
+
+              dndir 'PDPOS"guest guest"::/tmp/*'       # from another pdp11_os
+              $ DIRECTORY PDPOS"guest guest"::[TMP]    ! from VMS
+
+PDP-11 OS                        December 2026                         FALD(8)
+───────────────────────────────────────────────────────────────
+FSCK(8)                     System Manager's Manual                    FSCK(8)
+
+NAME
+       fsck - check and repair a file system
+
+SYNOPSIS
+       fsck [-y | -p] device (root)
+
+DESCRIPTION
+       Check a filesystem. Without options it only reports. -y
+       repairs it; -p repairs it only if it was not  unmounted
+       or  shut  down  cleanly.  The pack must not be mounted.
+       /dev/root can be checked while running but is  repaired
+       only  at  boot,  by init. Lost files go to /lost+found.
+       Status 0 no problems left, 1 problems left, 2 could not
+       check.
+
+PDP-11 OS                        December 2026                         FSCK(8)
+───────────────────────────────────────────────────────────────
+HALT(8)                     System Manager's Manual                    HALT(8)
+
+NAME
+       halt - stop the system
+
+SYNOPSIS
+       halt (root)
+
+DESCRIPTION
+       Stop every other process,  flush  and  mark  the  disks
+       clean,  and halt the CPU.  In simh, then type quit. Al‐
+       ways halt before stopping the simulator.
+
+PDP-11 OS                        December 2026                         HALT(8)
+───────────────────────────────────────────────────────────────
+HTTPD(8)                    System Manager's Manual                   HTTPD(8)
+
+NAME
+       httpd - web server
+
+SYNOPSIS
+       httpd [-f] [-c config] [-p port] [-r root] (root)
+
+DESCRIPTION
+       A web server: HTTP/1.0 GET and HEAD only. Start it  af‐
+       ter  netd. It serves the files under its document root,
+       /www by default, and /status, a page made for each  re‐
+       quest  that  shows  the system, memory, disks, network,
+       logged-in users and processes. That page reloads  every
+       30 seconds.  /etc/httpd holds the settings, one a line:
+       port  80, root /www and user guest, the user whose per‐
+       missions it reads files with once it has the  port.  -p
+       and  -r  override  the first two; -c names another set‐
+       tings file. A directory gives its index.html, or a list
+       of its files. No path may contain ... -f stays  in  the
+       foreground and logs each request.  /www holds a welcome
+       page and style.css, which the status page uses too.
+
+              httpd                       # port 80, /www
+              httpd -p 8080 -r /home/guest/site
+
+
+
+       /           /status
+
+PDP-11 OS                        December 2026                        HTTPD(8)
+───────────────────────────────────────────────────────────────
+IFCONFIG(8)                 System Manager's Manual                IFCONFIG(8)
+
+NAME
+       ifconfig - configure the network interface
+
+SYNOPSIS
+       ifconfig [eth0]                                       # show
+       ifconfig eth0 up | down | dhcp                        # (root)
+       ifconfig eth0 address [netmask m] [gw g] [dns d]      # (root)
+
+DESCRIPTION
+       Show  or  change  the  interface, through netd. Changes
+       last until netd stops; /etc/net holds the  settings  it
+       starts with.
+
+PDP-11 OS                        December 2026                     IFCONFIG(8)
+───────────────────────────────────────────────────────────────
+INIT(8)                     System Manager's Manual                    INIT(8)
+
+NAME
+       init,  getty,  login  - process control initialization,
+       login
+
+DESCRIPTION
+       /etc/init is process 1. It runs /etc/rc at boot, starts
+       /etc/getty on each line in /etc/ttys whose hardware  is
+       fitted,  and  starts  it  again when the user logs out.
+       getty prints /etc/issue (\l becomes the line name)  and
+       reads  a  name;  login  asks  for  the password, prints
+       /etc/motd, sets HOME, USER, SHELL, PATH and  TERM,  and
+       starts the shell. These are not run by hand.
+
+PDP-11 OS                        December 2026                         INIT(8)
+───────────────────────────────────────────────────────────────
+MKFS(8)                     System Manager's Manual                    MKFS(8)
+
+NAME
+       mkfs - make a file system
+
+SYNOPSIS
+       mkfs [-f] device (root)
+
+DESCRIPTION
+       Make  an  empty filesystem on a pack. It refuses a pack
+       that already has one unless given -f, which erases it.
+
+PDP-11 OS                        December 2026                         MKFS(8)
+───────────────────────────────────────────────────────────────
+MODLOAD(8)                  System Manager's Manual                 MODLOAD(8)
+
+NAME
+       modload, modunload, lsmod - load and  unload  a  kernel
+       module
+
+SYNOPSIS
+       modload file (root), modunload (root), lsmod
+
+DESCRIPTION
+       Load  a  driver  module  into the kernel, remove it, or
+       show the loaded one with its size. There is one module,
+       /lib/xu.mod, for the  DEUNA/DELUA  Ethernet  card;  one
+       module  can be loaded at a time. A module fits only the
+       kernel it was built with.
+
+PDP-11 OS                        December 2026                      MODLOAD(8)
+───────────────────────────────────────────────────────────────
+MOUNT(8)                    System Manager's Manual                   MOUNT(8)
+
+NAME
+       mount - mount a file system
+
+SYNOPSIS
+       mount                                  # what is mounted
+       mount device directory                 # (root) a disk
+       mount [-t] 'NODE::dir' directory       # (root) another DECnet node's files
+
+DESCRIPTION
+       List what is mounted, or mount a disk on  a  directory,
+       given by its full path.
+
+       A  source  with  :: mounts a directory on another node,
+       through its file server  (FAL),  with  NODE"user  pass‐
+       word"::dir  where the node wants an account; see Remote
+       files. Every program then works on those  files  as  on
+       local  ones.  /lib/dnmount serves the mount until it is
+       unmounted:
+
+       •  A directory is listed when  it  is  looked  in,  and
+          again after 30 seconds, to see what changed there.
+
+       •  A  file  is  fetched  whole when it is first read or
+          written. If it was written, it is  sent  back  whole
+          when the last program using it closes it.
+
+       •  Text  files (records) arrive as lines and go back as
+          records, as with dncopy. rm deletes on the node  and
+          mv renames there.
+
+       •  Directories  cannot be made or removed. Names longer
+          than 14 characters are shortened, keeping the exten‐
+          sion, with ~2 and so on where two would be the same.
+
+       •  -t writes what the server does to /tmp/dnmount.log.
+
+                mkdir /vax
+                mount 'VAXXY"me secret"::[ME]' /vax
+                edit /vax/login.com
+
+NOTES
+       Devices:        /dev/rp1-/dev/rp7         (RP04/05/06),
+       /dev/rl0-/dev/rl3  (RL01/02), /dev/rk0-/dev/rk7 (RK05).
+       /dev/root is the disk the system booted from.
+
+PDP-11 OS                        December 2026                        MOUNT(8)
+───────────────────────────────────────────────────────────────
+NETD(8)                     System Manager's Manual                    NETD(8)
+
+NAME
+       netd - TCP/IP stack
+
+SYNOPSIS
+       netd [-f] (root)
+
+DESCRIPTION
+       The TCP/IP stack (lwIP). It runs every program's  sock‐
+       ets,  and  answers  ping itself. It reads /etc/net: the
+       address (or dhcp), netmask, gateway  and  optionally  a
+       DNS server, one to a line. -f stays in the foreground.
+
+NOTES
+       Load  the  card's  module first: modload /lib/xu.mod &&
+       netd && telnetd, as root or in /etc/rc.
+
+PDP-11 OS                        December 2026                         NETD(8)
+───────────────────────────────────────────────────────────────
+NMLD(8)                     System Manager's Manual                    NMLD(8)
+
+NAME
+       nmld - DECnet network management listener
+
+SYNOPSIS
+       nmld [-f] (root; dnetd starts it)
+
+DESCRIPTION
+       Network management (NML, object 19), read  only:  other
+       nodes  can ask this one what it is called. Phase IV has
+       no name broadcast. A node learns a name  from  its  own
+       node database, or by asking the node itself, as cppdec‐
+       net  does  for  its neighbours with node @neighbours in
+       its configuration. VMS asks with TELL 29.152  SHOW  EX‐
+       ECUTOR,  TELL  PDPOS SHOW KNOWN NODES or SHOW NODE, and
+       PathNoWorks with pnw-ncp tell. It answers READ NODE for
+       the executor, for KNOWN, ACTIVE, ADJACENT and  SIGNIFI‐
+       CANT  NODES,  and for one node by address or name, from
+       /etc/decnet and /etc/dnnodes. Anything else is  an  un‐
+       recognized function.
+
+PDP-11 OS                        December 2026                         NMLD(8)
+───────────────────────────────────────────────────────────────
+TELNETD(8)                  System Manager's Manual                 TELNETD(8)
+
+NAME
+       telnetd - telnet server
+
+SYNOPSIS
+       telnetd [-f] [port] (root)
+
+DESCRIPTION
+       Telnet  logins,  on port 23 by default. Each connection
+       gets a free pseudo-terminal (ttyp0 and up) and a login.
+       Logging out closes the connection; losing  the  connec‐
+       tion hangs up the session.
+
+PDP-11 OS                        December 2026                      TELNETD(8)
+───────────────────────────────────────────────────────────────
+UMOUNT(8)                   System Manager's Manual                  UMOUNT(8)
+
+NAME
+       umount - unmount a file system
+
+SYNOPSIS
+       umount device, umount directory, umount NODE::dir (root)
+
+DESCRIPTION
+       Unmount  a  disk. Always do this before removing a pack
+       or stopping the simulator.
+
+PDP-11 OS                        December 2026                       UMOUNT(8)
+───────────────────────────────────────────────────────────────
+USER(8)                     System Manager's Manual                    USER(8)
+
+NAME
+       user - manage user accounts
+
+SYNOPSIS
+       user list                      # accounts; root also sees their state
+       user add name [full name]      # (root) create the account, home and password
+       user del [-r] name             # (root) -r removes the home directory too
+       user lock name                 # (root) refuse logins
+       user unlock name               # (root)
+
+DESCRIPTION
+PDP-11 OS                        December 2026                         USER(8)
+───────────────────────────────────────────────────────────────
+INDEX(0)                                                              INDEX(0)
+
+NAME
+       index - every name in the manual
+       _exit(2)
+       _Exit(3)   (see exit)
+       a.out(5)
+       abort(3)   (see exit)
+       abs(3)   (see atoi)
+       accept(3)   (see socket)
+       alarm(2)   (see signal)
+       as(1)   (see cc)
+       asctime(3)   (see time)
+       atexit(3)   (see exit)
+       atoi(3)
+       basename(3)   (see fdprintf)
+       basic(1)
+       bind(3)   (see socket)
+       boot(8)
+       brk(2)
+       bsearch(3)   (see atoi)
+       build(8)
+       calloc(3)   (see malloc)
+       cat(1)
+       cc(1)
+       chdir(2)   (see link)
+       chmod(1)
+       chmod(2)
+       chown(1)
+       chown(2)   (see chmod)
+       clock(3)   (see time)
+       clock_gettime(3)   (see time)
+       clockget(2)   (see ktime)
+       close(2)   (see open)
+       connect(3)   (see socket)
+       console(4)
+       copyfd(3)   (see fdprintf)
+       cp(1)
+       creat(2)   (see open)
+       ctermd(8)
+       ctime(3)   (see time)
+       cut(1)
+       date(1)
+       decnet(1)
+       decnet(5)   (see passwd)
+       df(1)
+       dncopy(1)
+       dndel(1)
+       dndir(1)
+       dnet_addr(3)   (see dnet_conn)
+       dnet_conn(3)
+       dnet_htoa(3)   (see dnet_conn)
+       dnetd(8)
+       dnnodes(5)   (see passwd)
+       dnrename(1)
+       dntype(1)
+       dup(2)
+       dup2(2)   (see dup)
+       echo(1)
+       edit(1)
+       env(1)
+       eth0(4)
+       ether(8)
+       execv(2)   (see execve)
+       execve(2)
+       exit(3)
+       expr(1)
+       fald(8)
+       fclose(3)   (see stdio)
+       fcntl(2)
+       fdgetline(3)   (see fdprintf)
+       fdprintf(3)
+       fgets(3)   (see stdio)
+       find(1)
+       fopen(3)   (see stdio)
+       fork(2)
+       fputs(3)   (see stdio)
+       fread(3)   (see stdio)
+       free(3)   (see malloc)
+       fs(5)
+       fsck(8)
+       fseek(3)   (see stdio)
+       fstat(2)   (see stat)
+       ftell(3)   (see stdio)
+       fwrite(3)   (see stdio)
+       games(6)
+       getaddrinfo(3)   (see socket)
+       getc(3)   (see stdio)
+       getdf(2)   (see getproc)
+       getenv(3)   (see atoi)
+       geteuid(2)   (see getpid)
+       getgid(2)   (see getpid)
+       gethostbyname(3)   (see socket)
+       getmem(2)   (see getproc)
+       getmnt(2)   (see mount)
+       getmod(2)   (see getproc)
+       getnodebyname(3)   (see dnet_conn)
+       getopt(3)
+       getpass(3)   (see getpwnam)
+       getpid(2)
+       getppid(2)   (see getpid)
+       getproc(2)
+       getpwnam(3)
+       getpwuid(3)   (see getpwnam)
+       getty(8)   (see init)
+       getuid(2)   (see getpid)
+       gmtime(3)   (see time)
+       grep(1)
+       gtty(2)
+       halt(2)   (see sync)
+       halt(8)
+       head(1)
+       host(1)
+       httpd(5)   (see passwd)
+       httpd(8)
+       id(1)   (see whoami)
+       ifconfig(8)
+       inet_ntoa(3)   (see socket)
+       init(8)
+       intro(0)
+       intro(2)
+       intro(3)
+       isalpha(3)
+       isdigit(3)   (see isalpha)
+       isspace(3)   (see isalpha)
+       issue(5)   (see passwd)
+       kill(1)
+       kill(2)   (see signal)
+       kpoll(2)
+       ktime(2)
+       ld(1)   (see cc)
+       link(2)
+       listen(3)   (see socket)
+       ln(1)
+       localtime(3)   (see time)
+       login(8)   (see init)
+       longjmp(3)   (see setjmp)
+       loop(1)
+       ls(1)
+       lseek(2)
+       lsmod(8)   (see modload)
+       machine(0)
+       machinfo(2)   (see getproc)
+       malloc(3)
+       mem(1)
+       memcpy(3)   (see strcpy)
+       memset(3)   (see strcpy)
+       mkdir(1)
+       mkdir(2)   (see link)
+       mkfs(8)
+       mktime(3)   (see time)
+       modload(2)   (see sync)
+       modload(8)
+       modunload(2)   (see sync)
+       modunload(8)   (see modload)
+       more(1)
+       motd(5)   (see passwd)
+       mount(2)
+       mount(8)
+       mv(1)   (see cp)
+       nanosleep(3)   (see time)
+       nc(1)
+       ncp(1)
+       net(5)   (see passwd)
+       netd(8)
+       nmld(8)
+       ntpdate(1)
+       null(4)
+       octal(3)   (see fdprintf)
+       open(2)
+       passwd(1)
+       passwd(5)
+       pause(2)   (see signal)
+       perror(3)   (see stdio)
+       ping(1)
+       pipe(2)   (see dup)
+       printf(3)   (see stdio)
+       ps(1)
+       ptmx(4)   (see console)
+       putc(3)   (see stdio)
+       pwcheck(3)   (see getpwnam)
+       pwd(1)
+       qsort(3)   (see atoi)
+       rand(3)   (see atoi)
+       rc(5)   (see passwd)
+       rdline(3)   (see fdprintf)
+       rdopen(3)   (see fdprintf)
+       read(2)
+       realloc(3)   (see malloc)
+       recv(3)   (see socket)
+       recvfrom(3)   (see socket)
+       remote(1)
+       rfsmount(2)   (see mount)
+       rk(4)   (see rp)
+       rl(4)   (see rp)
+       rm(1)
+       rmdir(1)   (see mkdir)
+       rmdir(2)   (see link)
+       root(4)   (see rp)
+       rp(4)
+       sbrk(2)   (see brk)
+       send(3)   (see socket)
+       sendto(3)   (see socket)
+       setenv(3)   (see atoi)
+       setgid(2)   (see getpid)
+       sethost(1)
+       setjmp(3)
+       setpgrp(2)   (see getpid)
+       setuid(2)   (see getpid)
+       sh(1)
+       shadow(5)   (see passwd)
+       signal(2)
+       sleep(1)
+       sleep(2)   (see signal)
+       sock(2)
+       socket(3)
+       sort(1)
+       sscanf(3)   (see stdio)
+       start(0)
+       stat(2)
+       stdio(3)
+       stime(2)   (see ktime)
+       strcat(3)   (see strcpy)
+       strchr(3)   (see strcpy)
+       strcmp(3)   (see strcpy)
+       strcpy(3)
+       strerror(3)   (see strcpy)
+       strftime(3)   (see time)
+       strlen(3)   (see strcpy)
+       strstr(3)   (see strcpy)
+       strtok(3)   (see strcpy)
+       strtol(3)   (see atoi)
+       stty(2)   (see gtty)
+       su(1)
+       sync(1)
+       sync(2)
+       sysinfo(1)
+       system(3)   (see atoi)
+       tail(1)   (see head)
+       telnetd(8)
+       test(1)
+       test-programs(1)
+       time(3)
+       timestr(3)   (see fdprintf)
+       tolower(3)   (see isalpha)
+       toupper(3)   (see isalpha)
+       tr(1)
+       tty0(4)   (see console)
+       ttyp0(4)   (see console)
+       ttys(5)   (see passwd)
+       ttyS1(4)   (see console)
+       umask(2)   (see chmod)
+       umount(2)   (see mount)
+       umount(8)
+       uniq(1)
+       unlink(2)   (see link)
+       user(8)
+       wait(2)   (see _exit)
+       waitpid(2)   (see _exit)
+       wc(1)
+       who(1)
+       whoami(1)
+       write(2)   (see read)
+       x(1)
+       xclock(1)
+       xdesk(1)
+       xedit(1)
+       xfilemanager(1)
+       xfract(1)
+       xterm(1)
+       xviewer(1)
+       yacc(1)   (see cc)
+
+PDP-11 OS                        December 2026                        INDEX(0)

@@ -1,0 +1,72 @@
+.TH INTRO 0
+.SH NAME
+intro \- introduction to PDP-11 OS
+.SH DESCRIPTION
+PDP-11 OS is a Unix-style multi-user operating system for the PDP-11/70,
+written from scratch for fun.
+It runs on a machine with split instruction and data space and 22-bit
+addressing, normally with 4 MB of memory.
+It boots from an RP06 disk, or from an RL01 or RL02 pack, and takes logins on
+the console, on 8 DZ11 serial lines, on up to 3 more KL11 lines, and over the
+network.
+.PP
+There is a TCP/IP stack (lwIP) with
+.IR telnetd (8)
+and
+.IR httpd (8),
+and DECnet Phase IV, with its own file service, terminal service and an X
+client that draws on another machine's screen.
+.PP
+This manual is in the style of the old Programmer's Manual.
+It has these sections:
+.TP 4
+0.
+Introduction: this page, a tutorial and a description of the machine.
+.TP
+1.
+Commands: the programs a user runs.
+.TP
+2.
+System calls: the kernel's interface, in the manner of the C library.
+.TP
+3.
+Library functions: the C library.
+.TP
+4.
+Special files: the devices in
+.BR /dev .
+.TP
+5.
+File formats: the file system, executable files and the files in
+.BR /etc .
+.TP
+6.
+Games.
+.TP
+8.
+System maintenance: daemons and the programs the super-user runs.
+.PP
+Each page has a
+.SM NAME
+line, a
+.SM SYNOPSIS
+and a
+.SM DESCRIPTION .
+Square brackets in a synopsis mark what may be left out; an ellipsis marks
+what may be repeated.
+A reference such as
+.IR cp (1)
+is to the page for
+.I cp
+in section 1.
+.PP
+A first reading should begin with
+.IR start (0).
+.SH SEE ALSO
+start(0), machine(0), intro(2)
+.SH BUGS
+It is a hobby system, tested in simh only.
+There is no job control, no symbolic links, no here-documents and no
+floating point in
+.IR printf .
+Telnet sends passwords in the clear.

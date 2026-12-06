@@ -1,0 +1,36 @@
+.TH EXIT 2
+.SH NAME
+_exit, wait, waitpid \- end a process, wait for one
+.SH SYNOPSIS
+.B void _exit(int status);
+.br
+.B pid_t wait(int *status);
+.br
+.B pid_t waitpid(pid_t pid, int *status, int options);
+.SH DESCRIPTION
+.I _exit
+closes all the process's files, frees its memory and makes it a zombie until
+its parent waits.
+Its children are inherited by process 1.
+The low 8 bits of
+.I status
+are passed to the parent.
+.PP
+.I Wait
+sleeps until a child has ended and returns its process id, storing in
+.I status
+its exit status in bits 8-15 and the signal that killed it, if any, in
+bits 0-6.
+The macros
+.BR WIFEXITED ,
+.BR WEXITSTATUS ,
+.B WIFSIGNALED
+and
+.B WTERMSIG
+of
+.B <sys/wait.h>
+take it apart.
+.I Wait
+fails with ECHILD if there are none.
+.SH "SEE ALSO"
+fork(2), signal(2), exit(3)

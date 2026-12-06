@@ -1,0 +1,13 @@
+.TH SETJMP 3
+.SH NAME
+setjmp, longjmp \- non-local jump
+.SH SYNOPSIS
+.B #include <setjmp.h>
+.br
+.B int setjmp(jmp_buf env); void longjmp(jmp_buf env, int val);
+.SH DESCRIPTION
+.I Setjmp
+saves registers r2-r5, the stack pointer and the return address;
+.I longjmp
+returns from it again with
+.IR val .

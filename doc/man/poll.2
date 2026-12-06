@@ -1,0 +1,43 @@
+.TH POLL 2
+.SH NAME
+kpoll \- wait for a descriptor to be ready
+.SH SYNOPSIS
+.B int kpoll(struct pollfd *fds, unsigned n, long ms);
+.SH DESCRIPTION
+The kernel's multiplexing call; the library's
+.I poll
+and
+.I select
+are built on it.
+.I Fds
+is an array of
+.I n
+.RB ( \(<= 32 )
+entries of
+.IR "struct pollfd { int fd; short events, revents; }" ,
+with
+.I events
+made of
+.B POLLIN
+(1),
+.B POLLOUT
+(4); the call returns in
+.I revents
+those that hold and also
+.B POLLERR
+(010),
+.B POLLHUP
+(020) and
+.B POLLNVAL
+(040).
+Negative descriptors are skipped.
+.I ms
+is the longest wait in milliseconds, \-1 for ever, 0 for none.
+It returns the number of descriptors ready, 0 on a timeout, or \-1 with EINTR.
+.PP
+A process waiting in
+.I kpoll
+is woken by any kernel wakeup that concerns terminals, pipes or sockets and
+looks again; it is not woken by disk events.
+.SH "SEE ALSO"
+read(2), sock(2)

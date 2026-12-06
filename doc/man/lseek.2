@@ -1,0 +1,24 @@
+.TH LSEEK 2
+.SH NAME
+lseek \- move a file's read/write offset
+.SH SYNOPSIS
+.B off_t lseek(int fd, off_t offset, int whence);
+.SH DESCRIPTION
+The offset becomes
+.I offset
+bytes from the start of the file
+.RB ( SEEK_SET ,
+0), from the current offset
+.RB ( SEEK_CUR ,
+1) or from the end
+.RB ( SEEK_END ,
+2).
+The offset is 32 bits.
+The result is the new offset.
+Only files, and disks such as
+.BR /dev/rp1 ,
+can be moved: on a terminal, pipe or socket the call fails.
+Offsets past the end are allowed; a read there returns 0, and a write leaves a
+hole that reads as zeroes.
+.SH ERRORS
+EBADF, EINVAL (a negative result, or a file that cannot be moved).

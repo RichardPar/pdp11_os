@@ -1,0 +1,20 @@
+.TH BRK 2
+.SH NAME
+brk, sbrk \- change the size of the data segment
+.SH SYNOPSIS
+.B int brk(void *end);
+.br
+.B void *sbrk(int increment);
+.SH DESCRIPTION
+.I Brk
+sets the end of the data segment, which starts at address 0 and is
+rounded up to 64 bytes.
+The data segment may reach the stack page, 0160000, and not beyond.
+Memory gained is zero-filled.
+.I Sbrk
+adds to the size and returns the old end.
+The data is contiguous in physical memory, so the kernel may move it, which
+the program does not see; growing fails with ENOMEM when no run of memory is
+big enough.
+.SH "SEE ALSO"
+malloc(3)

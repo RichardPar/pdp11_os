@@ -1,0 +1,77 @@
+.TH INTRO 2
+.SH NAME
+intro \- introduction to system calls
+.SH DESCRIPTION
+The functions of this section are the interface to the kernel.
+Each is entered by the
+.B trap
+instruction with the call number in
+.BR r0 ,
+the arguments on the user's stack as for an ordinary C call, and the result
+in
+.BR r0 .
+The numbers are in
+.BR <sys/syscall.h> ;
+the C library has a stub for each.
+.PP
+When a call fails the stub returns \-1 and leaves a code from
+.B <errno.h>
+in
+.BR errno .
+Calls that return a pointer or length do so with the same convention.
+.SS "Error codes"
+.TS
+l l.
+EPERM 1	Not the owner, or not the super-user
+ENOENT 2	No such file or directory
+ESRCH 3	No such process
+EINTR 4	A signal arrived during the call
+EIO 5	Disk error
+ENXIO 6	No such device or address
+E2BIG 7	Argument list too long
+ENOEXEC 8	Not an executable file
+EBADF 9	Bad file descriptor
+ECHILD 10	No children
+EAGAIN 11	Would block, or no process slot (also EWOULDBLOCK)
+ENOMEM 12	Out of memory
+EACCES 13	Permission denied
+EFAULT 14	Bad address in an argument
+EBUSY 16	Device or disk in use
+EEXIST 17	File exists
+EXDEV 18	Link across disks
+ENODEV 19	No such device
+ENOTDIR 20	Not a directory
+EISDIR 21	Is a directory
+EINVAL 22	Invalid argument
+ENFILE 23	Too many open files in the system
+EMFILE 24	Too many open files for this process
+ENOTTY 25	Not a terminal
+ETXTBSY 26	Text file busy
+EFBIG 27	File too large
+ENOSPC 28	No space left on the disk
+EROFS 30	Read-only disk
+EPIPE 32	Broken pipe
+EUCLEAN 35	Disk not unmounted cleanly: run fsck
+ENOTEMPTY 39	Directory not empty
+.TE
+.PP
+The socket errors use the numbers Linux gives them (ENOTSOCK 88,
+EADDRINUSE 98, ECONNREFUSED 111 and so on).
+.SS "Process ids and users"
+Each process has a process id, a parent, a process group, real and effective
+user and group ids, and a file creation mask.
+The super-user, user id 0, may do anything.
+.SS "Limits"
+.TS
+l l.
+Processes	64
+Open files per process	16
+Open files in the system	120
+Active inodes	80
+Disk buffers (512 bytes)	200
+Shared text segments	30
+Length of a file name	14
+Length of a path name	127
+.TE
+.SH SEE ALSO
+the other pages of section 2, intro(3), errno.h

@@ -1,0 +1,37 @@
+.TH EXTRAS 3
+.SH NAME
+fdprintf, fdgetline, rdopen, rdline, copyfd, basename, timestr, octal \- this system's own helpers
+.SH SYNOPSIS
+.nf
+.B #include <libc.h>
+.B int fdprintf(int fd, const char *fmt, ...);	/* unbuffered, to a descriptor */
+.B int fdgetline(int fd, char *buf, int max);	/* length, or \-1 at EOF; strips the newline */
+.B int rdopen(struct rd *, const char *path), rdline(struct rd *, char *buf, int max); void rdclose(struct rd *);
+.B int copyfd(int from, int to);
+.B int putline(int fd, const char *s);
+.B char *basename(char *), *timestr(long t);
+.B char *ttyline(unsigned minor, char *buf), *diskname(unsigned minor, char *buf);
+.B int octal(const char *);
+.B void flush(void);
+.fi
+.SH DESCRIPTION
+Small helpers the programs of this system share, in
+.BR <libc.h> ,
+which also declares the calls of section 2 not in a standard header
+.RI ( stime ,
+.IR gtty ,
+.IR getproc ,
+.IR mount ,
+.IR modload ,
+.IR halt ,
+.IR kpoll ,
+.IR sock ).
+.PP
+.I Copyfd
+copies one descriptor to another until end of file.
+.I Timestr
+formats a time as in
+.IR date (1).
+.I Rd
+gives buffered line input from a file without the weight of
+.IR stdio .

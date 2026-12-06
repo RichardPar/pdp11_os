@@ -1,0 +1,48 @@
+.TH MACHINE 0
+.SH NAME
+machine \- the hardware PDP-11 OS runs on
+.SH DESCRIPTION
+.SS "Processor and memory"
+A PDP-11/70, or another 22-bit PDP-11 with separate instruction and data space
+(the 11/44, and the J-11 machines 11/53, 11/73, 11/83, 11/84, 11/93 and
+11/94).
+Only the 11/70 has been tried, and only in simh.
+Models with 18-bit addressing or without split I/D cannot run it.
+The kernel finds the memory size from the system size register.
+.PP
+A floating-point processor (FP11) is optional: the kernel probes for one and
+saves and restores its registers only if there is one.
+Without one, the programs that use floating point are built to emulate it.
+.SS "Devices"
+The kernel finds its serial hardware at boot, and works out the floating
+vectors by making each device interrupt.
+.PP
+.TS
+box;
+l l l.
+Device	Address	Used for
+_
+KW11-L	17777546	line clock, vector 100
+KL11	17777560	the console
+DZ11	17760100	8 lines, tty0 to tty7
+KL11 1-3	17776500 \(en 17776520	ttyS1 to ttyS3
+RH70 + RP04/05/06	17776700	unit 0 root, units 1\-7 packs
+RL11 + RL01/02	17774400	vector 160, rl0 to rl3
+RK11 + RK05	17777400	vector 220, rk0 to rk7
+DEUNA/DELUA	17774510	vector 120, with the network module
+.TE
+.PP
+The line clock must run at the mains frequency of the machine, 50 or 60
+Hz; see
+.I LINE_HZ
+in
+.IR build (8).
+Seconds, alarms and sleeps are counted in its interrupts.
+.SS "Memory layout"
+A user program has up to 64 KB of text (instruction space) and 56 KB of data,
+with an 8 KB stack at the top of its data space.
+Text is shared between processes running the same file.
+The kernel has 32 KB of data space, with the buffer cache and process memory
+outside it, in the rest of memory.
+.SH SEE ALSO
+sysinfo(1), mem(1), tty(4), disk(4), eth(4), build(8)

@@ -1,0 +1,34 @@
+.TH DISK 4
+.SH NAME
+rp, rl, rk, root \- disks
+.SH DESCRIPTION
+Disks are character special files of major device 3, and are read and written
+in bytes through the buffer cache:
+.PP
+.TS
+l l l.
+/dev/rp1 \- rp7	RP04/05/06 on the RH70	units 1\-7 (unit 0 is the root)
+/dev/rl0 \- rl3	RL01/02	units 0\-3
+/dev/rk0 \- rk7	RK05	units 0\-7
+/dev/root	the disk booted from
+.TE
+.PP
+Reads and writes may be of any length and offset;
+.IR lseek (2)
+with
+.B SEEK_END
+gives the size.
+A disk carrying a mounted file system can be read, but is refused for writing
+(EBUSY), except the root disk by the super-user at boot while only
+.I init
+and
+.IR fsck
+exist.
+.PP
+On an RL pack, a pack changed while mounted is refused and never overwritten.
+The RK and RP drivers do not notice a change: unmount first.
+There is no bad-sector handling.
+Writes to a disk are queued; the buffer cache writes dirty buffers back
+without waiting for each, so a flush finishes only when the queues are empty.
+.SH "SEE ALSO"
+mkfs(8), mount(8), fsck(8), fs(5)

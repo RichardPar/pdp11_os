@@ -1,0 +1,25 @@
+.TH ETH 4
+.SH NAME
+eth0 \- the Ethernet card
+.SH DESCRIPTION
+.B /dev/eth0
+(major 4) carries raw Ethernet frames, one to a
+.I read
+or
+.IR write ,
+when the module
+.B /lib/xu.mod
+for the DEUNA or DELUA at 17774510 is loaded.
+Up to four programs may have it open; each gets its own copy of every frame
+received.
+.IR fcntl (2)
+.B F_SETMAC
+changes the station address, which
+.IR dnetd (8)
+does.
+.PP
+The TCP/IP and DECnet stacks run on it; use
+.IR ether (8)
+to try it by hand.
+.SH "SEE ALSO"
+ether(8), modload(8), netd(8)

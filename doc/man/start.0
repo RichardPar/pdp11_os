@@ -1,0 +1,173 @@
+.TH START 0
+.SH NAME
+start \- getting started
+.SH DESCRIPTION
+.SS "Logging in"
+Log in on the console, or from another terminal with
+.IR telnet (1)
+to the machine's address, as
+.B root
+with the password
+.BR root ,
+or as
+.B guest
+with the password
+.BR guest .
+Change both at once:
+.PP
+.RS
+.nf
+# \fBpasswd\fP
+# \fBpasswd guest\fP
+.fi
+.RE
+.PP
+Create an account of your own with
+.IR user (8):
+.PP
+.RS
+.nf
+# \fBuser add ann Ann Example\fP
+.fi
+.RE
+.PP
+The prompt is
+.B #
+for the super-user and
+.B $
+for everyone else.
+Type
+.B ^D
+at an empty line, or
+.BR exit ,
+to log out.
+.SS "Files and directories"
+A file is a sequence of bytes.
+Directories hold files and other directories.
+A name beginning with
+.B /
+starts at the root; any other name starts at the current directory.
+Names are at most 14 characters.
+.PP
+.RS
+.nf
+$ \fBpwd\fP
+/home/guest
+$ \fBmkdir notes\fP
+$ \fBcd notes\fP
+$ \fBecho hello > first\fP
+$ \fBls -l\fP
+$ \fBcat first\fP
+hello
+$ \fBcp first second; mv second third\fP
+$ \fBrm first third\fP
+.fi
+.RE
+.PP
+There are no symbolic links; a hard link is made with
+.IR ln (1).
+Every file has an owner and nine permission bits; see
+.IR chmod (1).
+.SS "The shell"
+The shell reads a line, splits it into words and runs the first as a
+program.
+Output may be sent to a file with
+.B >
+(or appended with
+.BR >> ),
+input read from one with
+.BR < ,
+and programs joined so that the output of one is the input of the next:
+.PP
+.RS
+.nf
+$ \fBls /bin | wc\fP
+$ \fBgrep -n main *.c | sort | more\fP
+$ \fBsleep 60 &\fP
+.fi
+.RE
+.PP
+A line ending in
+.B &
+runs in the background.
+Commands may be saved in a file and run as
+.IR "sh file" ,
+or the file made executable.
+A script may begin with
+.B #!/bin/sh
+.RB ( sh (1)
+has
+.BR if ,
+.BR while ,
+.BR for
+and
+.BR case ).
+.SS "Editing"
+.IR edit (1)
+is a full-screen editor for a VT100:
+.PP
+.RS
+.nf
+$ \fBedit hello.c\fP
+.fi
+.RE
+.PP
+Save with
+.BR ^O
+and leave with
+.BR ^X .
+.SS "Compiling a C program"
+.PP
+.RS
+.nf
+$ \fBcat hello.c\fP
+main()
+{
+        printf("hello\en");
+        return 0;
+}
+$ \fBcc hello.c\fP
+$ \fB./a.out\fP
+hello
+.fi
+.RE
+.PP
+The compiler is the 2.11BSD one: it takes old-style C.
+See
+.IR cc (1).
+.SS "The network"
+As root, load the network driver and start the stack:
+.PP
+.RS
+.nf
+# \fBmodload /lib/xu.mod && netd && telnetd\fP
+# \fBifconfig\fP
+# \fBping 10.0.2.2\fP
+.fi
+.RE
+.PP
+Put the
+.I modload
+line in
+.B /etc/rc
+to have it at every boot.
+.SS "Leaving"
+Never just stop the machine.
+As root,
+.PP
+.RS
+.nf
+# \fBhalt\fP
+.fi
+.RE
+.PP
+stops every process, writes the disks and marks them clean.
+In simh, then type
+.BR quit .
+A machine stopped without
+.I halt
+is checked by
+.IR fsck (8)
+at the next boot.
+.SH SEE ALSO
+intro(0), sh(1), ls(1), cc(1), edit(1), halt(8), user(8)

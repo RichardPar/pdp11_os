@@ -1,0 +1,27 @@
+.TH STRING 3
+.SH NAME
+strcpy, strcat, strcmp, strlen, strchr, strstr, strtok, memcpy, memset, strerror \- string and memory operations
+.SH SYNOPSIS
+.nf
+.B #include <string.h>
+.B char *strcpy, *strncpy, *strcat, *strncat, *strchr, *strrchr, *strstr;
+.B char *strdup(const char *), *strndup(const char *, size_t), *strpbrk, *strtok;
+.B char *strtok_r(char *s, const char *delim, char **save);
+.B int strcmp, strncmp, memcmp, strcoll;
+.B size_t strlen, strnlen, strspn, strcspn;
+.B void *memcpy, *memmove, *memset, *memchr;
+.B char *strerror(int errnum);
+.fi
+.SH DESCRIPTION
+As in the C standard.
+.I Memcpy
+and
+.I memset
+are in assembler and move words, eight at a time, when the addresses are
+even; they are used by the kernel too.
+.I Strerror
+returns the text of an
+.I errno
+value.
+.SH "SEE ALSO"
+stdio(3)

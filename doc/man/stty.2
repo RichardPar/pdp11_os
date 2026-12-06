@@ -1,0 +1,44 @@
+.TH STTY 2
+.SH NAME
+gtty, stty \- terminal modes
+.SH SYNOPSIS
+.B int gtty(int fd);
+.br
+.B int stty(int fd, int flags);
+.SH DESCRIPTION
+.I Gtty
+returns the mode flags of the terminal open on
+.IR fd ;
+.I stty
+sets them.
+.TP 10
+.B T_ECHO 1
+Echo input.
+.TP
+.B T_RAW 2
+No line editing, no signals, no flow control: each character is returned as
+it is typed.
+.TP
+.B T_CRMOD 4
+Input carriage return becomes newline; output newline becomes carriage return
+and newline.
+.PP
+The default is echo and crmod.
+In the cooked mode the terminal handles
+.B ^C
+(interrupt),
+.B ^\e
+(quit),
+.B ^D
+(end of file),
+.B ^S
+and
+.B ^Q
+(stop and start output),
+.B ^U
+(erase the line) and
+.B ^H
+or DEL (erase a character).
+Programs that draw the screen set raw mode and restore it on exit.
+.SH ERRORS
+ENOTTY, EBADF.

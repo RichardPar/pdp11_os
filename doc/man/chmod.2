@@ -1,0 +1,27 @@
+.TH CHMOD 2
+.SH NAME
+chmod, chown, umask \- permissions
+.SH SYNOPSIS
+.B int chmod(const char *path, mode_t mode);
+.br
+.B int chown(const char *path, uid_t uid, gid_t gid);
+.br
+.B mode_t umask(mode_t mask);
+.SH DESCRIPTION
+.I Chmod
+sets the 12 low bits of a file's mode: the nine permission bits for the owner,
+the group and others (read 4, write 2, execute or search 1), and the
+set-user-id, set-group-id and sticky bits.
+Only the owner or the super-user may, and the set-group-id bit stays off
+unless the caller is in the file's group.
+.I Chown
+changes the owner and group, for the super-user only, and clears the
+set-user-id and set-group-id bits.
+.PP
+.I Umask
+sets the mask of bits cleared from the mode of every file the process creates,
+and returns the old one.
+.PP
+A write by anyone but the super-user to a file clears its set-id bits.
+.SH "SEE ALSO"
+chmod(1), chown(1)
