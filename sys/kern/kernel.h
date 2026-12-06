@@ -89,6 +89,7 @@ struct proc {
 	u8 intr:1;		/* sleep may be broken by a signal */
 	u8 pri:2;		/* 0 just woke .. 3 uses its whole slices */
 	u8 nice:3;		/* 0 .. 7, set by nice(2); adds to pri */
+	u8 poll:1;		/* asleep in kpoll: chan is a mask of SELBITs, not an address */
 	u16 pid, ppid, pgrp, uid, euid, gid, egid, umask;
 	const void *chan;
 	u16 sigpend, sighand[NSIG], status;
@@ -107,6 +108,14 @@ extern u32 now, uptime;	/* uptime: seconds since boot */
 extern volatile u16 ticks, tickhi;
 extern volatile u8 subsec;
 extern u8 resched;
+/* A process in kpoll sleeps on a mask of the channels its files wake, one bit
+ * for each (a hash, so two channels may share a bit: that only costs a
+ * wasted wakeup).  Everything it does not name leaves it asleep. */
+#define SELBIT(c) (1u << ((((u16)(c) >> 1) ^ ((u16)(c) >> 6)) & 15))
+#define SELALL 0xffffu
+u16 pollmask(struct file *f);
+u16 ttymask(int m);
+u16 sockctlmask(struct file *f);
 
 /* blk counts from FSBASE; earlier blocks of a disk wrap below zero. */
 struct buf { u32 blk; u16 click; u8 flags, dev; struct buf *hash, *qnext; };

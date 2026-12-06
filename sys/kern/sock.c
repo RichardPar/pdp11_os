@@ -351,6 +351,12 @@ void sockserverclose(struct file *f)
 		}
 }
 
+u16 sockctlmask(struct file *f)
+{
+	int i = srvof(f);
+	return i >= 0 ? SELBIT(&attn[i]) : SELALL;
+}
+
 int sockctlpoll(struct file *f)
 {
 	int i = srvof(f);

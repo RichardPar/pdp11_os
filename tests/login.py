@@ -1959,6 +1959,19 @@ api {tmp}/api.sock
             fald(con, f'{tmp}/api.sock', tmp)
         out = con.cmd('ncp show executor')
         check('nothing dropped or resent', re.search(r'resent 0 times, dropped 0', out), out)
+        # dnetd watches its worker: kill the worker and it comes back, finds the router and answers
+        ps = con.cmd('ps')
+        procs = [l.split() for l in ps.splitlines() if l.rstrip().endswith('dnetd')]
+        check('dnetd is a supervisor and a worker', len(procs) == 2, ps)
+        worker = [p for p in procs if p[1] != '1'][0][0]
+        con.cmd(f'kill -9 {worker}')
+        for i in range(30):
+            out = con.cmd('ncp show executor')
+            if 'router = 29.150' in out:
+                break
+            time.sleep(1)
+        check('dnetd is restarted and finds its router', 'Designated router = 29.150 (CPPNOD)' in out, out)
+        con.cmd('loop cppnod', r'^Loop test to cppnod: 1 message of 40 bytes')
     finally:
         router.terminate()
         router.wait()

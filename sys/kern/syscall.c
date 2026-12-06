@@ -246,6 +246,7 @@ static long s_kpoll(u16 *a)
 	long ms = (long)((u32)a[2] << 16 | a[3]);
 	u32 left;
 	int cnt, r;
+	u16 mask;
 
 	if (n > 2 * NOFILE)
 		return -EINVAL;
@@ -256,12 +257,13 @@ static long s_kpoll(u16 *a)
 	left = ms < 0 ? ~0UL : ((u32)ms * 3 + 49) / 50;	/* ticks */
 	for (;;) {
 		s = spl(0340);
-		for (cnt = i = 0; i < n; i++) {
+		for (mask = cnt = i = 0; i < n; i++) {
 			copyin(&p, a[0] + i * sizeof p, sizeof p);
 			f = p.fd >= 0 ? getf(p.fd) : 0;
 			p.revents = p.fd < 0 ? 0 : !f ? POLLNVAL :
 				filepoll(f) & (p.events | POLLERR | POLLHUP);
 			cnt += p.revents != 0;
+			mask |= !f ? 0 : pollmask(f);
 			copyout(a[0] + i * sizeof p + 4, &p.revents, 2);
 		}
 		if (cnt || !left) {
@@ -275,7 +277,9 @@ static long s_kpoll(u16 *a)
 				seltimed = 1;
 			}
 		}
-		r = sleep(&selwait, 1);
+		cur->poll = 1;
+		r = sleep((const void *)mask, 1);	/* woken by what the files wake */
+		cur->poll = 0;
 		spl(s);
 		if (r < 0)
 			return -EINTR;
