@@ -6,8 +6,8 @@ A native C compiler for pdp11_os, from the 2.11BSD tools.  Experimental.
 
 From 2.11BSD (github.com/RetroBSD/2.11BSD): c0, c1 (the compiler proper,
 a descendant of Ritchie's), c2 (optimiser), cpp and yacc.  Derived from
-code that is copyright Caldera (LICENSE, Caldera-license.pdf), with changes
-by the 2.11BSD authors and the University of California.
+code that is copyright Caldera and the University of California (LICENSE,
+Caldera-license.pdf), with changes by the 2.11BSD authors.
 Our own: as.c, ld.c, cc.c, csv.s, lrt.c (long * / %), compat.c (atof),
 include/ (old-style headers for our libc).
 
