@@ -296,9 +296,8 @@ static long s_clock(u16 *a)
 		t.tv_sec = now;
 		tk = subsec;
 	} else {
-		tk = (u32)tickhi << 16 | ticks;
-		t.tv_sec = tk / HZ;
-		tk %= HZ;
+		t.tv_sec = uptime;	/* no 32-bit divide on every call */
+		tk = subsec;
 	}
 	spl(s);
 	if (a[0] > CLOCK_MONOTONIC)
@@ -977,13 +976,30 @@ void syscall(struct frame *f)
 		cur->cwd = iget(rootdev, 1);
 	}
 	FRAME = f;
-	memset(a, 0, sizeof a);
-	if (va >= (u16)-sizeof a)	/* arguments may abut the stack top */
-		n = 0 - va;
-	if (f->usp & 1 || copyin(a, va, n) < 0)
+	if (f->usp & 1)
 		r = -EFAULT;
-	else if (no < NSYSCALL && sysent[no])
-		r = sysent[no](a);
+	else {
+		/* The arguments are nearly always wholly inside the stack
+		 * page, which is always mapped: read them straight from user
+		 * space instead of translating and copying through windows. */
+		if (va >= USTACK && va <= 0200000u - sizeof a)
+			ufetch6(a, va);
+		else {
+			memset(a, 0, sizeof a);
+			if (va >= (u16)-sizeof a)	/* may abut the stack top */
+				n = 0 - va;
+			if (copyin(a, va, n) < 0)
+				n = 0;
+			if (!n)
+				goto fault;
+		}
+		if (no < NSYSCALL && sysent[no])
+			r = sysent[no](a);
+	}
+	goto done;
+fault:
+	r = -EFAULT;
+done:
 	if (r < 0) {
 		f->r0 = (u16)-r;
 		f->ps |= 1;

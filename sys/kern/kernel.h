@@ -100,7 +100,7 @@ struct proc {
 };
 extern struct proc proc[NPROC], *cur;
 extern u8 nproc_hi;	/* slots at or above this have never been used */
-extern u32 now;
+extern u32 now, uptime;	/* uptime: seconds since boot */
 extern volatile u16 ticks, tickhi;
 extern volatile u8 subsec;
 extern u8 resched;
@@ -134,6 +134,7 @@ extern u16 kclicks, topclick;
 u16 memavail(void);
 u32 upa(u16 va, u16 n);
 int copyin(void *k, u16 va, u16 n);
+void ufetch6(u16 *dst, u16 va);
 int copyout(u16 va, const void *k, u16 n);
 int ustrlen(u16 va, u16 max);
 int ustr(char *k, u16 va, u16 max);

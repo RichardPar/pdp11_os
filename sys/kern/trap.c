@@ -1,6 +1,6 @@
 #include "kernel.h"
 
-u32 now;
+u32 now, uptime;
 volatile u16 ticks, tickhi;	/* tickhi: ticks has wrapped */
 volatile u8 subsec;		/* ticks into the second of now */
 static u8 slice;		/* ticks into the scheduling slice */
@@ -27,6 +27,7 @@ void clock(struct frame *f)
 	if (++subsec == HZ) {
 		subsec = 0;
 		now++;
+		uptime++;
 		dzpoll();
 		for (p = proc; p < proc + NPROC; p++)
 			if (p->state != P_FREE && p->alarm && --p->alarm == 0)
