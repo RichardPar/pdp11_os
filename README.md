@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/images/logo.svg" width="640" alt="pdp11_os">
+</p>
+
 # pdp11_os
 
 A Unix-style multi-user operating system for a PDP-11/70 with 4 MB, written
@@ -5,6 +9,8 @@ from scratch. It boots from an RP06 and takes logins on the console, on 8 DZ11
 serial lines and on up to 3 extra KL11s. It has TCP/IP (with telnet logins and a
 small web server) and DECnet Phase IV on a DEUNA/DELUA Ethernet card. Its X
 programs, a desktop among them, draw on another machine's screen over DECnet.
+
+**It's just for fun.**
 
 Every command and its options are in the **[command reference](docs/commands.md)**.
 
@@ -524,6 +530,7 @@ know that simulator is using another image.
 | `lib/lwip/` | lwIP 2.2.1, the TCP/IP stack in `netd` |
 | `etc/` | `manifest` (what goes in the root filesystem), passwd, ttys, motd, net, decnet, dnnodes |
 | `lib/basic/` | the `basic` interpreter |
+| `lib/bsdcc/` | the native C compiler (from 2.11BSD) and our as, ld, cc |
 | `tools/` | toolchain script, GCC patch and floating point, mkfs, mkdisk, fsck |
 | `tests/` | host tests and the multi-line login test |
 | `tools/screenshots.py` | boots the system and draws the screenshots in `docs/images` |
@@ -557,6 +564,9 @@ know that simulator is using another image.
   `make upgrade` reinstalls all of these.
 
 ## BASIC
+
+`cc` compiles old (K&R) C on the machine itself; see
+[docs/commands.md](docs/commands.md#compiling-c).
 
 `basic` is a BASIC in the style of DEC's BASIC-PLUS; see
 [docs/commands.md](docs/commands.md#basic). Examples are in `/lib/basic`.

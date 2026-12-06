@@ -124,7 +124,10 @@ def main(size, out, manifest, pwfile, *extra):
     for e in extra:
         dst, src = e.split('=')
         path, mode = dst.split(':')
-        fs.file(path, int(mode, 8), 0, 0, open(src, 'rb').read())
+        if src:
+            fs.file(path, int(mode, 8), 0, 0, open(src, 'rb').read())
+        else:                       # "/dir:0755=" makes a directory
+            fs.add(path, 0o040000 | int(mode, 8), 0, 0)
     fs.write(out)
     print(f'{out}: {len(fs.inodes)} files, {fs.next - fs.data} data blocks')
 
