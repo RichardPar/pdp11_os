@@ -12,6 +12,12 @@ programs, a desktop among them, draw on another machine's screen over DECnet.
 
 **It's just for fun.**
 
+It is written for the PDP-11/70 and tested only in simh. Other PDP-11s with
+22-bit addressing and split I/D (the 11/44, and the J-11 machines: 11/53, 11/73,
+11/83, 11/84, 11/93, 11/94) should work too, given the same kinds of devices
+and enough memory, but none has been tried. Models with 18-bit addressing or
+without split I/D cannot run it.
+
 Every command and its options are in the **[command reference](docs/commands.md)**.
 
 ![Booting pdp11_os in simh](docs/images/boot.png)
