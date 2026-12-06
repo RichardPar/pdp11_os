@@ -43,13 +43,28 @@ Unit 0 and unit 1 of the drive are
 .B tu0
 and
 .BR tu1 .
-.PP
-The speed of the line is set by the switches of the drive and the hardware
-of the interface, not by the program; the KL11 has no speed register.
+.SS "Line speed"
 .B \-b
-(default 38400) is what
+(default 38400) does
+.I not
+set the speed of the line.
+The speed is set by the TU58's own switch and by the interface: the jumpers or
+switches of a KL11/DL11 board, or the simulator.
+The KL11 has no speed register, so the kernel cannot set it, and a DZ11, which
+has one, is not programmed by the kernel and reaches only 19200 baud, too slow
+for a TU58 at its usual 38400.
+.B \-b
+only tells
 .I tu58d
-is told it is, and sets how long it waits for the drive to answer.
+what the speed is, so that it can work out how long to wait for the drive to
+answer before trying again.
+Give it the real speed: too low makes the waits needlessly long, too high may
+make a slow line time out too soon.
+.PP
+Under simh the KL11 receives only about 60 characters a second, which is too
+slow for the drive's replies; use a DZ11 line, for example
+.BR "\-l /dev/tty7" ,
+for testing.
 .PP
 With
 .B \-f
@@ -65,21 +80,39 @@ is given;
 .B \-t
 prints each packet and result on the standard error.
 Only the super-user can run it.
-Take the line out of
+.SS "Setting it up"
+Nothing starts
+.I tu58d
+for you.
 .B /etc/ttys
-first, or
+lists
+.B ttyS3
+(and every other line) by default, so
+.IR init (8)
+runs a
 .IR getty (8)
-will read the drive's replies, and start
+on it, which would read the drive's replies.
+Take the line out of
+.BR /etc/ttys ,
+and start
 .I tu58d
 from
-.BR /etc/rc :
+.BR /etc/rc ,
+which
+.I init
+runs before it starts the gettys:
 .PP
 .nf
 	tu58d &
 .fi
 .PP
-The drive is not touched until the first transfer; an unanswered
-initialisation is reported at the start.
+Nothing restarts
+.I tu58d
+if it dies: transfers then fail until it is started again.
+The drive is initialised when
+.I tu58d
+starts, and again after a failed transfer; an unanswered initialisation is
+reported at the start.
 .SH FILES
 /dev/tuctl, /dev/ttyS3, /etc/ttys, /etc/rc
 .SH "SEE ALSO"

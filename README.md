@@ -223,19 +223,22 @@ The system also fits an RL01: `make run-rl01`, `make fresh-rl01` (ERASES it) and
 bytes each, on a serial line, by default `ttyS3`. `tu58d` talks to the drive in RSP, the
 TU58's serial protocol, and the kernel gets its blocks from it through `/dev/tuctl`. `mkfs`,
 `mount`, `umount`, `fsck` and `df` work on them as on any disk. Take `ttyS3` out of
-`/etc/ttys` and put `tu58d &` in `/etc/rc`:
+`/etc/ttys` (or `init` starts a `getty` on it) and put `tu58d &` in `/etc/rc`; nothing starts it
+for you and nothing restarts it if it dies:
 
     # tu58d -b 38400
     # mkfs /dev/tu0; mkdir /mnt; mount /dev/tu0 /mnt
 
 All 512 blocks are readable as they are on the tape, so a cartridge from another system
 (RT-11, XXDP...) can be copied whole with `cp /dev/tu0 image`; a file system made here
-begins at block 0. The KL11 has no speed register: `-b` only sets how long `tu58d` waits for
+begins at block 0. **`-b` does not set the line speed.** That is set by the drive's switch and the
+interface's jumpers or switches (or simh); the KL11 has no speed register and the kernel does
+not program a DZ11's. `-b` (default 38400) only sets how long `tu58d` waits for
 the drive. A real drive needs a KL11/DL11 line (a DZ11 stops at 19200 baud). simh's KL11 receives
 only about 60 characters a second, so under simh a DZ11 line is the practical one for testing:
 `tu58d -l /dev/tty7`. `tu58d -f image0 image1` serves image files instead. `tests/tu58.py` tests both,
 the second against [tu58fs](https://github.com/RichardPar/tu58fs) (`TU58FS=path`, and
-`socat`) joined to a KL11 of simh (`attach dli HOST:PORT;notelnet`).
+`socat`) joined to a DZ11 line of simh (`attach dz HOST:PORT;notelnet`).
 
 ## Network driver module
 

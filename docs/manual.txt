@@ -301,6 +301,9 @@ SECTION 4: SPECIAL FILES
        rp, rl, rk, root(4)
                      disks
 
+       tu0, tu1, tuctl(4)
+                     TU58 cartridge tape drives
+
 SECTION 5: FILE FORMATS
        a.out(5)      executable file format
 
@@ -350,6 +353,8 @@ SECTION 8: SYSTEM MAINTENANCE
        nmld(8)       DECnet network management listener
 
        telnetd(8)    telnet server
+
+       tu58d(8)      TU58 cartridge tape server
 
        umount(8)     unmount a file system
 
@@ -1823,7 +1828,7 @@ DESCRIPTION
    Limits
        Processes                  64
        Open files per process     16
-       Open files in the system   120
+       Open files in the system   114
        Active inodes              80
        Disk buffers (512 bytes)   200
        Shared text segments       30
@@ -3038,6 +3043,8 @@ DESCRIPTION
 
        /dev/rp1 - rp7   RP04/05/06 on the RH70   units 1-7  (unit  0
                                                  is the root)
+       /dev/tu0, tu1    TU58 cartridges          served by tu58d(8);
+                                                 see tu(4)
        /dev/rl0 - rl3   RL01/02                  units 0-3
        /dev/rk0 - rk7   RK05                     units 0-7
        /dev/root        the disk booted from
@@ -3062,6 +3069,54 @@ SEE ALSO
 
 PDP-11 OS                        December 2026                         DISK(4)
 ───────────────────────────────────────────────────────────────
+TU(4)                      Kernel Interfaces Manual                      TU(4)
+
+NAME
+       tu0, tu1, tuctl - TU58 cartridge tape drives
+
+DESCRIPTION
+       /dev/tu0 and /dev/tu1 (major device 3,  minors  19  and
+       20) are the two drives of a TU58, the DECtape II.  Each
+       cartridge  has 512 blocks of 512 bytes.  Like the other
+       disks they are read and written in bytes at any  offset
+       and  length through the buffer cache, and a file system
+       on them can be made with mkfs(8), checked with  fsck(8)
+       and mounted with mount(8).
+
+       Unlike  the  other disks, every block of a cartridge is
+       reachable and a file system begins at block 0, not 256:
+       byte 0 of /dev/tu0 is the first byte on  the  tape.   A
+       cartridge  written  on another system, such as an RT-11
+       or XXDP one, can be read as it is, for  example  copied
+       whole  with  cp  /dev/tu0  image.  Writing at the wrong
+       place on such a cartridge destroys what is  on  it.   A
+       file system on a cartridge has 128 inodes.
+
+       The  kernel  does  not drive the serial line.  tu58d(8)
+       does, and holds /dev/tuctl, through  which  the  kernel
+       gives it each transfer.  With no tu58d running, opening
+       a  drive fails with ENXIO, and any transfer queued when
+       it stops fails with EIO.  Only the super-user may  open
+       /dev/tuctl, and only one process at a time.
+
+       The  messages  tu0: hard error, block n, read or write,
+       report a transfer the drive could not do.
+
+FILES
+       /dev/tu0, /dev/tu1, /dev/tuctl
+
+SEE ALSO
+       tu58d(8), mkfs(8), mount(8), disk(4)
+
+BUGS
+       A cartridge is not noticed to change while a file  sys‐
+       tem  on  it  is mounted: unmount it first.  There is no
+       write protection and no support  for  the  TU58's  boot
+       function.
+
+
+PDP-11 OS                        December 2026                           TU(4)
+───────────────────────────────────────────────────────────────
 A.OUT(5)                      File Formats Manual                     A.OUT(5)
 
 NAME
@@ -3075,22 +3130,22 @@ DESCRIPTION
              instruction and data spaces)
        1     size of text in bytes
        2     size of initialised data
-       3     size   of  uninitialised  data
+       3     size  of  uninitialised   data
              (bss)
        4-7   symbol table size, entry point
-             and so on  (not  used  by  the
+             and  so  on  (not  used by the
              kernel)
 
-       followed  by the text and the data.  The text is loaded
-       at address 0 of the instruction space and is shared  by
-       every  process  running  the file; the data goes at ad‐
+       followed by the text and the data.  The text is  loaded
+       at  address 0 of the instruction space and is shared by
+       every process running the file; the data  goes  at  ad‐
        dress 0 of the data space, followed by the bss, zeroed,
        and the break.  The stack starts at the top, 0160000 to
        0177777, and grows down.
 
-       The entry point is address 0.  The  kernel  pushes  the
-       argument  count, the argument pointers, a null, the en‐
-       vironment pointers and another null,  and  the  strings
+       The  entry  point  is address 0.  The kernel pushes the
+       argument count, the argument pointers, a null, the  en‐
+       vironment  pointers  and  another null, and the strings
        above them.  The file must not be written while it runs
        (ETXTBSY).
 
@@ -3107,9 +3162,11 @@ NAME
 
 DESCRIPTION
        A disk begins with 256 blocks (128 KB) reserved for the
-       boot  block, loader and kernel; the file system's block
-       0 follows.  Blocks are 512 bytes.  Block numbers  below
-       are relative to the start of the file system.
+       boot block, loader and kernel; the file system's  block
+       0  follows.   (A  TU58  cartridge has no such area: its
+       file system begins at its first block.)  Blocks are 512
+       bytes.  Block numbers below are relative to  the  start
+       of the file system.
 
        0         The  superblock:  the magic number 0x50444631
                  (`PDF1'), the  sizes  (blocks,  inodes),  the
@@ -3677,6 +3734,87 @@ DESCRIPTION
 
 PDP-11 OS                        December 2026                      TELNETD(8)
 ───────────────────────────────────────────────────────────────
+TU58D(8)                    System Manager's Manual                   TU58D(8)
+
+NAME
+       tu58d - TU58 cartridge tape server
+
+SYNOPSIS
+       tu58d [ -nt ] [ -b baud ] [ -l line ]
+       tu58d [ -nt ] -f image0 [ image1 ]
+
+DESCRIPTION
+       Tu58d  serves  the  drives  /dev/tu0  and /dev/tu1 (see
+       tu(4)).  It reads each transfer the kernel  wants  from
+       /dev/tuctl  and  does  it  on the drive, using RSP, the
+       TU58's serial protocol, over line (default  /dev/ttyS3,
+       a  KL11),  and gives the kernel the answer.  A transfer
+       that fails, or whose  packets  are  damaged,  is  tried
+       three  times, the drive being initialised between them,
+       before it is reported.  Unit 0 and unit 1 of the  drive
+       are tu0 and tu1.
+
+   Line speed
+       -b  (default 38400) does not set the speed of the line.
+       The speed is set by the TU58's own switch  and  by  the
+       interface:  the  jumpers  or  switches  of  a KL11/DL11
+       board, or the simulator.  The KL11 has no speed  regis‐
+       ter, so the kernel cannot set it, and a DZ11, which has
+       one,  is  not programmed by the kernel and reaches only
+       19200 baud, too slow for a TU58 at its usual 38400.  -b
+       only tells tu58d what the speed is, so that it can work
+       out how long to wait for the  drive  to  answer  before
+       trying  again.   Give  it the real speed: too low makes
+       the waits needlessly long, too high  may  make  a  slow
+       line time out too soon.
+
+       Under simh the KL11 receives only about 60 characters a
+       second,  which is too slow for the drive's replies; use
+       a DZ11 line, for example -l /dev/tty7, for testing.
+
+       With -f the  cartridges  are  image  files,  of  262144
+       bytes,  instead of a drive, which is useful for testing
+       and makes /dev/tu0 an ordinary disk in a file; no  line
+       is used.
+
+       Tu58d  goes  into the background unless -n is given; -t
+       prints each packet and result on  the  standard  error.
+       Only the super-user can run it.
+
+   Setting it up
+       Nothing  starts  tu58d  for you.  /etc/ttys lists ttyS3
+       (and every other line) by default, so  init(8)  runs  a
+       getty(8)  on  it, which would read the drive's replies.
+       Take the line out of /etc/ttys, and  start  tu58d  from
+       /etc/rc, which init runs before it starts the gettys:
+
+            tu58d &
+
+       Nothing  restarts tu58d if it dies: transfers then fail
+       until it is started again.  The  drive  is  initialised
+       when  tu58d  starts, and again after a failed transfer;
+       an unanswered initialisation is reported at the start.
+
+FILES
+       /dev/tuctl, /dev/ttyS3, /etc/ttys, /etc/rc
+
+SEE ALSO
+       tu(4), mount(8), mkfs(8), tty(4)
+
+DIAGNOSTICS
+       tu58d: the drive does not answer on line is printed  if
+       the  drive does not reply to initialisation; it will be
+       tried again with each transfer.
+
+BUGS
+       The break that a TU58 expects  to  start  with  is  not
+       sent, only the two initialisation characters.  The line
+       is  not  checked  to be a free one.  Only a cartridge's
+       blocks, not its seek or bad block table, are used.
+
+
+PDP-11 OS                        December 2026                        TU58D(8)
+───────────────────────────────────────────────────────────────
 UMOUNT(8)                   System Manager's Manual                  UMOUNT(8)
 
 NAME
@@ -3686,7 +3824,7 @@ SYNOPSIS
        umount device, umount directory, umount NODE::dir (root)
 
 DESCRIPTION
-       Unmount  a  disk. Always do this before removing a pack
+       Unmount a disk. Always do this before removing  a  pack
        or stopping the simulator.
 
 PDP-11 OS                        December 2026                       UMOUNT(8)
@@ -3957,6 +4095,10 @@ NAME
        ttyp0(4)   (see console)
        ttys(5)   (see passwd)
        ttyS1(4)   (see console)
+       tu0(4)
+       tu1(4)   (see tu0)
+       tu58d(8)
+       tuctl(4)   (see tu0)
        umask(2)   (see chmod)
        umount(2)   (see mount)
        umount(8)
