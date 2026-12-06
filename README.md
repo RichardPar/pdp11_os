@@ -217,6 +217,26 @@ The system also fits an RL01: `make run-rl01`, `make fresh-rl01` (ERASES it) and
 `make upgrade-rl01` use `run/rl01root.img`, built from `build/rl01root.img`, a
 5 MB pack image with about 3.3 MB free.
 
+## TU58 cartridges
+
+`/dev/tu0` and `/dev/tu1` are the two drives of a TU58 (DECtape II): 512 blocks of 512
+bytes each, on a serial line, by default `ttyS3`. `tu58d` talks to the drive in RSP, the
+TU58's serial protocol, and the kernel gets its blocks from it through `/dev/tuctl`. `mkfs`,
+`mount`, `umount`, `fsck` and `df` work on them as on any disk. Take `ttyS3` out of
+`/etc/ttys` and put `tu58d &` in `/etc/rc`:
+
+    # tu58d -b 38400
+    # mkfs /dev/tu0; mkdir /mnt; mount /dev/tu0 /mnt
+
+All 512 blocks are readable as they are on the tape, so a cartridge from another system
+(RT-11, XXDP...) can be copied whole with `cp /dev/tu0 image`; a file system made here
+begins at block 0. The KL11 has no speed register: `-b` only sets how long `tu58d` waits for
+the drive. A real drive needs a KL11/DL11 line (a DZ11 stops at 19200 baud). simh's KL11 receives
+only about 60 characters a second, so under simh a DZ11 line is the practical one for testing:
+`tu58d -l /dev/tty7`. `tu58d -f image0 image1` serves image files instead. `tests/tu58.py` tests both,
+the second against [tu58fs](https://github.com/RichardPar/tu58fs) (`TU58FS=path`, and
+`socat`) joined to a KL11 of simh (`attach dli HOST:PORT;notelnet`).
+
 ## Network driver module
 
 Network drivers are loadable modules, not part of the kernel. There is one so

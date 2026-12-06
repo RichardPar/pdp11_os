@@ -7,7 +7,6 @@
 #include <libc.h>
 
 #define MAGIC 0x50444631L
-#define FSBASE 256
 #define WORK 16384u			/* bytes; a block slice or link counts */
 #define SLICE (WORK * 8L)
 #define LSLICE (WORK / 2)
@@ -23,7 +22,7 @@
 struct dinode { u16 mode, nlink, uid, gid; u32 size, mtime, addr[12]; };
 extern char end[];
 
-static int fd, fix, root;
+static int fd, fix, root, base;
 static char *dev;
 static unsigned nprob, ninodes, nfiles;
 static u32 nblocks, itab, data, nused;
@@ -42,7 +41,7 @@ static void fatal(const char *s)
 }
 static void rdb(u32 b, void *p)
 {
-	lseek(fd, (FSBASE + b) * 512, 0);
+	lseek(fd, (base + b) * 512, 0);
 	if (read(fd, p, 512) != 512) {
 		printf("%s: cannot read block %lu; giving up\n", dev, b);
 		exit(2);
@@ -52,7 +51,7 @@ static void wrb(u32 b, void *p)
 {
 	if (!fix)
 		return;
-	lseek(fd, (FSBASE + b) * 512, 0);
+	lseek(fd, (base + b) * 512, 0);
 	if (write(fd, p, 512) != 512) {
 		printf("%s: cannot write block %lu; giving up\n", dev, b);
 		exit(2);
@@ -568,13 +567,14 @@ int main(int argc, char **argv)
 	if ((s.st_mode & S_IFMT) != S_IFCHR || s.st_rdev >> 8 != 3)
 		fatal("not a disk");
 	root = (s.st_rdev & 0377) == 0377;
+	base = fsbase(fd);
 	rdb(0L, sb);
 	nblocks = sb[1];
 	itab = sb[4];
 	data = sb[5];
 	if (sb[0] != MAGIC || sb[3] != 1 || sb[2] < 8 || sb[2] > 65528L ||
 	    itab != 1 + ((nblocks + 4095) >> 12) || data != itab + sb[2] / 8 || data >= nblocks ||
-	    (nblocks + FSBASE) * 512 > (u32)lseek(fd, 0L, 2))
+	    (nblocks + base) * 512 > (u32)lseek(fd, 0L, 2))
 		fatal("no filesystem, or its first block is damaged; cannot repair");
 	ninodes = (unsigned)sb[2];
 	unclean = root ? sb[7] == 2 : sb[7] != 0;

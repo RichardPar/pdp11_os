@@ -1,0 +1,55 @@
+.TH TU 4
+.SH NAME
+tu0, tu1, tuctl \- TU58 cartridge tape drives
+.SH DESCRIPTION
+.B /dev/tu0
+and
+.B /dev/tu1
+(major device 3, minors 19 and 20) are the two drives of a TU58, the DECtape II.
+Each cartridge has 512 blocks of 512 bytes.
+Like the other disks they are read and written in bytes at any offset and
+length through the buffer cache, and a file system on them can be made with
+.IR mkfs (8),
+checked with
+.IR fsck (8)
+and mounted with
+.IR mount (8).
+.PP
+Unlike the other disks, every block of a cartridge is reachable and a file
+system begins at block 0, not 256: byte 0 of
+.B /dev/tu0
+is the first byte on the tape.
+A cartridge written on another system, such as an RT-11 or XXDP one, can be
+read as it is, for example copied whole with
+.IR "cp /dev/tu0 image" .
+Writing at the wrong place on such a cartridge destroys what is on it.
+A file system on a cartridge has 128 inodes.
+.PP
+The kernel does not drive the serial line.
+.IR tu58d (8)
+does, and holds
+.BR /dev/tuctl ,
+through which the kernel gives it each transfer.
+With no
+.I tu58d
+running, opening a drive fails with ENXIO, and any transfer queued when it
+stops fails with EIO.
+Only the super-user may open
+.BR /dev/tuctl ,
+and only one process at a time.
+.PP
+The messages
+.B "tu0: hard error, block"
+.IR n ,
+.B read
+or
+.BR write ,
+report a transfer the drive could not do.
+.SH FILES
+/dev/tu0, /dev/tu1, /dev/tuctl
+.SH "SEE ALSO"
+tu58d(8), mkfs(8), mount(8), disk(4)
+.SH BUGS
+A cartridge is not noticed to change while a file system on it is mounted:
+unmount it first.
+There is no write protection and no support for the TU58's boot function.

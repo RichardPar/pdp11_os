@@ -6,7 +6,7 @@ int main(void)
 	char n[8];
 	int i, pc;
 	printf("Disk        KB     Used     Free  Full  On\n");
-	for (i = 0; i < 20; i++) {	/* rp0, rl0-rl3, rk0-rk7, rp1-rp7 */
+	for (i = 0; i < 22; i++) {	/* rp0, rl0-rl3, rk0-rk7, rp1-rp7, tu0-tu1 */
 		if (getdf(i, &d) < 0)
 			continue;
 		pc = (int)((d.nblocks - d.nfree) * 100 / d.nblocks);

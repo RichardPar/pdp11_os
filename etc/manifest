@@ -74,6 +74,9 @@
 /dev/rp5 0600 0 0 c:3,16
 /dev/rp6 0600 0 0 c:3,17
 /dev/rp7 0600 0 0 c:3,18
+/dev/tu0 0600 0 0 c:3,19
+/dev/tu1 0600 0 0 c:3,20
+/dev/tuctl 0600 0 0 c:3,254
 /dev/root 0600 0 0 c:3,255
 /dev/eth0 0600 0 0 c:4,0
 /dev/null 0666 0 0 c:2,0

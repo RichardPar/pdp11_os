@@ -178,6 +178,8 @@ static long s_open(u16 *a)
 		u16 dev = (u16)ip->d.addr[0];
 		if (dev >> 8 == 1)
 			err = ttyopen(dev & 0377, f, a[1] & O_NDELAY);
+		else if (dev >> 8 == 3 && (dev & 0377) == 254)
+			err = cur->euid ? -EPERM : tuattach(f);
 		else if (dev >> 8 == 3)
 			err = diskopen(dev & 0377, acc);
 		else if (dev >> 8 == 4) {
@@ -945,6 +947,7 @@ static long s_halt(u16 *a)
 	rpwait();
 	rlwait();
 	rkwait();
+	tuwait();
 	spl(0340);
 	printf("\nsystem halted\n");
 	for (;;)

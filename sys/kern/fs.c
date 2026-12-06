@@ -118,7 +118,7 @@ int fsmount(int dev, struct inode *on, const char *name)
 	binval(dev);
 	bget(dev, 0, 0, f, SBSIZE);
 	err = -EINVAL;
-	if (f->magic != MAGIC || f->nblocks > packsize(dev) - FSBASE || f->bmap != 1 ||
+	if (f->magic != MAGIC || f->nblocks > packsize(dev) - FSB(dev) || f->bmap != 1 ||
 	    f->itab != 1 + ((f->nblocks + 4095) >> 12) || f->ninodes < 8 ||
 	    f->ninodes > 65528 || f->data != f->itab + f->ninodes / IPB ||
 	    f->data >= f->nblocks)

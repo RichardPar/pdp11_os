@@ -7,7 +7,7 @@
 
 #define NPROC 64
 #define NOFILE 16
-#define NFILE 120
+#define NFILE 114
 #define NINODE 80
 #define NBUF 200
 #define NTEXT 30
@@ -15,8 +15,10 @@
 #define NRL 4		/* RL11 drives */
 #define NRK 8		/* RK11 drives */
 #define NRP 8		/* RH70 drives */
-#define NDISK (NRL + NRK + NRP)	/* disk devices: 0 rp0, 1-4 rl0-rl3, 5-12 rk0-rk7,
-				 * 13-19 rp1-rp7 */
+#define NTU 2		/* TU58 cartridges, served by tu58d */
+#define TU0 (NRL + NRK + NRP)	/* first TU58's disk device */
+#define NDISK (NRL + NRK + NRP + NTU)	/* disk devices: 0 rp0, 1-4 rl0-rl3, 5-12 rk0-rk7,
+				 * 13-19 rp1-rp7, 20-21 tu0-tu1 */
 #define NPTY (NPROC / 2)	/* each needs a process at both ends */
 #define PTMX 0377	/* minor of /dev/ptmx: any free pty */
 #define PTY0 12		/* minor of ttyp0 */
@@ -25,6 +27,8 @@
 #define PIPSIZ 4096
 #define BLK 512
 #define FSBASE 256	/* disk block of filesystem block 0 */
+#define FSB(dev) ((dev) >= TU0 ? 0 : FSBASE)	/* a cartridge's is its first block: tapes
+					   from other systems are read as they are */
 #ifndef LINE_HZ
 #define LINE_HZ 60	/* mains frequency; the KW11-L interrupts at it */
 #endif
@@ -71,6 +75,7 @@ struct file {
 #define F_SOCK 0100
 #define F_SOCKCTL 0200
 #define F_RFS 0400	/* a remote mount's server channel */
+#define F_TU 01000	/* tu58d's channel, /dev/tuctl */
 
 /* The FP11's registers, for a process.  Used only if there is one, and
  * kept at the bottom of the process's kernel stack: see proc.c. */
@@ -291,6 +296,14 @@ void rkwait(void);
 int rpopen(int unit, int write);
 u32 rpsize(int unit);
 int rpunit(int dev);
+int tuattach(struct file *);
+int tuopen(int dev);
+u32 tusize(void);
+void tustart(struct buf *);
+void tuwait(void);
+int turead(struct file *, u32 pa, u16 n);
+int tuwrite(struct file *, u32 pa, u16 n);
+void tuclose(struct file *);
 int packopen(int dev, int write);	/* RL or RK, by disk device */
 u32 packsize(int dev);
 void packstart(struct buf *);

@@ -1,0 +1,97 @@
+.TH TU58D 8
+.SH NAME
+tu58d \- TU58 cartridge tape server
+.SH SYNOPSIS
+.B tu58d
+[
+.B \-nt
+] [
+.B \-b
+.I baud
+] [
+.B \-l
+.I line
+]
+.br
+.B tu58d
+[
+.B \-nt
+]
+.B \-f
+.I image0
+[
+.I image1
+]
+.SH DESCRIPTION
+.I Tu58d
+serves the drives
+.B /dev/tu0
+and
+.B /dev/tu1
+(see
+.IR tu (4)).
+It reads each transfer the kernel wants from
+.B /dev/tuctl
+and does it on the drive, using RSP, the TU58's serial protocol, over
+.I line
+(default
+.BR /dev/ttyS3 ,
+a KL11), and gives the kernel the answer.
+A transfer that fails, or whose packets are damaged, is tried three times,
+the drive being initialised between them, before it is reported.
+Unit 0 and unit 1 of the drive are
+.B tu0
+and
+.BR tu1 .
+.PP
+The speed of the line is set by the switches of the drive and the hardware
+of the interface, not by the program; the KL11 has no speed register.
+.B \-b
+(default 38400) is what
+.I tu58d
+is told it is, and sets how long it waits for the drive to answer.
+.PP
+With
+.B \-f
+the cartridges are image files, of 262144 bytes, instead of a drive, which
+is useful for testing and makes
+.B /dev/tu0
+an ordinary disk in a file; no line is used.
+.PP
+.I Tu58d
+goes into the background unless
+.B \-n
+is given;
+.B \-t
+prints each packet and result on the standard error.
+Only the super-user can run it.
+Take the line out of
+.B /etc/ttys
+first, or
+.IR getty (8)
+will read the drive's replies, and start
+.I tu58d
+from
+.BR /etc/rc :
+.PP
+.nf
+	tu58d &
+.fi
+.PP
+The drive is not touched until the first transfer; an unanswered
+initialisation is reported at the start.
+.SH FILES
+/dev/tuctl, /dev/ttyS3, /etc/ttys, /etc/rc
+.SH "SEE ALSO"
+tu(4), mount(8), mkfs(8), tty(4)
+.SH DIAGNOSTICS
+.B "tu58d: the drive does not answer on" line
+is printed if the drive does not reply to initialisation; it will be tried
+again with each transfer.
+.SH BUGS
+The break that a TU58 expects to start with is not sent, only the two
+initialisation characters.
+The line is not checked to be a free one.
+Only a cartridge's blocks, not its
+.I seek
+or bad block table, are used.
