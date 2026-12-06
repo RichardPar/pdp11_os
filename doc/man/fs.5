@@ -6,6 +6,7 @@ A disk begins with
 .B 256
 blocks (128 KB) reserved for the boot block, loader and kernel;
 the file system's block 0 follows.
+(A TU58 cartridge has no such area: its file system begins at its first block.)
 Blocks are 512 bytes.
 Block numbers below are relative to the start of the file system.
 .TP 10

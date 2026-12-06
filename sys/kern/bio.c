@@ -16,8 +16,9 @@ void binit(void)
 
 static void ioerr(struct buf *b, int write)
 {
-	printf("%s%d: hard error, block %lu %s\n", !b->dev || b->dev > NRL + NRK ? "rp" : b->dev <= NRL ? "rl" : "rk",
-	       !b->dev || b->dev > NRL + NRK ? rpunit(b->dev) : b->dev <= NRL ? b->dev - 1 : b->dev - 1 - NRL, b->blk + FSBASE, write ? "write" : "read");
+	int d = b->dev;
+	printf("%s%d: hard error, block %lu %s\n", d >= TU0 ? "tu" : !d || d > NRL + NRK ? "rp" : d <= NRL ? "rl" : "rk",
+	       d >= TU0 ? d - TU0 : !d || d > NRL + NRK ? rpunit(d) : d <= NRL ? d - 1 : d - 1 - NRL, b->blk + FSB(d), write ? "write" : "read");
 }
 
 /* Start I/O on a busy buffer and wait for it. */
@@ -166,6 +167,7 @@ int bflush(int dev)
 	rpwait();		/* write-behind may still be queued */
 	rlwait();
 	rkwait();
+	tuwait();
 	bad += asyncerr;
 	asyncerr = 0;
 	return bad;
@@ -203,7 +205,7 @@ int rawio(int dev, u32 pa, u32 off, u16 n, int write)
 		k = BLK - o;
 		if (k > n - done)
 			k = n - done;
-		blk = (off >> 9) - FSBASE;
+		blk = (off >> 9) - FSB(dev);
 		b = write && k == BLK ? getblk(dev, blk) : bread(dev, blk);
 		if (write && k == BLK)
 			b->flags = (b->flags & ~B_ERR) | B_VALID;

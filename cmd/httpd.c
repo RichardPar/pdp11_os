@@ -186,7 +186,7 @@ static void status(int head)
 	out("</table></section>\n");
 
 	out("<section><h2>Disks</h2><table><tr><th>Disk</th><th>On</th><th>Size</th><th>Free</th><th></th></tr>\n");
-	for (i = 0; i < 20; i++) {
+	for (i = 0; i < 22; i++) {
 		if (getdf(i, &df) < 0)
 			continue;
 		out("<tr><td>%s</td><td>", i ? diskname(i - 1, n) : "rp0");

@@ -145,6 +145,13 @@ struct mnt { u32 nblocks; char on[32], from[48]; };	/* on is empty: not mounted;
  * replies.  Each is this header, then data: a request's for RFS_WRITE, a
  * reply's for RFS_READ.  Reading the channel waits for a request; writing
  * it replies.  End of file: unmounted. */
+/* /dev/tuctl, the channel through which tu58d serves the TU58 cartridges: a
+ * request is this header (then a block, for TU_WRITE); the reply is the header
+ * with err set (then a block, for TU_READ).  blk is the cartridge's block. */
+#define TU_READ 1
+#define TU_WRITE 2
+struct tumsg { u16 op, unit, err, pad; u32 blk; };
+
 struct rfsmsg {
 	u16 op, ino;		/* reply: the inode found or made, LOOKUP and ALLOC */
 	u32 off;		/* LINK: the inode linked */

@@ -30,6 +30,10 @@ void fclose(struct file *f)
 		rfsclose(f);
 		return;
 	}
+	if (f->mode & F_TU) {
+		tuclose(f);
+		return;
+	}
 	ip = f->ip;
 	p = f->mode & (F_SOCK | F_SOCKCTL) ? 0 : f->pipe;
 	if (f->mode & F_SOCK)
@@ -157,6 +161,8 @@ int fileread(struct file *f, u16 va, u16 n)
 		return 0;
 	if (f->mode & F_RFS)
 		return rfsread(f, pa, n);
+	if (f->mode & F_TU)
+		return turead(f, pa, n);
 	if (f->mode & F_SOCK)
 		return sockread(f, pa, n, 0);
 	if (f->mode & F_SOCKCTL)
@@ -202,6 +208,8 @@ int filewrite(struct file *f, u16 va, u16 n)
 		return 0;
 	if (f->mode & F_RFS)
 		return rfswrite(f, pa, n);
+	if (f->mode & F_TU)
+		return tuwrite(f, pa, n);
 	if (f->mode & F_SOCK)
 		return sockwrite(f, pa, n, 0);
 	if (f->mode & F_SOCKCTL)

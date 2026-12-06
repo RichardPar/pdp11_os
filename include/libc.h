@@ -47,7 +47,8 @@ void rdclose(struct rd *);
 int copyfd(int from, int to);
 char *timestr(long);			/* UTC, no newline */
 char *ttyline(unsigned minor, char *buf);	/* terminal name in /dev */
-char *diskname(unsigned minor, char *buf);	/* rl0-3, rk0-7, rp1-7 */
+int fsbase(int fd);		/* block of a disk's file system: 256, 0 for a tape */
+char *diskname(unsigned minor, char *buf);	/* rl0-3, rk0-7, rp1-7, tu0-1 */
 int putline(int fd, const char *);	/* adds \n; -1 unless all written */
 
 struct passwd { char name[16], home[40], shell[40]; unsigned uid, gid; };
