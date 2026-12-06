@@ -228,6 +228,9 @@ def basic(con):
     t('LIST\r', r'\n10 N=N\+1 : GOTO 10\r(?s:.*)' + ready)
     t('BYE\r', r'# $')
     con.cmd('rm /tmp/t.bas /tmp/check.dat /tmp/check.rec', '^$')
+    for g, banner in (('hamurabi', 'Hamurabi: you rule'), ('lander', 'Lunar lander'), ('bagels', 'three digit number'),
+                      ('nim', 'Three piles'), ('trek', 'Sector 8 x 8')):
+        con.cmd(f'echo | basic /lib/basic/{g}.bas', banner)
     check('basic stops at ^C, saves and loads', True)
 
 
@@ -237,6 +240,21 @@ def cc(con):
         con.cmd(f'cc {flags}-o /tmp/cck /usr/examples/check.c && /tmp/cck',
                 '^96 checks, 0 wrong', 300)
     con.cmd('rm /tmp/cck', '^$')
+
+def games(con):
+    """Each game starts, shows its screen and quits on a key; wump reads plain lines."""
+    con.cmd('echo q | wump; echo', r'HUNT THE WUMPUS(?s:.*)You are in cave \d+')
+    con.cmd('echo | snake', 'needs a terminal')
+    for game, banner, quit in (('snake', r'score 0', 'q'), ('life', r'generation', 'q'),
+                               ('g2048', r'2048', 'q'), ('hangman', r'HANGMAN', '\x1b'),
+                               ('blackjack', r'bet: 1 = \$5', 'q')):
+        con.buf = b''
+        con.send(game + '\r')
+        con.expect(banner.encode(), 30)
+        time.sleep(0.5)
+        con.send(quit)
+        con.expect(rb'# $', 30)
+        check(f'{game} starts and quits', True)
 
 def main():
     global sim
@@ -265,6 +283,7 @@ def main():
     scripts(con)
     basic(con)
     cc(con)
+    games(con)
     a.cmd('id', r'uid=10\(guest\) gid=10 euid=10')
     a.cmd('whoami', r'^guest\r*\n$')
     con.cmd('whoami', r'^root\r*\n$')
