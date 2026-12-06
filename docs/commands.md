@@ -706,6 +706,11 @@ results; `-s` forces software. Examples are in `/lib/basic`:
 
     basic /lib/basic/mandel.bas
 
+Games for it, written for this system: `hamurabi` (rule a city for ten years),
+`lander` (land a module on the moon), `bagels` (find a three digit number),
+`nim` (against a computer that plays well) and `trek` (clear a sector of
+Klingons), for example `basic /lib/basic/lander.bas`.
+
 **Commands:** `RUN [file]`, `LIST [10-50]`, `DELETE 10-50`, `NEW`,
 `OLD file`, `SAVE [file]`, `REPLACE [file]`, `CONT`, `BYE`. `.bas` is added
 to a file name with no dot. Ctrl-C stops a program.
@@ -778,6 +783,22 @@ linker. It compiles old (K&R) C: no prototypes.
   signal, errno, fcntl, unistd.
 - `printf` cannot print floating point, and floating-point programs need an
   FPU. Other limits: `lib/bsdcc/README`.
+
+## Games
+
+Written for this system (more, in BASIC, are under `basic`). All but `wump` draw on a VT100-style terminal (the
+console, a serial line or a telnet window) and need no FPU.
+
+| Command | Game |
+|---|---|
+| `snake` | eat, grow, don't hit the wall or yourself; arrows or `wasd` |
+| `g2048` | slide tiles, merge equal ones, reach 2048; arrows or `wasd`, `r` restarts |
+| `life` | Conway's Life on a 60 x 20 board; space runs/pauses, `s` steps, `r` random, `g` glider, `c` clear, `+` `-` speed |
+| `blackjack` | beat the dealer; `h` hit, `s` stand, `d` double down, you start with $200 |
+| `hangman` | guess the word; Esc quits |
+| `wump` | Hunt the Wumpus, after Gregory Yob's 1973 game; `m <cave>`, `s`, `q` |
+
+`q` quits (or Ctrl-C) in the screen games.
 
 ## Test programs
 

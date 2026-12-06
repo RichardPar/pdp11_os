@@ -565,6 +565,9 @@ know that simulator is using another image.
 
 ## BASIC
 
+There are games too: `snake`, `g2048`, `life`, `blackjack`, `hangman` and `wump`
+(see [docs/commands.md](docs/commands.md#games)).
+
 `cc` compiles old (K&R) C on the machine itself; see
 [docs/commands.md](docs/commands.md#compiling-c).
 

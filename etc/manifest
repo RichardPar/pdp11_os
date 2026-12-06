@@ -89,9 +89,14 @@
 /www 0755 0 0 d
 /www/index.html 0644 0 0 f:www/index.html
 /www/style.css 0644 0 0 f:www/style.css
+/lib/basic/bagels.bas 0644 0 0 f:etc/basic/bagels.bas
 /lib/basic/check.bas 0644 0 0 f:etc/basic/check.bas
 /lib/basic/guess.bas 0644 0 0 f:etc/basic/guess.bas
+/lib/basic/hamurabi.bas 0644 0 0 f:etc/basic/hamurabi.bas
 /lib/basic/hello.bas 0644 0 0 f:etc/basic/hello.bas
+/lib/basic/lander.bas 0644 0 0 f:etc/basic/lander.bas
 /lib/basic/mandel.bas 0644 0 0 f:etc/basic/mandel.bas
+/lib/basic/nim.bas 0644 0 0 f:etc/basic/nim.bas
 /lib/basic/primes.bas 0644 0 0 f:etc/basic/primes.bas
+/lib/basic/trek.bas 0644 0 0 f:etc/basic/trek.bas
 /lib/basic/values.bas 0644 0 0 f:etc/basic/values.bas
