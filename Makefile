@@ -222,6 +222,7 @@ check: check-host all $O/cctest.host $O/big.img
 	python3 tests/login.py $(SIMH) --big
 	python3 tests/login.py $(SIMH) --badboot
 	python3 tests/tu58.py $(SIMH)
+	python3 tests/sched.py $(SIMH)
 	python3 tests/login.py $(SIMH) --nofpu
 	python3 tests/login.py $(SIMH) --rlroot
 	python3 tests/login.py $(SIMH) --rlroot --upgrade

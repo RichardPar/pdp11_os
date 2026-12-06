@@ -770,6 +770,16 @@ static long s_stty(u16 *a)
 	return t < 0 ? t : ttyctl(t, 1, a[1]);
 }
 
+static long s_nice(u16 *a)
+{
+	int n = (int)a[0];
+	if (n < 0 && cur->euid)
+		return -EPERM;
+	n += cur->nice;
+	cur->nice = n < 0 ? 0 : n > 7 ? 7 : n;
+	return cur->nice;
+}
+
 static long s_getproc(u16 *a)
 {
 	struct pinfo pi;
@@ -962,7 +972,7 @@ static long (*const sysent[NSYSCALL])(u16 *) = {
 	s_mkdir, s_rmdir, s_setpgrp, s_getproc, s_halt,
 	s_getmem, s_mount, s_umount, s_getmnt,
 	s_execve, s_getdf, s_modload, s_modunload, s_getmod,
-	s_kpoll, s_fcntl, s_sock, s_clock, s_machinfo, s_rfsmount,
+	s_kpoll, s_fcntl, s_sock, s_clock, s_machinfo, s_rfsmount, s_nice,
 };
 
 void syscall(struct frame *f)

@@ -58,4 +58,5 @@
 #define SYS_clockget 57	/* (which, struct timespec *): 0 real time, 1 since boot */
 #define SYS_machinfo 58	/* (struct machinfo *) */
 #define SYS_rfsmount 59	/* (dir, from): the server's channel */
-#define NSYSCALL 60
+#define SYS_nice 60	/* (inc): returns the new value, 0 to 7 */
+#define NSYSCALL 61

@@ -22,6 +22,8 @@ void clock(struct frame *f)
 	if (++slice >= HZ / 10) {	/* a tenth of a second each */
 		slice = 0;
 		resched = 1;
+		if (cur && f->ps & 0140000 && cur->pri < 3)
+			cur->pri++;	/* it used its whole slice */
 	}
 	/* counted apart: ticks wraps at a number HZ does not divide */
 	if (++subsec == HZ) {
