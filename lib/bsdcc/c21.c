@@ -110,7 +110,10 @@ rmove()
  * These constructs occur often enough in the kernel (dealing with major/minor 
  * device numbers, etc) it's worth a little extra work at compile time.
 */
-		if (p->op == BIC && (equstr(regs[RT1],"$-400") || 
+		/* clrb/swab and bisb set N from bit 7, bic does not: leave the
+		 * bic alone if a branch or sxt looks at the result */
+		if (p->op == BIC && p->forw->op != CBR && p->forw->op != SXT &&
+			 (equstr(regs[RT1],"$-400") || 
 			 equstr(regs[RT1],"$-177400"))) {
 			if (p->back->op == ASH) {
 				r = isreg(regs[RT2]);

@@ -231,6 +231,13 @@ def basic(con):
     check('basic stops at ^C, saves and loads', True)
 
 
+def cc(con):
+    """The native C compiler: a self-checking program, plain and optimised."""
+    for flags in ('', '-O '):
+        con.cmd(f'cc {flags}-o /tmp/cck /usr/examples/check.c && /tmp/cck',
+                '^96 checks, 0 wrong', 300)
+    con.cmd('rm /tmp/cck', '^$')
+
 def main():
     global sim
     con = sim = Console()
@@ -257,6 +264,7 @@ def main():
     fractals(con)
     scripts(con)
     basic(con)
+    cc(con)
     a.cmd('id', r'uid=10\(guest\) gid=10 euid=10')
     a.cmd('whoami', r'^guest\r*\n$')
     con.cmd('whoami', r'^root\r*\n$')

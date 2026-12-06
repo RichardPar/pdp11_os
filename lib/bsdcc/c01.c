@@ -222,6 +222,18 @@ build(op)
 	t = leftc? t2:t1;
 	if ((t==INT||t==CHAR) && (t1==UNSIGN||t2==UNSIGN))
 		t = UNSIGN;
+	/*
+	 * long with unsigned long is unsigned whichever side it is on,
+	 * as in ANSI C; 2.11BSD took the left operand's type.
+	 */
+	if ((t==LONG||t==UNLONG) && (t1==UNLONG||t2==UNLONG))
+		switch (op) {
+		case PLUS: case MINUS: case TIMES: case DIVIDE: case MOD:
+		case AND: case OR: case EXOR: case COLON: case MAX: case MIN:
+		case EQUAL: case NEQUAL: case LESSEQ: case LESS:
+		case GREATEQ: case GREAT:
+			t = UNLONG;
+		}
 	if (dope&ASSGOP || op==CAST) {
 		/*
 		 * Weird "lhs op= rhs" requiring a temporary to evaluate as
@@ -231,7 +243,8 @@ build(op)
 		 * doesn't require a temporary except for /= and %= ...
 		 */
 		if (leftc && op>=ASPLUS && op<=ASXOR
-		    && (leftc!=LTI || op==ASDIV || op==ASMOD)) {
+		    && (leftc!=LTI || op==ASDIV || op==ASMOD)
+		 || t1==LONG && t2==UNLONG && (op==ASDIV || op==ASMOD)) {
 			assignop(op, p1, p2);
 			return;
 		}
@@ -349,6 +362,16 @@ build(op)
 	if (t==CHAR)
 		t = INT;
 	if (op==CAST) {
+		/*
+		 * c1 chooses signed or unsigned long division by the node's
+		 * type, which the cast below must not change: add zero first.
+		 */
+		if ((t==LONG && p2->t.type==UNLONG || t==UNLONG && p2->t.type==LONG)
+		 && (p2->t.op==DIVIDE || p2->t.op==MOD
+		  || p2->t.op==ASDIV || p2->t.op==ASMOD))
+			p2 = block(PLUS, t, (int *)NULL, (union str *)NULL, p2,
+			   block(ITOL, LONG, (int *)NULL, (union str *)NULL,
+			   cblock(0), TNULL));
 		if (t!=DOUBLE && (t!=INT || p2->t.type!=CHAR || p2->t.type!=UNCHAR)) {
 			p2->t.type = t;
 			p2->t.subsp = p1->t.subsp;

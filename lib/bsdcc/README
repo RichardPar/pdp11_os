@@ -21,7 +21,8 @@ in include/ at the top are not usable; only those listed in
 lib/bsdcc/include go on the images.
 
 Changes to the 2.11BSD sources: globals defined once (g0.c, g1.c, g2.c);
-error() and werror() use stdarg; a few clashing names renamed (const,
+long with unsigned long is unsigned on either side (c01.c), and a cast no
+longer changes how a long division is done; error() and werror() use stdarg; a few clashing names renamed (const,
 getline); c2's copy() takes a third argument instead of walking the stack;
 c2's node buffer is static (our stack is 8K); smaller tables in cpp and in
 yacc for the PDP-11.

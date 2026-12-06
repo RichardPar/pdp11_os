@@ -12,7 +12,7 @@ BC1     := $(addprefix $(BCO)/,g1.o c10.o c11.o c12.o c13.o table.o compat.o)
 BCBIN   := c0 c1 c2 cpp as ld cc yacc.bin
 # what the images depend on
 BCDEPS   = $(addprefix $(BCO)/,$(BCBIN) libcc.a) $O/libc.a $O/lib/crt/crt0.o \
-           $(BC)/yacc/yaccpar $(wildcard $(BC)/include/*.h) \
+           $(BC)/yacc/yaccpar $(wildcard $(BC)/include/*.h $(BC)/examples/*.c) \
            Makefile $(BC)/bsdcc.mk
 bsdcc: $(addprefix $(BCO)/,$(BCBIN) libcc.a)
 
@@ -83,7 +83,8 @@ $(BCO)/c0: $(BC0) $O/lib/crt/crt0.o $O/libc.a
 	$(LD) -z -Ttext 0 -e _start -o $@ $O/lib/crt/crt0.o $(BC0) $O/libc.a $(LIBGCC)
 $(BCO)/c1: $(BC1) $O/lib/crt/crt0.o $O/libc.a
 	$(LD) -z -Ttext 0 -e _start -o $@ $O/lib/crt/crt0.o $(BC1) $O/libc.a $(LIBGCC)
-BCFILES = /usr:0755= /usr/include:0755= \
+BCFILES = /usr:0755= /usr/include:0755= /usr/examples:0755= \
+          $(foreach f,hello.c check.c,/usr/examples/$f:0644=$(BC)/examples/$f) \
           $(foreach f,c0 c1 c2 cpp,/lib/$f:0755=$(BCO)/$f) \
           $(foreach f,cc as ld,/bin/$f:0755=$(BCO)/$f) \
           /bin/yacc:0755=$(BCO)/yacc.bin /lib/yaccpar:0644=$(BC)/yacc/yaccpar \

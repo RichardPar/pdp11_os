@@ -140,6 +140,9 @@ static struct val term(void)
 		p++;
 		r.v = escape();
 		r.v |= escape() << 8;
+	} else if (*p == '+') {	/* c1 writes +2(r0) */
+		p++;
+		r = term();
 	} else if (*p == '-') {
 		p++;
 		r = term();

@@ -771,6 +771,7 @@ linker. It compiles old (K&R) C: no prototypes.
 
 - `cc [-o out] [-c] [-S] [-E] [-O] [-v] [-Dname] [-Uname] [-Idir] file ...`:
   `.c`, `.s`, `.o` and `.a` files; `-O` runs the optimiser.
+- Examples are in `/usr/examples`; `check.c` there checks the compiler.
 - `as [-o file.o] file.s`, `ld [-o a.out] file.o ... lib.a ...`
 - `yacc [-d] file.y`
 - Headers are in `/usr/include`: stdio, stdlib, string, ctype, setjmp,
