@@ -181,8 +181,10 @@ static void seg(volatile u16 *sa, volatile u16 *sd, u16 click, u16 size, u16 acc
 }
 
 /* Load the user segmentation registers for p. */
+struct proc *segown;
 void usegs(struct proc *p)
 {
+	segown = p;
 	seg(UISA, UISD, p->text->click, p->text->size, 02, 8);
 	seg(UDSA, UDSD, p->dclick, p->dsize, 06, 7);
 	seg(UDSA + 7, UDSD + 7, p->sclick, 128, 06, 1);

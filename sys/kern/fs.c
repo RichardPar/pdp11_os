@@ -316,7 +316,7 @@ void iunlock(struct inode *ip)
 	u8 w = ip->lock & 2;
 	ip->lock = 0;
 	if (w)
-		wakeup(ip);
+		wakeup_io(ip);
 }
 
 void iupdate(struct inode *ip)

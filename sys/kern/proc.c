@@ -7,6 +7,7 @@
 #define UFP ((struct fpregs *)(KTOP - KSTKCL * 64u))
 
 struct proc proc[NPROC], *cur;
+u8 nproc_hi;
 static struct text text[NTEXT];
 static u16 schedsp, schedseg, lastpid;
 u8 resched;
@@ -35,20 +36,21 @@ void scheduler(void)
 	schedseg = KDSA6;
 	for (;;) {
 		spl(0340);
-		for (i = 0; i < NPROC; i++) {
-			if (++rr >= NPROC)
+		for (i = 0; i < nproc_hi; i++) {
+			if (++rr >= nproc_hi)
 				rr = 0;
 			if (proc[rr].state == P_RUN && (!only || only == &proc[rr]))
 				break;
 		}
-		if (i == NPROC) {
+		if (i == nproc_hi) {
 			spl(0);
 			cpuwait();
 			continue;
 		}
 		cur = &proc[rr];
 		resched = 0;
-		usegs(cur);
+		if (segown != cur)
+			usegs(cur);
 		swtch(&schedsp, cur->ksp, cur->kstk - KSTKCL);
 		cur = 0;
 		spl(0);
@@ -76,17 +78,22 @@ int sleep(const void *chan, int intr)
 	return r;
 }
 
-void wakeup(const void *chan)
+/* Anything may have changed for a process polling, so wakeup wakes them all;
+ * wakeup_io is for disk and buffer events, which a poll cannot wait on. */
+static void wake(const void *chan, int polled)
 {
 	struct proc *p;
 	u16 s = spl(0340);
-	for (p = proc; p < proc + NPROC; p++)
-		if (p->state == P_SLEEP && (p->chan == chan || p->chan == &selwait)) {
+	for (p = proc; p < proc + nproc_hi; p++)
+		if (p->state == P_SLEEP && (p->chan == chan || (polled && p->chan == &selwait))) {
 			p->state = P_RUN;
 			resched = 1;
 		}
 	spl(s);
 }
+
+void wakeup(const void *chan) { wake(chan, 1); }
+void wakeup_io(const void *chan) { wake(chan, 0); }
 
 /* ---- signals ---- */
 
@@ -260,6 +267,9 @@ static struct proc *palloc(void)
 	return 0;
 found:
 	memset(p, 0, sizeof *p);
+	segown = 0;		/* the slot may have held another process */
+	if (p - proc >= nproc_hi)
+		nproc_hi = p - proc + 1;
 	p->kstk = memalloc(KSTKCL);
 	if (!p->kstk)
 		return 0;

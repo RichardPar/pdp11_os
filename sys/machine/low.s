@@ -155,6 +155,19 @@ _swtch:
 	mov	(sp)+, r2
 	rts	pc
 
+/* u16 div32(u16 hi, u16 lo, u16 d, u16 *rem): hi:lo / d with the EIS divide,
+ * instead of libgcc's.  The quotient must fit 15 bits and d be below 32768. */
+	.globl	_div32
+_div32:
+	mov	2(sp), r0
+	mov	4(sp), r1
+	div	6(sp), r0
+	mov	r2, -(sp)
+	mov	012(sp), r2
+	mov	r1, (r2)
+	mov	(sp)+, r2
+	rts	pc
+
 /* u16 spl(u16 new): set priority, return the old one */
 	.globl	_spl
 _spl:

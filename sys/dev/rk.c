@@ -69,9 +69,9 @@ static void done(int err)
 	b->flags &= ~B_IO;
 	head = b->qnext;
 	retries = 0;
-	wakeup(b);
+	biodone(b);
 	if (!head)
-		wakeup(&head);
+		wakeup_io(&head);
 }
 
 static void failed(void)
