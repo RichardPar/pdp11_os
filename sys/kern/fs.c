@@ -297,8 +297,10 @@ static u32 iblk(int dev, u16 ino) { return fs[dev].itab + ino / IPB; }
 
 void ilock(struct inode *ip)
 {
-	while (ip->lock)
+	while (ip->lock) {
+		ip->lock |= 2;		/* bit 1: someone waits */
 		sleep(ip, 0);
+	}
 	ip->lock = 1;
 	if (!ip->valid) {
 		if (REMOTE(ip->dev))
@@ -311,8 +313,10 @@ void ilock(struct inode *ip)
 
 void iunlock(struct inode *ip)
 {
+	u8 w = ip->lock & 2;
 	ip->lock = 0;
-	wakeup(ip);
+	if (w)
+		wakeup(ip);
 }
 
 void iupdate(struct inode *ip)
@@ -510,7 +514,11 @@ int writei(struct inode *ip, u32 pa, u32 off, u16 n)
 			k = n - done;
 		if (!(blk = bmap(ip, off >> 9, 1)))
 			break;
-		b = bread(ip->dev, blk);
+		if (k == BLK) {		/* all of it is replaced: no need to read it */
+			b = getblk(ip->dev, blk);
+			b->flags = (b->flags & ~B_ERR) | B_VALID;
+		} else
+			b = bread(ip->dev, blk);
 		if (badbuf(b)) {
 			brelse(b);
 			err = -EIO;
@@ -576,9 +584,9 @@ u16 dirlookup(struct inode *dp, const char *name, u32 *off)
 
 int dirlink(struct inode *dp, const char *name, u16 ino)
 {
-	struct dirent de;
+	struct dirent de, chunk[8];
 	u32 o;
-	int i, r;
+	int i, r, n;
 	if (REMOTE(dp->dev)) {
 		struct inode *ip = iget(dp->dev, ino);	/* in core already */
 		r = ip ? rfslink(dp, name, ino, ip->d.mode) : -ENFILE;
@@ -588,9 +596,19 @@ int dirlink(struct inode *dp, const char *name, u16 ino)
 		}
 		return r;
 	}
-	for (o = 0; o < dp->d.size; o += sizeof de)
-		if (readi(dp, kpa(&de), o, sizeof de) == sizeof de && !de.d_ino)
+	for (o = 0; o < dp->d.size;) {	/* the first free slot, 8 entries a read */
+		n = readi(dp, kpa(chunk), o, sizeof chunk);
+		if (n < (int)sizeof de) {
+			o += sizeof de;
+			continue;
+		}
+		n /= (int)sizeof de;
+		for (i = 0; i < n && chunk[i].d_ino; i++)
+			;
+		o += i * sizeof de;
+		if (i < n)
 			break;
+	}
 	memset(&de, 0, sizeof de);
 	de.d_ino = ino;
 	for (i = 0; i < DIRSIZ && name[i]; i++)

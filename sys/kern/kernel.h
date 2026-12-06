@@ -102,6 +102,7 @@ struct buf { u32 blk; u16 click; u8 flags, dev; struct buf *hash, *qnext; };
 #define B_IO 020
 #define B_ERR 040
 #define B_REF 0100	/* used recently */
+#define B_WANT 0200	/* a process sleeps until it is released */
 
 /* low.s */
 u16 spl(u16);

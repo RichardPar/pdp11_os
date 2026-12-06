@@ -3,6 +3,7 @@
 
 #define NHASH 64
 static struct buf buf[NBUF], *hash[NHASH];
+static u8 bufwant;	/* someone waits for any buffer to come free */
 
 void binit(void)
 {
@@ -37,6 +38,7 @@ again:
 	for (b = hash[h]; b; b = b->hash)
 		if (b->blk == blk && b->dev == dev) {
 			if (b->flags & B_BUSY) {
+				b->flags |= B_WANT;
 				sleep(b, 0);
 				goto again;
 			}
@@ -73,6 +75,7 @@ again:
 		hash[h] = b;
 		return b;
 	}
+	bufwant = 1;
 	sleep(buf, 0);		/* everything busy */
 	goto again;
 }
@@ -99,8 +102,14 @@ void brelse(struct buf *b)
 	if (badbuf(b))
 		b->flags &= ~B_DIRTY;
 	b->flags &= ~B_BUSY;
-	wakeup(b);
-	wakeup(buf);
+	if (b->flags & B_WANT) {
+		b->flags &= ~B_WANT;
+		wakeup(b);
+	}
+	if (bufwant) {
+		bufwant = 0;
+		wakeup(buf);
+	}
 }
 
 /* Write back one disk, or all (dev -1).  Returns the number of failures. */
@@ -110,8 +119,10 @@ int bflush(int dev)
 	int bad = 0;
 	for (b = buf; b < buf + NBUF; b++) {
 		if (dev >= 0)
-			while (b->dev == dev && b->flags & B_BUSY)
+			while (b->dev == dev && b->flags & B_BUSY) {
+				b->flags |= B_WANT;
 				sleep(b, 0);
+			}
 		if ((dev < 0 || b->dev == dev) && (b->flags & (B_DIRTY | B_BUSY)) == B_DIRTY) {
 			b->flags |= B_BUSY;
 			bio(b, 1);
@@ -128,8 +139,10 @@ void binval(int dev)
 {
 	struct buf *b;
 	for (b = buf; b < buf + NBUF; b++) {
-		while (b->dev == dev && b->flags & B_BUSY)
+		while (b->dev == dev && b->flags & B_BUSY) {
+			b->flags |= B_WANT;
 			sleep(b, 0);
+		}
 		if (b->dev == dev)
 			b->flags = 0;
 	}

@@ -32,8 +32,24 @@ _memset:
 	mov	6(sp), r1
 	mov	010(sp), r2
 	beq	9f
-1:	movb	r1, (r0)+
-	sob	r2, 1b
+	bic	$0177400, r1
+	bit	$1, r0
+	beq	3f
+	movb	r1, (r0)+		/* odd start: one byte to align */
+	dec	r2
+	beq	9f
+3:	mov	r1, -(sp)		/* the byte in both halves of a word */
+	swab	r1
+	bis	(sp)+, r1
+	mov	r2, -(sp)
+	clc
+	ror	r2
+	beq	5f
+4:	mov	r1, (r0)+
+	sob	r2, 4b
+5:	bit	$1, (sp)+
+	beq	9f
+	movb	r1, (r0)
 9:	mov	4(sp), r0
 	mov	(sp)+, r2
 	rts	pc

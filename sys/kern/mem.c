@@ -134,17 +134,29 @@ int copyout(u16 va, const void *k, u16 n)
 	return 0;
 }
 
-/* Length of a user string, or -1 if it faults or is not < max. */
+/* Length of a user string, or -1 if it faults or is not < max.  Each run
+ * of physically contiguous bytes is mapped once and scanned. */
 int ustrlen(u16 va, u16 max)
 {
-	u16 n;
-	for (n = 0; n < max; n++) {
-		u32 pa = upa(va + n, 1);
-		if (!pa)
+	u16 n = 0, a, run, i;
+	u32 pa, lim;
+	volatile char *p;
+	while (n < max) {
+		a = va + n;
+		if (!(pa = upa(a, 1)))
 			return -1;
+		lim = a >= USTACK ? (u32)USTKSZ - (u16)(a - USTACK) : CPA(cur->dsize) - a;
+		run = max - n;
+		if (run > lim)
+			run = (u16)lim;
+		if (run > 8128)
+			run = 8128;
 		KDSA[5] = (u16)(pa >> 6);
-		if (!*(volatile char *)(WSRC + ((u16)pa & 077)))
-			return n;
+		p = (volatile char *)(WSRC + ((u16)pa & 077));
+		for (i = 0; i < run; i++)
+			if (!p[i])
+				return n + i;
+		n += run;
 	}
 	return -1;
 }

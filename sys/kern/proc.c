@@ -438,7 +438,7 @@ again:
 	err = -ENOMEM;
 	if (!(dclick = memalloc(dsz)) || !(sclick = memalloc(CLICKS(USTKSZ))))
 		goto bad;
-	pzero(CPA(dclick), CPA(dsz));
+	pzero(CPA(dclick) + hdr[2], CPA(dsz) - hdr[2]);	/* the rest is read in */
 	pzero(CPA(sclick), USTKSZ);
 	err = -ENOEXEC;
 	if (readall(ip, CPA(dclick), 16 + (u32)hdr[1], hdr[2]))
