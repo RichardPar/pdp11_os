@@ -85,18 +85,24 @@ int sleep(const void *chan, int intr)
 	return r;
 }
 
-/* Anything may have changed for a process polling, so wakeup wakes them all;
- * wakeup_io is for disk and buffer events, which a poll cannot wait on. */
+/* A process polling is woken by the channels of the files it polls (see
+ * SELBIT in kernel.h), by &selwait, a deadline, and by &now, once a second in
+ * case a file's channel is missing from its mask.  wakeup_io is for disk and
+ * buffer events, which a poll cannot wait on. */
 static void wake(const void *chan, int polled)
 {
 	struct proc *p;
 	u16 s = spl(0340);
-	for (p = proc; p < proc + nproc_hi; p++)
-		if (p->state == P_SLEEP && (p->chan == chan || (polled && p->chan == &selwait))) {
+	for (p = proc; p < proc + nproc_hi; p++) {
+		if (p->state != P_SLEEP)
+			continue;
+		if (p->poll ? polled && (chan == &selwait || chan == &now ||
+					 ((u16)p->chan & SELBIT(chan))) : p->chan == chan) {
 			p->state = P_RUN;
 			p->pri = 0;	/* it slept, so it is likely to again */
 			resched = 1;
 		}
+	}
 	spl(s);
 }
 

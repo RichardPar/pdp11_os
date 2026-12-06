@@ -29,7 +29,7 @@ void xflush(struct xdisplay *d)
 	int off = 0, n;
 	while (off < nout) {
 		if ((n = write(d->fd, out + off, nout - off)) <= 0)
-			die("connection lost");
+			die(n ? strerror(errno) : "the link was closed");
 		off += n;
 	}
 	nout = 0;
@@ -58,7 +58,7 @@ static void get(struct xdisplay *d, u8 *buf, int len)
 	int n;
 	while (len > 0) {
 		if ((n = read(d->fd, buf, len)) <= 0)
-			die("connection lost");
+			die(n ? strerror(errno) : "the server closed the link");
 		buf += n;
 		len -= n;
 	}

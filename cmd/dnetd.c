@@ -110,6 +110,7 @@ static struct {
 	u8 mac[6], prio, level;
 	u16 timer;
 	u32 heard;
+	u8 have;		/* mac is a router's: kept after it goes quiet */
 } rt;				/* the designated router */
 
 #define NDIRECT 8
@@ -262,7 +263,10 @@ static void route(u16 node, const u8 *p, u16 n, int rqr)
 	macof(h + 3, node);
 	macof(h + 11, me);
 	memcpy(h + 21, p, n);
-	if (isdirect(node) || !rt.addr) {
+	/* A router that has missed a few hellos is more likely busy or its
+	 * hello lost than gone: keep sending to it rather than to a node that
+	 * is not on this Ethernet.  Its next hello puts it right. */
+	if (isdirect(node) || !(rt.addr || rt.have)) {
 		h[0] |= 0x20;			/* intra-Ethernet */
 		macof(dst, node);
 	} else
@@ -288,6 +292,7 @@ static void routerhello(const u8 *src, u8 *p, u16 n)
 	if (rt.addr != addr) {
 		rt.addr = addr;
 		memcpy(rt.mac, src, 6);
+		rt.have = 1;
 		rt.prio = prio;
 		rt.level = level;
 		rt.timer = timer ? timer : HELLO;
@@ -1371,7 +1376,7 @@ static void request(int k)
 			r = -EINVAL;
 		else if (!q->u.sa.objnum && !q->u.sa.namel)
 			r = -EINVAL;
-		else if (!rt.addr && q->u.sa.node && q->u.sa.node != me && !isdirect(q->u.sa.node) &&
+		else if (!rt.addr && !rt.have && q->u.sa.node && q->u.sa.node != me && !isdirect(q->u.sa.node) &&
 			 q->u.sa.node >> 10 != me >> 10)
 			r = -ENETUNREACH;
 		else {
@@ -1531,42 +1536,37 @@ static int readconf(void)
 	return -1;
 }
 
-int main(int argc, char **argv)
+/* The card and the channel to the kernel, opened afresh. */
+static int startcard(void)
+{
+	if ((eth = open("/dev/eth0", O_RDWR | O_NONBLOCK)) < 0) {
+		say("/dev/eth0: ", strerror(errno));
+		return -1;
+	}
+	if (fcntl(eth, F_SETMAC, mymac) < 0) {
+		say("cannot set the card's address: ", strerror(errno));
+		close(eth);
+		return -1;
+	}
+	if ((ctl = sock(SOCK_SERVE, 0, 0, 0, SRV_DECNET)) < 0) {
+		say(strerror(errno), 0);
+		close(eth);
+		return -1;
+	}
+	return 0;
+}
+
+/* The routing and NSP work: does not return. */
+static void work(void)
 {
 	struct pollfd p[2];
 	unsigned ev;
 	int k, n, i;
 
-	if (readconf() < 0) {
-		say("/etc/decnet must give this node's address and name, as 29.152 PDPOS", 0);
-		return 1;
-	}
-	macof(mymac, me);
-	if ((eth = open("/dev/eth0", O_RDWR | O_NONBLOCK)) < 0) {
-		say("/dev/eth0: ", strerror(errno));
-		return 1;
-	}
-	if (fcntl(eth, F_SETMAC, mymac) < 0) {
-		say("cannot set the card's address: ", strerror(errno));
-		return 1;
-	}
-	if ((ctl = sock(SOCK_SERVE, 0, 0, 0, SRV_DECNET)) < 0) {
-		say(strerror(errno), 0);
-		return 1;
-	}
-	if (argc < 2 || strcmp(argv[1], "-f")) {
-		if ((n = fork()) != 0)
-			return n < 0;
-		setpgrp();
-		close(0);
-		open("/dev/null", O_RDWR);
-		dup2(0, 1);
-		dup2(0, 2);
-	}
-	signal(SIGHUP, SIG_IGN);
-	signal(SIGINT, SIG_IGN);
-	signal(SIGQUIT, SIG_IGN);
-	signal(SIGPIPE, SIG_IGN);
+	memset(L, 0, sizeof L);
+	memset(&rt, 0, sizeof rt);
+	memset(direct, 0, sizeof direct);
+	nloop = 0;
 	for (k = 0; k < NS; k++)
 		L[k].ra = -1;
 	nowms = clock_ms();
@@ -1604,5 +1604,61 @@ int main(int argc, char **argv)
 			if (ev & 1u << k)
 				service(k);
 		timers();
+	}
+}
+
+static volatile int worker;
+
+static void stopall(int sig)
+{
+	(void)sig;
+	if (worker > 0)
+		kill(worker, SIGTERM);
+	_exit(0);
+}
+
+int main(int argc, char **argv)
+{
+	int n, st;
+
+	if (readconf() < 0) {
+		say("/etc/decnet must give this node's address and name, as 29.152 PDPOS", 0);
+		return 1;
+	}
+	macof(mymac, me);
+	if (startcard() < 0)
+		return 1;
+	if (argc >= 2 && !strcmp(argv[1], "-f")) {
+		signal(SIGPIPE, SIG_IGN);
+		work();
+	}
+	if ((n = fork()) != 0)
+		return n < 0;
+	setpgrp();
+	close(0);
+	open("/dev/null", O_RDWR);
+	dup2(0, 1);
+	dup2(0, 2);
+	signal(SIGHUP, SIG_IGN);
+	signal(SIGINT, SIG_IGN);
+	signal(SIGQUIT, SIG_IGN);
+	signal(SIGPIPE, SIG_IGN);
+	signal(SIGTERM, stopall);
+	/* From here this process only watches: the work is in a child, and if
+	 * that dies (a fault, or killed) the card and the kernel channel are
+	 * closed, which tells every link's user, and it is started again. */
+	for (;;) {
+		if ((worker = fork()) == 0) {
+			signal(SIGTERM, SIG_DFL);
+			work();
+		}
+		close(ctl);
+		close(eth);
+		if (worker > 0)
+			waitpid(worker, &st, 0);
+		worker = 0;
+		do
+			sleep(3);
+		while (startcard() < 0);
 	}
 }

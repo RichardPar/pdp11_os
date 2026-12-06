@@ -269,6 +269,32 @@ int filepoll(struct file *f)
 	return POLLIN | POLLOUT;
 }
 
+/* The wakeup channels that can change what filepoll(f) says, as SELBITs.
+ * What is not known to be a waiter gets them all: slower, never stuck. */
+u16 pollmask(struct file *f)
+{
+	struct pipe *p;
+	u16 dev;
+	if (f->mode & F_RFS)
+		return SELALL;
+	if (f->mode & F_SOCK)
+		return SELBIT(f->sock);
+	if (f->mode & F_SOCKCTL)
+		return sockctlmask(f);
+	if ((p = f->pipe))
+		return SELBIT(p);
+	if ((f->ip->d.mode & S_IFMT) == S_IFCHR) {
+		dev = (u16)f->ip->d.addr[0];
+		if (dev >> 8 == 1)
+			return ttymask(dev & 0377);
+		if (dev >> 8 == 4)
+			return SELBIT(&ptyout);
+		if (dev >> 8 == 5)
+			return ttymask(PTY0 + f->gen);
+	}
+	return SELALL;
+}
+
 void fileinfo(struct minfo *m)
 {
 	struct file *f;

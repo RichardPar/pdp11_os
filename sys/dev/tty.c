@@ -288,6 +288,15 @@ int ttywrite(int m, struct file *f, u32 pa, u16 n)
 	return done;
 }
 
+/* What a poller of terminal m is woken by (a pty's master also by ptyout) */
+u16 ttymask(int m)
+{
+	struct tty *t = &tty[m];
+	if (m >= NTTY)
+		return SELALL;
+	return SELBIT(&t->ir) | SELBIT(&t->or) | SELBIT(&t->carrier) | SELBIT(&ptyout);
+}
+
 int ttypoll(int m, struct file *f)
 {
 	struct tty *t = &tty[m];
