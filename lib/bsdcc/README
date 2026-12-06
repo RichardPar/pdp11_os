@@ -31,7 +31,9 @@ Limits:
 - printf has no %f: our libc cannot print floating point.
 - floating point needs an FPU; without one such a program gets SIGILL.
 - headers are few: stdio stdlib string ctype setjmp signal errno fcntl
-  unistd.
+  unistd, and for sockets sys/types sys/socket netinet/in arpa/inet netdb
+  poll (examples/sock.c: a TCP client and server; the network needs
+  modload /lib/xu.mod && netd).
 - as has no numeric (1f) labels; ld writes no symbol table (no nm).
 - a global called "start" collides with crt0's _start.
 - compiled and tried only on the programs in examples/; old-C code in the
