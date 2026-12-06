@@ -261,3 +261,17 @@ _cpuwait:
 _cpuhalt:
 	halt
 	br	_cpuhalt
+
+/* void ufetch6(u16 *dst, u16 va): six words of the user's D space, read with
+ * mfpd.  Only for addresses known to be mapped (the stack page), and only
+ * while the previous mode is still the user's, which it is on entry to a
+ * system call. */
+	.globl	_ufetch6
+_ufetch6:
+	mov	2(sp), r1
+	mov	4(sp), r0
+	.rept	6
+	mfpd	(r0)+
+	mov	(sp)+, (r1)+
+	.endr
+	rts	pc

@@ -54,11 +54,21 @@ static struct netif ethif;
 static u8 mac[6], usedhcp;
 static u8 buf[1536];
 
-u32_t sys_now(void)
+/* The time in milliseconds.  lwIP asks for it constantly and each ask is a
+ * system call and a 32-bit divide, so the loop reads the clock once a pass
+ * (tick()) and sys_now() hands back that. */
+static u32 nowms;
+
+static void tick(void)
 {
 	struct timespec t;
 	clockget(CLOCK_MONOTONIC, &t);
-	return t.tv_sec * 1000 + t.tv_nsec / 1000000;
+	nowms = t.tv_sec * 1000 + t.tv_nsec / 1000000;
+}
+
+u32_t sys_now(void)
+{
+	return nowms;
 }
 
 /* ---- the card ---- */
@@ -839,6 +849,7 @@ int main(int argc, char **argv)
 	signal(SIGPIPE, SIG_IGN);
 	srand((unsigned)time(0) ^ getpid());
 
+	tick();
 	lwip_init();
 	if (eth >= 0) {
 		netif_add(&ethif, &a, &m, &g, 0, ethinit, ethernet_input);
@@ -858,10 +869,12 @@ int main(int argc, char **argv)
 	p[1].fd = eth;
 	p[1].events = POLLIN;
 	for (;;) {
+		tick();
 		t = sys_timeouts_sleeptime();
 		if (t > 500)
 			t = 500;
 		kpoll(p, eth >= 0 ? 2 : 1, (long)t);
+		tick();
 		if (eth >= 0)
 			ethinput();
 		if (eth >= 0 && sys_now() - macseen > 2000) {	/* dnetd may change it */
