@@ -246,7 +246,7 @@ def games(con):
     con.cmd('echo q | wump; echo', r'HUNT THE WUMPUS(?s:.*)You are in cave \d+')
     con.cmd('echo | snake', 'needs a terminal')
     for game, banner, quit in (('snake', r'score 0', 'q'), ('life', r'generation', 'q'),
-                               ('g2048', r'2048', 'q'), ('hangman', r'HANGMAN', '\x1b'),
+                               ('g2048', r'score 0', 'q'), ('hangman', r'HANGMAN', '\x1b'),
                                ('blackjack', r'bet: 1 = \$5', 'q')):
         con.buf = b''
         con.send(game + '\r')

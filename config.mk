@@ -19,4 +19,8 @@ COMMON   := $(CPUFLAGS) -Os -mlra -std=gnu11 -ffreestanding -fno-builtin -fno-co
             -fno-jump-tables -fno-tree-loop-distribute-patterns \
             -fno-delete-null-pointer-checks -fno-strict-aliasing -Wall -Wextra \
             -I$(TOP)/include
-KCFLAGS  := $(COMMON) -I$(TOP)/sys
+# Line frequency of the mains the KW11-L line clock follows: 50 or 60.  The
+# kernel's seconds are counted in its interrupts, so this must match the
+# machine (in simh: set clk 50Hz).
+LINE_HZ ?= 60
+KCFLAGS  := $(COMMON) -DLINE_HZ=$(LINE_HZ) -I$(TOP)/sys

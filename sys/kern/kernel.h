@@ -25,7 +25,13 @@
 #define PIPSIZ 4096
 #define BLK 512
 #define FSBASE 256	/* disk block of filesystem block 0 */
-#define HZ 60
+#ifndef LINE_HZ
+#define LINE_HZ 60	/* mains frequency; the KW11-L interrupts at it */
+#endif
+#if LINE_HZ != 50 && LINE_HZ != 60
+#error LINE_HZ must be 50 or 60
+#endif
+#define HZ LINE_HZ
 
 #define USTACK 0160000u	/* user stack page, 8 KB */
 #define USTKSZ 8192u

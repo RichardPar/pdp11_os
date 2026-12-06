@@ -3,6 +3,7 @@
 u32 now;
 volatile u16 ticks, tickhi;	/* tickhi: ticks has wrapped */
 volatile u8 subsec;		/* ticks into the second of now */
+static u8 slice;		/* ticks into the scheduling slice */
 
 void trap(struct frame *);
 
@@ -18,8 +19,10 @@ void clock(struct frame *f)
 	}
 	if (cur && f->ps & 0140000)
 		cur->ticks++;
-	if (ticks % 6 == 0)
+	if (++slice >= HZ / 10) {	/* a tenth of a second each */
+		slice = 0;
 		resched = 1;
+	}
 	/* counted apart: ticks wraps at a number HZ does not divide */
 	if (++subsec == HZ) {
 		subsec = 0;
