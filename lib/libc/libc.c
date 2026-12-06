@@ -195,7 +195,7 @@ int putline(int fd, const char *s)
 }
 int copyfd(int from, int to)
 {
-	char b[512];
+	char b[2048];		/* a call is dearer than a block */
 	int n, i, r;
 	while ((n = read(from, b, sizeof b)) > 0)
 		for (i = 0; i < n; i += r)

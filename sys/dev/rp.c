@@ -76,11 +76,12 @@ static void rpgo(void)
 {
 	struct buf *b = head;
 	u32 pa = CPA(b->click), n = b->blk + FSBASE;
-	u16 cyl = (u16)(n / (NSECT * NTRK)), r = (u16)(n % (NSECT * NTRK));
+	u16 left, sect, cyl = div32((u16)(n >> 16), (u16)n, NSECT * NTRK, &left);
+	u16 trk = div32(0, left, NSECT, &sect);
 
 	RP->cs2 = rpunit(b->dev);
 	RP->dc = cyl;
-	RP->da = r / NSECT << 8 | r % NSECT;
+	RP->da = trk << 8 | sect;
 	RP->wc = -(BLK / 2);
 	RP->ba = (u16)pa;
 	RP->bae = (u16)(pa >> 16);
@@ -94,7 +95,7 @@ void rpstart(struct buf *b)
 	b->qnext = 0;
 	if (b->dev && b->blk + FSBASE >= rpsize(rpunit(b->dev))) {
 		b->flags = (b->flags & ~B_IO) | B_ERR;
-		wakeup(b);
+		biodone(b);
 		return;
 	}
 	if (head) {
@@ -133,12 +134,12 @@ void rpintr(void)
 	}
 	b->flags &= ~B_IO;
 	head = b->qnext;
-	wakeup(b);
+	biodone(b);
 	retries = 0;
 	if (head)
 		rpgo();
 	else
-		wakeup(&head);
+		wakeup_io(&head);
 }
 
 /* Wait until the queue drains. */

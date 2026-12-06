@@ -3,6 +3,8 @@
 
 #define NHASH 64
 static struct buf buf[NBUF], *hash[NHASH];
+static u8 bufwant;	/* someone waits for any buffer to come free */
+static u8 asyncerr;	/* write-behind failures not yet reported to a flush */
 
 void binit(void)
 {
@@ -10,6 +12,12 @@ void binit(void)
 	int i;
 	for (i = 0; i < NBUF; i++)
 		buf[i].click = c + i * (BLK / 64);
+}
+
+static void ioerr(struct buf *b, int write)
+{
+	printf("%s%d: hard error, block %lu %s\n", !b->dev || b->dev > NRL + NRK ? "rp" : b->dev <= NRL ? "rl" : "rk",
+	       !b->dev || b->dev > NRL + NRK ? rpunit(b->dev) : b->dev <= NRL ? b->dev - 1 : b->dev - 1 - NRL, b->blk + FSBASE, write ? "write" : "read");
 }
 
 /* Start I/O on a busy buffer and wait for it. */
@@ -22,21 +30,46 @@ static void bio(struct buf *b, int write)
 		sleep(b, 0);
 	spl(s);
 	if (b->flags & B_ERR)
-		printf("%s%d: hard error, block %lu %s\n", !b->dev || b->dev > NRL + NRK ? "rp" : b->dev <= NRL ? "rl" : "rk",
-		       !b->dev || b->dev > NRL + NRK ? rpunit(b->dev) : b->dev <= NRL ? b->dev - 1 : b->dev - 1 - NRL, b->blk + FSBASE, write ? "write" : "read");
+		ioerr(b, write);
 	else if (write)
 		b->flags &= ~B_DIRTY;
+}
+
+/* A driver calls this when a transfer ends.  A buffer being written back
+ * for its eviction (B_WRITE but no longer B_DIRTY) has no one waiting: it is
+ * released here.  Any other has a process asleep in bio. */
+void biodone(struct buf *b)
+{
+	if ((b->flags & (B_WRITE | B_DIRTY)) != B_WRITE) {
+		wakeup_io(b);
+		return;
+	}
+	if (b->flags & B_ERR) {	/* reported: drop the data */
+		ioerr(b, 1);
+		b->flags &= ~(B_VALID | B_ERR);
+		asyncerr++;
+	}
+	b->flags &= ~(B_WRITE | B_BUSY);
+	if (b->flags & B_WANT) {
+		b->flags &= ~B_WANT;
+		wakeup_io(b);
+	}
+	if (bufwant) {
+		bufwant = 0;
+		wakeup_io(buf);
+	}
 }
 
 struct buf *getblk(int dev, u32 blk)
 {
 	static int hand;
 	struct buf *b, **pp;
-	int i, h = ((u16)blk + dev) & (NHASH - 1);
+	int i, started = 0, h = ((u16)blk + dev) & (NHASH - 1);
 again:
 	for (b = hash[h]; b; b = b->hash)
 		if (b->blk == blk && b->dev == dev) {
 			if (b->flags & B_BUSY) {
+				b->flags |= B_WANT;
 				sleep(b, 0);
 				goto again;
 			}
@@ -53,13 +86,14 @@ again:
 			b->flags &= ~B_REF;
 			continue;
 		}
-		if (b->flags & B_DIRTY) {
-			b->flags |= B_BUSY;
-			bio(b, 1);
-			if (b->flags & B_ERR)	/* reported: drop the data */
-				b->flags &= ~(B_DIRTY | B_VALID | B_ERR);
-			brelse(b);
-			goto again;	/* we slept; the block may exist now */
+		if (b->flags & B_DIRTY) {	/* write it back, and look on */
+			if (started++ < 4) {
+				u16 s = spl(0340);
+				b->flags = (b->flags & ~(B_DIRTY | B_ERR)) | B_BUSY | B_IO | B_WRITE;
+				packstart(b);
+				spl(s);
+			}
+			continue;
 		}
 		for (pp = &hash[((u16)b->blk + b->dev) & (NHASH - 1)]; *pp; pp = &(*pp)->hash)
 			if (*pp == b) {
@@ -73,6 +107,7 @@ again:
 		hash[h] = b;
 		return b;
 	}
+	bufwant = 1;
 	sleep(buf, 0);		/* everything busy */
 	goto again;
 }
@@ -99,8 +134,14 @@ void brelse(struct buf *b)
 	if (badbuf(b))
 		b->flags &= ~B_DIRTY;
 	b->flags &= ~B_BUSY;
-	wakeup(b);
-	wakeup(buf);
+	if (b->flags & B_WANT) {
+		b->flags &= ~B_WANT;
+		wakeup_io(b);
+	}
+	if (bufwant) {
+		bufwant = 0;
+		wakeup_io(buf);
+	}
 }
 
 /* Write back one disk, or all (dev -1).  Returns the number of failures. */
@@ -110,8 +151,10 @@ int bflush(int dev)
 	int bad = 0;
 	for (b = buf; b < buf + NBUF; b++) {
 		if (dev >= 0)
-			while (b->dev == dev && b->flags & B_BUSY)
+			while (b->dev == dev && b->flags & B_BUSY) {
+				b->flags |= B_WANT;
 				sleep(b, 0);
+			}
 		if ((dev < 0 || b->dev == dev) && (b->flags & (B_DIRTY | B_BUSY)) == B_DIRTY) {
 			b->flags |= B_BUSY;
 			bio(b, 1);
@@ -120,6 +163,11 @@ int bflush(int dev)
 			brelse(b);
 		}
 	}
+	rpwait();		/* write-behind may still be queued */
+	rlwait();
+	rkwait();
+	bad += asyncerr;
+	asyncerr = 0;
 	return bad;
 }
 
@@ -128,8 +176,10 @@ void binval(int dev)
 {
 	struct buf *b;
 	for (b = buf; b < buf + NBUF; b++) {
-		while (b->dev == dev && b->flags & B_BUSY)
+		while (b->dev == dev && b->flags & B_BUSY) {
+			b->flags |= B_WANT;
 			sleep(b, 0);
+		}
 		if (b->dev == dev)
 			b->flags = 0;
 	}

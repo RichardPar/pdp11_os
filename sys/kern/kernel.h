@@ -25,7 +25,13 @@
 #define PIPSIZ 4096
 #define BLK 512
 #define FSBASE 256	/* disk block of filesystem block 0 */
-#define HZ 60
+#ifndef LINE_HZ
+#define LINE_HZ 60	/* mains frequency; the KW11-L interrupts at it */
+#endif
+#if LINE_HZ != 50 && LINE_HZ != 60
+#error LINE_HZ must be 50 or 60
+#endif
+#define HZ LINE_HZ
 
 #define USTACK 0160000u	/* user stack page, 8 KB */
 #define USTKSZ 8192u
@@ -88,6 +94,7 @@ struct proc {
 	char comm[DIRSIZ];
 };
 extern struct proc proc[NPROC], *cur;
+extern u8 nproc_hi;	/* slots at or above this have never been used */
 extern u32 now;
 extern volatile u16 ticks, tickhi;
 extern volatile u8 subsec;
@@ -102,9 +109,11 @@ struct buf { u32 blk; u16 click; u8 flags, dev; struct buf *hash, *qnext; };
 #define B_IO 020
 #define B_ERR 040
 #define B_REF 0100	/* used recently */
+#define B_WANT 0200	/* a process sleeps until it is released */
 
 /* low.s */
 u16 spl(u16);
+u16 div32(u16 hi, u16 lo, u16 d, u16 *rem);
 void swtch(u16 *save, u16 sp, u16 kdsa6);
 void trapret(void);
 void cpuwait(void);
@@ -124,9 +133,11 @@ int copyout(u16 va, const void *k, u16 n);
 int ustrlen(u16 va, u16 max);
 int ustr(char *k, u16 va, u16 max);
 void usegs(struct proc *);
+extern struct proc *segown;	/* whose segmentation registers are loaded */
 /* proc.c */
 int sleep(const void *chan, int intr);
 void wakeup(const void *chan);
+void wakeup_io(const void *chan);
 void sched(void);
 void scheduler(void);
 void psignal(struct proc *, int);
@@ -155,6 +166,7 @@ int bflush(int dev);
 void binval(int dev);
 int rawio(int dev, u32 pa, u32 off, u16 n, int write);
 void brelse(struct buf *);
+void biodone(struct buf *);
 void binfo(struct minfo *);
 /* fs.c */
 extern u8 rootdev;	/* disk booted from */
