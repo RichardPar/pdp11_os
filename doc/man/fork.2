@@ -1,0 +1,20 @@
+.TH FORK 2
+.SH NAME
+fork \- create a process
+.SH SYNOPSIS
+.B pid_t fork(void);
+.SH DESCRIPTION
+.I Fork
+makes a copy of the calling process.
+The child has its own copy of the data and stack; the text is shared.
+It inherits the open files (sharing offsets), the current directory, the
+signal settings and the user and group ids.
+Its pending signals and alarm are cleared.
+.PP
+It returns the child's process id to the parent and 0 to the child.
+If the system is being halted, or there is no free process slot or memory,
+it fails with EAGAIN or ENOMEM.
+.SH "SEE ALSO"
+exec(2), exit(2)
+.SH BUGS
+The whole data segment is copied, not shared copy-on-write.

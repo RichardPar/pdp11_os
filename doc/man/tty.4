@@ -1,0 +1,40 @@
+.TH TTY 4
+.SH NAME
+console, tty0, ttyS1, ttyp0, ptmx \- terminals
+.SH DESCRIPTION
+The terminals are character special files of major device 1:
+.PP
+.TS
+l l.
+/dev/console	minor 0: the console KL11
+/dev/tty0 \- tty7	minors 1\-8: the DZ11 lines
+/dev/ttyS1 \- ttyS3	minors 9\-11: KL11 units 1\-3
+/dev/ttyp0 \- ttyp31	minors 12\-43: pseudo-terminals
+/dev/ptmx	major 5: opens the next free pty master
+.TE
+.PP
+A terminal is opened without waiting for carrier if
+.B O_NDELAY
+is given; otherwise the open waits for it.
+A line whose carrier drops sends SIGHUP to its process group.
+The KL11s have no modem control, so a dropped connection there does not log
+the user out.
+.PP
+Input is collected a line at a time, with the editing characters described in
+.IR stty (2).
+The modes are set by
+.IR stty (2).
+.PP
+.B ptmx
+opens a master, and a program
+learns the slave's name with
+.IR ptsname (3)
+and grants it with
+.IR grantpt (3).
+.IR telnetd (8)
+opens one for each connection and runs a login on the slave.
+Up to 32 pseudo-terminals exist.
+.SH FILES
+/dev/console, /dev/tty*, /dev/ptmx
+.SH "SEE ALSO"
+stty(2), getty(8), telnetd(8)

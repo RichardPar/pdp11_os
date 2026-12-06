@@ -1,0 +1,29 @@
+.TH TIME 3
+.SH NAME
+time, gmtime, localtime, mktime, ctime, asctime, strftime, clock, clock_gettime, nanosleep \- date and time
+.SH SYNOPSIS
+.nf
+.B #include <time.h>
+.B time_t time(time_t *t); clock_t clock(void);
+.B struct tm *gmtime(const time_t *), *localtime(const time_t *);
+.B time_t mktime(struct tm *), timegm(struct tm *);
+.B char *asctime(const struct tm *), *ctime(const time_t *);
+.B size_t strftime(char *s, size_t max, const char *fmt, const struct tm *tm);
+.B int clock_gettime(clockid_t, struct timespec *), clock_settime(...), nanosleep(...);
+.fi
+.SH DESCRIPTION
+Time is in UTC: there are no time zones, and
+.I localtime
+equals
+.IR gmtime .
+.I Time
+returns seconds since 1 January 1970; the library handles the years 1970 to
+2099.
+.I Clock
+counts in
+.B CLOCKS_PER_SEC
+(60) ticks.
+.I Difftime
+returns whole seconds, because there is no floating point.
+.SH "SEE ALSO"
+time(2), date(1)

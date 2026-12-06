@@ -1,0 +1,44 @@
+.TH BOOT 8
+.SH NAME
+boot \- starting and stopping the system
+.SH DESCRIPTION
+.SS "Starting"
+simh or the machine's boot ROM reads the first block of the root disk, the
+boot block, which loads a loader, which loads the kernel from the 256 reserved
+blocks and starts it.
+The kernel
+.TP 3
+\(bu
+sizes the memory, finds the devices (setting up their floating vectors),
+the FP11 if any, and starts the line clock;
+.TP
+\(bu
+creates process 1, which runs
+.BR /etc/init .
+.PP
+.I Init
+checks the root disk if it was not shut down cleanly (see
+.IR fsck (8)),
+runs
+.B /etc/rc
+and starts a
+.I getty
+on each line of
+.BR /etc/ttys .
+.SS "Stopping"
+As root,
+.IR halt (8).
+It writes and marks clean the disks that were in use, so that the next boot
+needs no check.
+Stopping the machine any other way leaves them marked, and the next boot runs
+.I fsck
+on the root.
+.SS "Booting from an RL pack"
+The system boots from an RL01 (5 MB) or RL02 (10 MB) pack as well, with no
+RP06 fitted.
+The disk booted from becomes the root, wherever it is, and a RP06 cannot then
+be mounted.
+.SH FILES
+/etc/init, /etc/rc, /etc/ttys
+.SH "SEE ALSO"
+init(8), halt(8), fsck(8), rc(5)

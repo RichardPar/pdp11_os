@@ -1,0 +1,28 @@
+.TH DNET 3
+.SH NAME
+dnet_conn, dnet_addr, dnet_htoa, getnodebyname \- DECnet
+.SH SYNOPSIS
+.nf
+.B #include <netdnet/dn.h>
+.B int dnet_conn(char *node, char *object, int type, u8 *opt_out, int opt_outl, u8 *opt_in, int *opt_inl);
+.B struct dn_naddr *dnet_addr(const char *name);	/* name or area.node */
+.B char *dnet_ntoa(struct dn_naddr *), *dnet_htoa(struct dn_naddr *);
+.B struct nodeent *getnodebyname(const char *), *getnodebyaddr(const char *, int, int);
+.B const char *dnet_reason(int);
+.B int dnet_lastreason(void);
+.fi
+.SH DESCRIPTION
+Phase IV DECnet logical links as sockets of domain
+.BR AF_DECnet ,
+in the style of libdnet.
+.I Dnet_conn
+connects to an object of a node and returns a descriptor; the node may be a
+name from
+.BR /etc/dnnodes
+or an address
+.IR area.node .
+On failure,
+.I dnet_reason
+gives the reason in words.
+.SH "SEE ALSO"
+dnetd(8), socket(3), dnnodes(5)

@@ -1,0 +1,43 @@
+.TH TIME 2
+.SH NAME
+ktime, stime, clockget \- the clock
+.SH SYNOPSIS
+.B long ktime(void);
+.br
+.B int stime(long t);
+.br
+.B int clockget(int which, struct timespec *ts);
+.SH DESCRIPTION
+The kernel counts seconds from its line clock interrupt:
+.IR HZ
+interrupts, 60 or 50 as built, make a second.
+.PP
+.I Ktime
+returns the time of day in seconds since 1 January 1970 UTC; the C library's
+.I time
+calls it.
+.I Stime
+sets it, for the super-user.
+The clock starts at each boot from the time at which the disk image was
+built, until
+.IR date (1)
+or
+.IR ntpdate (1)
+sets it.
+.PP
+.I Clockget
+fills in a
+.I "struct timespec"
+with
+.B CLOCK_REALTIME
+(0), the same time to the tick, or
+.B CLOCK_MONOTONIC
+(1), the time since boot, which
+.I stime
+does not disturb.
+Its resolution is one tick, 1/HZ second.
+The C library's
+.IR clock_gettime (3)
+calls it.
+.SH "SEE ALSO"
+time(3), date(1), ntpdate(1), signal(2)

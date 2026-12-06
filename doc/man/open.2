@@ -1,0 +1,64 @@
+.TH OPEN 2
+.SH NAME
+open, creat, close \- open and close a file
+.SH SYNOPSIS
+.B #include <fcntl.h>
+.br
+.B int open(const char *path, int flags, mode_t mode);
+.br
+.B int creat(const char *path, mode_t mode);
+.br
+.B int close(int fd);
+.SH DESCRIPTION
+.I Open
+opens
+.I path
+and returns a file descriptor, the lowest unused.
+.I Flags
+is one of
+.B O_RDONLY
+(0),
+.B O_WRONLY
+(1) or
+.B O_RDWR
+(2), with any of
+.TP 12
+.B O_CREAT
+Create the file if it does not exist, with
+.I mode
+less the process's mask (see
+.IR umask (2)).
+.TP
+.B O_EXCL
+With O_CREAT, fail if the file exists.
+.TP
+.B O_TRUNC
+Set the length to 0.
+.TP
+.B O_APPEND
+Every write goes to the end.
+.TP
+.B O_NONBLOCK
+Reads and writes that would wait fail with EAGAIN.
+.TP
+.B O_NDELAY
+On a terminal, do not wait for carrier.
+.PP
+.I Creat
+is
+.I open
+with O_WRONLY|O_CREAT|O_TRUNC.
+A new file belongs to the effective user and group of the process.
+.PP
+.I Close
+releases a descriptor.
+When the last descriptor for a pipe end, socket or file is closed the object is
+released.
+.SH "RETURN VALUE"
+The descriptor, or \-1.
+.SH ERRORS
+ENOENT, ENOTDIR, EACCES, EISDIR (a directory opened for writing), ETXTBSY (a
+program being run opened for writing), EEXIST, ENFILE, EMFILE, ENODEV and
+EBUSY (a disk being used as a filesystem opened for writing).
+.SH "SEE ALSO"
+read(2), dup(2), umask(2)

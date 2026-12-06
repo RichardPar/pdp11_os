@@ -1,0 +1,26 @@
+.TH PASSWD 3
+.SH NAME
+getpwnam, getpwuid, pwcheck, getpass \- the password file
+.SH SYNOPSIS
+.nf
+.B struct passwd { char name[16], home[40], shell[40]; unsigned uid, gid; };
+.B int getpwnam(const char *name, struct passwd *pw), getpwuid(unsigned uid, struct passwd *pw);
+.B void pwhash(char *out, const char *salt, const char *pw);
+.B int pwcheck(const char *user, const char *pw);	/* needs root */
+.B int pwedit(const char *path, int mode, const char *user, const char *line);
+.B int newpass(const char *user);
+.B int getpass(const char *prompt, char *buf, int max);
+.fi
+.SH DESCRIPTION
+The functions fill a caller's structure and return 0 if the user was found.
+Passwords are kept in
+.B /etc/shadow
+as a salted SHA-256, iterated, which only root can read;
+.I pwcheck
+tests a password against it.
+.I Getpass
+prompts on the terminal with echo off.
+.SH FILES
+/etc/passwd, /etc/shadow
+.SH "SEE ALSO"
+passwd(5), passwd(1), user(8)

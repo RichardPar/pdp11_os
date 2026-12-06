@@ -1,0 +1,30 @@
+.TH INTRO 3
+.SH NAME
+intro \- introduction to library functions
+.SH DESCRIPTION
+The C library is
+.BR /lib/libc.a ,
+searched by
+.IR cc (1)
+and by the cross compiler.
+Its functions are those of the standard C library and POSIX that a program of
+this size needs, with the system's own calls of section 2.
+The headers are in
+.BR /usr/include .
+.PP
+.TP 12
+.B int
+is 16 bits, as is
+.BR short ;
+.B long
+is 32.
+A program has 64 KB of code and 56 KB of data.
+.TP
+.B printf
+has no floating-point conversions.
+There are no threads and no IPv6.
+.PP
+For a program written to the cross compiler, an extra header
+.B <libc.h>
+declares this system's calls and a few helpers (see
+.IR extras (3)).

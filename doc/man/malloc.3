@@ -1,0 +1,19 @@
+.TH MALLOC 3
+.SH NAME
+malloc, calloc, realloc, free \- memory allocator
+.SH SYNOPSIS
+.B #include <stdlib.h>
+.br
+.B void *malloc(size_t n), *calloc(size_t n, size_t size), *realloc(void *p, size_t n);
+.br
+.B void free(void *p);
+.SH DESCRIPTION
+Memory comes from the data segment, grown by
+.IR brk (2).
+.I Calloc
+zeroes it;
+.I realloc
+changes a block's size, moving it if needed.
+They return NULL when the program's 56 KB of data are used.
+.SH "SEE ALSO"
+brk(2)

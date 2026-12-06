@@ -1,0 +1,42 @@
+.TH SOCKET 3
+.SH NAME
+socket, bind, listen, accept, connect, send, recv, sendto, recvfrom, getaddrinfo, gethostbyname, inet_ntoa \- network calls
+.SH SYNOPSIS
+.nf
+.B #include <sys/socket.h>
+.B #include <netinet/in.h>
+.B #include <arpa/inet.h>
+.B #include <netdb.h>
+.B int socket(int domain, int type, int protocol), socketpair(...);
+.B int bind(int, const struct sockaddr *, socklen_t), listen(int, int);
+.B int accept(int, struct sockaddr *, socklen_t *), connect(int, const struct sockaddr *, socklen_t);
+.B ssize_t send, recv, sendto, recvfrom;
+.B int shutdown, getsockname, getpeername, setsockopt, getsockopt;
+.B int poll(struct pollfd *, nfds_t, int);  int select(int, fd_set *, fd_set *, fd_set *, struct timeval *);
+.B int getaddrinfo(const char *host, const char *service, const struct addrinfo *hints, struct addrinfo **res);
+.B struct hostent *gethostbyname(const char *);
+.B in_addr_t inet_addr(const char *); char *inet_ntoa(struct in_addr);
+.fi
+.SH DESCRIPTION
+The usual BSD socket interface, for TCP, UDP and raw ICMP over IPv4, served
+by
+.IR netd (8).
+Sockets are descriptors, and are used with
+.IR read ,
+.IR write ,
+.I poll
+and
+.IR select .
+Names are looked up through the DNS server given in
+.BR /etc/net .
+.PP
+Not supported: IPv6,
+.BR MSG_PEEK ,
+close-on-exec, and more than 32 descriptors in
+.IR select .
+DECnet sockets are of the domain
+.BR AF_DECnet ;
+see
+.IR dnet (3).
+.SH "SEE ALSO"
+netd(8), sock(2), dnet(3)

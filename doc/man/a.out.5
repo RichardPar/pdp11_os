@@ -1,0 +1,27 @@
+.TH A.OUT 5
+.SH NAME
+a.out \- executable file format
+.SH DESCRIPTION
+An executable file has a 16-byte header of eight 16-bit words:
+.PP
+.TS
+l l.
+0	magic number 0411 (separate instruction and data spaces)
+1	size of text in bytes
+2	size of initialised data
+3	size of uninitialised data (bss)
+4\-7	symbol table size, entry point and so on (not used by the kernel)
+.TE
+.PP
+followed by the text and the data.
+The text is loaded at address 0 of the instruction space and is shared by
+every process running the file; the data goes at address 0 of the data space,
+followed by the bss, zeroed, and the break.
+The stack starts at the top, 0160000 to 0177777, and grows down.
+.PP
+The entry point is address 0.
+The kernel pushes the argument count, the argument pointers, a null, the
+environment pointers and another null, and the strings above them.
+The file must not be written while it runs (ETXTBSY).
+.SH "SEE ALSO"
+exec(2)

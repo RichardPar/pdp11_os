@@ -1,0 +1,77 @@
+.TH SIGNAL 2
+.SH NAME
+signal, kill, alarm, pause, sleep \- signals and timers
+.SH SYNOPSIS
+.B #include <signal.h>
+.br
+.B sig_t signal(int sig, sig_t handler);
+.br
+.B int kill(int pid, int sig);
+.br
+.B unsigned alarm(unsigned seconds);
+.br
+.B int pause(void);
+.br
+.B unsigned sleep(unsigned seconds);
+.SH DESCRIPTION
+There are 15 signals:
+.PP
+.TS
+l l l.
+SIGHUP	1	hangup: the terminal's carrier dropped
+SIGINT	2	interrupt, from ^C
+SIGQUIT	3	quit, from ^\e
+SIGILL	4	reserved instruction
+SIGTRAP	5	trace trap
+SIGABRT	6	from abort(3)
+SIGFPE	8	floating-point exception
+SIGKILL	9	kill: cannot be caught or ignored
+SIGBUS	10	bus error (odd or non-existent address)
+SIGSEGV	11	address outside the program's memory
+SIGSYS	12	defined, never sent by the kernel
+SIGPIPE	13	write to a pipe with no reader
+SIGALRM	14	from alarm
+SIGTERM	15	from kill, by default
+.TE
+.PP
+.I Signal
+sets the action for
+.I sig
+to
+.B SIG_DFL
+(terminate the process), to
+.B SIG_IGN
+(ignore it) or to a function, and returns the previous action.
+The action stays set after the signal: it is not reset on delivery.
+A function is called with the signal number, and returns to where the process
+was.
+A fault signal (SIGILL, SIGBUS, SIGSEGV, SIGFPE) cannot be ignored.
+.PP
+.I Kill
+sends
+.I sig
+to the process
+.IR pid ,
+or to the process group
+.RI \- pid
+if negative.
+A user may signal only their own processes.
+.I Alarm
+sends SIGALRM after
+.I seconds
+(0 cancels) and returns the time that was left.
+.I Pause
+sleeps until a signal arrives, and returns \-1 with errno EINTR.
+.I Sleep
+suspends for the number of seconds, or until a signal.
+.PP
+A signal interrupts a sleeping system call, which fails with EINTR, unless it
+is waiting for a disk.
+.PP
+The terminal sends SIGINT for
+.B ^C
+and SIGQUIT for
+.BR ^\e ,
+to the terminal's process group.
+.SH "SEE ALSO"
+kill(1), stty(2), setjmp(3)

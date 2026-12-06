@@ -1,0 +1,51 @@
+.TH SOCK 2
+.SH NAME
+sock \- the kernel half of sockets
+.SH SYNOPSIS
+.B int sock(int op, ... );
+.SH DESCRIPTION
+The kernel does not itself speak any protocol.
+It provides sockets as descriptors, with buffers, and two servers, the TCP/IP
+stack
+.IR netd (8)
+and the DECnet one
+.IR dnetd (8),
+which each ask the kernel for the requests of their clients and answer them.
+.I Sock
+is the one call for both sides; the C library turns
+.IR socket ,
+.IR bind ,
+.IR connect ,
+.IR send ,
+.IR recv
+and the rest into it.
+Programs should use those, from
+.B <sys/socket.h>
+and
+.BR <netinet/in.h> ,
+or
+.B <netdnet/dn.h>
+for DECnet.
+.PP
+The operations are
+.BR SOCK_NEW ,
+.BR SOCK_ASK ,
+.BR SOCK_RECV ,
+.BR SOCK_SEND ,
+.B SOCK_NREAD
+for clients, and
+.BR SOCK_SERVE ,
+.BR SOCK_EVENTS ,
+.BR SOCK_SPARE ,
+.BR SOCK_STAT ,
+.BR SOCK_TAKE ,
+.BR SOCK_REPLY ,
+.BR SOCK_PULL ,
+.BR SOCK_PUSH ,
+.BR SOCK_FLAGS ,
+.B SOCK_FREE
+for servers, as listed in
+.BR <sys/abi.h> .
+A server is one of a few, found by number.
+.SH "SEE ALSO"
+socket(3), netd(8), dnetd(8)

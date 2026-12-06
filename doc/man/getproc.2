@@ -1,0 +1,40 @@
+.TH GETPROC 2
+.SH NAME
+getproc, getmem, machinfo, getdf, getmod \- system information
+.SH SYNOPSIS
+.B int getproc(int slot, struct pinfo *p);
+.br
+.B int getmem(struct minfo *m);
+.br
+.B int machinfo(struct machinfo *m);
+.br
+.B int getdf(int disk, struct dfree *d);
+.br
+.B int getmod(struct modinfo *m);
+.SH DESCRIPTION
+These return the system's state for
+.IR ps (1),
+.IR mem (1),
+.IR sysinfo (1),
+.IR df (1)
+and
+.IR lsmod (1).
+.I Getproc
+fills in the process table entry
+.I slot
+(0 to 63; state
+.B P_FREE
+if unused) with the process and parent ids, group, user, terminal, memory
+sizes in KB, CPU ticks and command name.
+.I Getmem
+returns sizes of memory, the buffer cache (with how much is valid and dirty)
+and how full the process, file and inode tables are.
+.I Machinfo
+returns what the kernel found at boot: the CPU, whether there is an FP11, the
+memory, the serial hardware, the clock and its frequency.
+.I Getdf
+returns the blocks of a disk, used and free; and
+.I getmod
+the loaded module.
+.SH "SEE ALSO"
+ps(1), mem(1), sysinfo(1), df(1)

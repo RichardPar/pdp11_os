@@ -239,8 +239,17 @@ check: check-host all $O/cctest.host $O/big.img
 	python3 tests/login.py $(SIMH) --net --nat --telnet
 	python3 tests/login.py $(SIMH) --net --nat --web
 	python3 tests/login.py $(SIMH) --net --nat --sock
+# The Programmer's Manual: needs groff, ghostscript (ps2pdf), python3.
+MANDATE ?= $(shell date '+%B %Y')
+manual: tools/mkman.py docs/commands.md $(wildcard doc/man/*)
+	@mkdir -p $O/manual
+	python3 tools/mkman.py $O/manual/manual.tr "$(MANDATE)"
+	preconv $O/manual/manual.tr | tbl | troff -man -b -Tps | grops > $O/manual/manual.ps
+	ps2pdf $O/manual/manual.ps docs/manual.pdf
+	groff -man -t -Tutf8 -k -P-cbou $O/manual/manual.tr > docs/manual.txt
+
 clean:
 	rm -rf $O
 
 .SECONDARY:
-.PHONY: all run-rl fresh-rl upgrade-rl run-rl01 fresh-rl01 upgrade-rl01 rl02 net full lan bridge run fresh upgrade check check-host check-cross clean
+.PHONY: all run-rl fresh-rl upgrade-rl run-rl01 fresh-rl01 upgrade-rl01 rl02 net full lan bridge run fresh upgrade check check-host check-cross clean manual

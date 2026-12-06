@@ -1,0 +1,40 @@
+.TH STAT 2
+.SH NAME
+stat, fstat \- file status
+.SH SYNOPSIS
+.B #include <sys/stat.h>
+.br
+.B int stat(const char *path, struct stat *buf);
+.br
+.B int fstat(int fd, struct stat *buf);
+.SH DESCRIPTION
+Fills in
+.IR buf :
+.PP
+.nf
+	u16 st_ino, st_mode, st_nlink, st_uid, st_gid, st_rdev;
+	u32 st_size, st_mtime;
+	u16 st_dev;	/* 0 rp0, 1-4 rl0-rl3 ... */
+.fi
+.PP
+.I st_mode
+holds the type, in
+.BR "st_mode & S_IFMT" :
+.B S_IFREG
+(0100000),
+.B S_IFDIR
+(040000) or
+.B S_IFCHR
+(020000), and the permission bits;
+.BR S_ISUID ,
+.B S_ISGID
+and
+.B S_ISVTX
+are 04000, 02000 and 01000.
+For a device,
+.I st_rdev
+is the major number in the high byte and the minor in the low.
+.I st_mtime
+is the time of the last write.
+.SH ERRORS
+ENOENT, ENOTDIR, EACCES, EBADF, EFAULT.

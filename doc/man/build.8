@@ -1,0 +1,58 @@
+.TH BUILD 8
+.SH NAME
+build \- building and running the system from source
+.SH DESCRIPTION
+.SS "Building"
+The system is built with a cross compiler, a patched gcc for
+.BR pdp11-aout :
+.PP
+.nf
+	tools/build-toolchain.sh	# once: downloads, patches, builds it
+	make			# build/disk.img
+.fi
+.PP
+.B make check
+boots a scratch copy of the image in simh and runs the whole test suite.
+.B make run
+boots
+.B run/disk.img
+with the console on the terminal and the serial lines on
+.B telnet localhost 2311
+(tty0 to tty7).
+.B make upgrade
+puts the new kernel and programs into
+.B run/disk.img
+keeping accounts and files, and keeps the old image;
+.B make fresh
+replaces it (ERASES it).
+The simulator is
+.B SIMH
+in
+.BR config.mk .
+.SS "Configurations"
+.TS
+l l.
+make run	RP06 root, DZ11 on telnet localhost 2311
+make net	as run, plus a DELUA on simh's NAT; telnet localhost 2323
+make rl02	as run, plus RL02 packs run/rl0.img, run/rl1.img
+make full	a second RP06, two RL02s, two RK05s, DZ11 and DELUA
+make bridge	as full, with the DELUA on tap2 in a bridge
+make lan	as full, with the DELUA on tap0: a machine of its own on your LAN
+make run-rl	root on an RL02
+make run-rl01	root on an RL01
+.TE
+.SS "Line frequency"
+The kernel counts seconds in line clock interrupts, so it must know the
+frequency of the clock: 60 Hz by default.
+For a 50 Hz machine build with
+.PP
+.nf
+	make LINE_HZ=50
+.fi
+.PP
+and in simh,
+.BR "set clk 50Hz" .
+.SH FILES
+config.mk, Makefile, sim/*.ini, tools/
+.SH "SEE ALSO"
+machine(0), boot(8)

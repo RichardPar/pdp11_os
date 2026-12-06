@@ -1,0 +1,33 @@
+.TH MOUNT 2
+.SH NAME
+mount, umount, getmnt, rfsmount \- mounted file systems
+.SH SYNOPSIS
+.B int mount(const char *device, const char *dir);
+.br
+.B int umount(int unit);
+.br
+.B int getmnt(int unit, struct mnt *m);
+.br
+.B int rfsmount(const char *dir, const char *from);
+.SH DESCRIPTION
+For the super-user only.
+.I Mount
+makes the file system on the disk device (a special file of major 3) appear on
+the directory
+.IR dir ,
+whose full path must be given.
+It is refused if the file system was not unmounted cleanly (EUCLEAN), has an
+unusable layout (EINVAL) or the directory is the root or busy (EBUSY).
+.I Umount
+detaches the disk, numbered from 0 for rl0 on, writing its buffers and marking
+it clean; it fails with EBUSY while any file on it is in use.
+.I Getmnt
+returns the name and size of what is mounted on a unit, or zeros.
+.PP
+.I Rfsmount
+mounts another DECnet node's files, served by the program that holds the
+descriptor it returns; closing the descriptor unmounts them.
+It is used by
+.IR mount (8).
+.SH "SEE ALSO"
+mount(8), umount(8), fsck(8), fs(5)

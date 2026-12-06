@@ -1,0 +1,43 @@
+.TH EXEC 2
+.SH NAME
+execve, execv \- run a program
+.SH SYNOPSIS
+.B int execve(const char *path, char *const argv[], char *const envp[]);
+.br
+.B int execv(const char *path, char *const argv[]);
+.br
+.B int execl(const char *path, const char *arg0, ... );
+.br
+.B int execvp(const char *file, char *const argv[]);
+.SH DESCRIPTION
+.I Execve
+replaces the process's program with the file
+.IR path .
+The file must be a regular file the user may execute, in the format of
+.IR a.out (5),
+or a script: a file whose first line is
+.BI "#!" "interpreter [argument]"
+(at most 63 characters) is run by that interpreter, given the script's name as
+its argument.
+.PP
+The process keeps its id, open files, current directory and user and group ids,
+unless the file is set-user-id or set-group-id, when the effective id becomes
+the file's owner.
+Caught signals are reset to the default; ignored ones stay ignored.
+Argument and environment strings together may take 4096 bytes, up to 255 of
+them.
+.PP
+.I Execv
+passes the current
+.BR environ .
+.I Execvp
+searches the directories of
+.B PATH
+if
+.I file
+has no slash.
+It returns only on an error.
+.SH ERRORS
+ENOENT, ENOTDIR, EACCES, ENOEXEC, ENOMEM, E2BIG, EFAULT, ETXTBSY.
+.SH "SEE ALSO"
+fork(2), a.out(5), sh(1)

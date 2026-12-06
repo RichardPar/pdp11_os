@@ -1,0 +1,37 @@
+.TH READ 2
+.SH NAME
+read, write \- read or write a file
+.SH SYNOPSIS
+.B ssize_t read(int fd, void *buf, size_t n);
+.br
+.B ssize_t write(int fd, const void *buf, size_t n);
+.SH DESCRIPTION
+.I Read
+transfers up to
+.I n
+bytes from the file to
+.I buf
+and returns how many.
+At the end of a file it returns 0.
+A single call moves at most 30720 bytes.
+A read from a terminal returns one line; from a pipe or socket, what is there,
+waiting if it is empty and a writer exists.
+.PP
+.I Write
+transfers
+.I n
+bytes to the file.
+Writing to a pipe with no reader sends SIGPIPE and fails with EPIPE.
+Ordinary files and disks are written through the buffer cache: the data
+reaches the disk later, within 30 seconds, or at
+.IR sync (2).
+.PP
+On a file the transfer begins at the descriptor's offset, which it advances;
+see
+.IR lseek (2).
+.SH "RETURN VALUE"
+The count, or \-1.
+.SH ERRORS
+EBADF, EFAULT, EIO, EINTR, EAGAIN (O_NONBLOCK), EPIPE, ENOSPC, EINVAL.
+.SH "SEE ALSO"
+open(2), lseek(2), pipe(2)

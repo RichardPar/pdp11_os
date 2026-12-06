@@ -1,0 +1,63 @@
+.TH PASSWD 5
+.SH NAME
+passwd, shadow, ttys, issue, motd, net, rc, httpd, dnnodes, decnet \- the files of /etc
+.SH DESCRIPTION
+.TP 12
+.B /etc/passwd
+One line a user, colon-separated:
+.IR name : x : uid : gid : "full name" : home : shell .
+The passwords are in
+.BR /etc/shadow ,
+readable by root only, as salted, iterated SHA-256.
+.TP
+.B /etc/ttys
+The lines
+.I init
+starts a
+.IR getty (8)
+on, one to a line:
+.BR console ,
+.BR tty0 \- tty7 ,
+.BR ttyS1 \- ttyS3 .
+Lines whose hardware is not fitted are skipped.
+.TP
+.B /etc/issue
+Printed by
+.I getty
+before the login prompt;
+.B \el
+becomes the line name.
+.TP
+.B /etc/motd
+Printed by
+.I login
+after a good login.
+.TP
+.B /etc/rc
+A shell script
+.I init
+runs as root at boot, before anyone can log in; ^C stops it.
+Put the network start-up here.
+.TP
+.B /etc/net
+This machine's address, netmask, gateway and DNS server, one to a line;
+.B dhcp
+instead of the address asks a DHCP server.
+.TP
+.B /etc/httpd
+Settings for
+.IR httpd (8):
+.B port 80,
+.B root /www,
+.B user guest.
+.TP
+.B /etc/decnet
+This node's DECnet address and name:
+.B 29.152 PDPOS.
+.TP
+.B /etc/dnnodes
+Other nodes, by name, one
+.I area.node NAME
+a line.
+.SH "SEE ALSO"
+init(8), login(8), netd(8), dnetd(8), user(8)

@@ -1,0 +1,29 @@
+.TH DUP 2
+.SH NAME
+dup, dup2, pipe \- duplicate a descriptor; make a pipe
+.SH SYNOPSIS
+.B int dup(int fd);
+.br
+.B int dup2(int fd, int newfd);
+.br
+.B int pipe(int fds[2]);
+.SH DESCRIPTION
+.I Dup
+returns a new descriptor, the lowest unused, for the same open file;
+the two share their offset.
+.I Dup2
+makes
+.I newfd
+refer to it, closing
+.I newfd
+first if it is open.
+.PP
+.I Pipe
+makes a pipe: a 4096-byte buffer written through
+.I fds[1]
+and read through
+.IR fds[0] .
+A read of an empty pipe waits until there is data or no writer remains
+(then returns 0).
+.SH ERRORS
+EBADF, EMFILE, ENFILE, ENOMEM.

@@ -1,0 +1,40 @@
+.TH LINK 2
+.SH NAME
+link, unlink, mkdir, rmdir, chdir \- directories and names
+.SH SYNOPSIS
+.B int link(const char *old, const char *new);
+.br
+.B int unlink(const char *path);
+.br
+.B int mkdir(const char *path, mode_t mode);
+.br
+.B int rmdir(const char *path);
+.br
+.B int chdir(const char *path);
+.SH DESCRIPTION
+.I Link
+gives an existing file another name.
+Directories cannot be linked, and both names must be on the same disk
+(EXDEV).
+There are no symbolic links.
+.I Unlink
+removes a name; the file goes when its last name and last open descriptor are
+gone.
+.PP
+.I Mkdir
+makes a directory with
+.I mode
+less the mask, with entries
+.B .
+and
+.BR .. ;
+.I rmdir
+removes an empty one (ENOTEMPTY).
+.I Chdir
+makes
+.I path
+the current directory.
+A disk mounted on a directory is entered when its name is looked up.
+Writing to a directory needs write permission on it.
+.SH ERRORS
+ENOENT, ENOTDIR, EACCES, EEXIST, EXDEV, EPERM, EISDIR, ENOSPC, EBUSY.

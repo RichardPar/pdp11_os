@@ -1,0 +1,31 @@
+.TH STDLIB 3
+.SH NAME
+atoi, strtol, abs, getenv, setenv, rand, qsort, bsearch, system \- general utilities
+.SH SYNOPSIS
+.nf
+.B #include <stdlib.h>
+.B int atoi(const char *), abs(int); long atol(const char *), labs(long);
+.B long strtol(const char *s, char **end, int base); unsigned long strtoul(...);
+.B char *getenv(const char *); int setenv(const char *, const char *, int), unsetenv(const char *);
+.B int rand(void); void srand(unsigned seed);	/* 0 to 32767 */
+.B void qsort(void *base, size_t n, size_t size, int (*cmp)(const void *, const void *));
+.B void *bsearch(const void *key, const void *base, size_t n, size_t size, int (*cmp)(...));
+.B int system(const char *command);
+.fi
+.SH DESCRIPTION
+.I System
+runs
+.I command
+with
+.RB `` "/bin/sh \-c" ''
+and returns its status as
+.IR wait (2)
+does.
+.I Getenv
+looks in
+.BR environ ,
+which
+.I execve
+hands on.
+.SH "SEE ALSO"
+exit(3), sh(1)

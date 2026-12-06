@@ -1,0 +1,29 @@
+.TH GETPID 2
+.SH NAME
+getpid, getppid, getuid, geteuid, getgid, setuid, setgid, setpgrp \- process identity
+.SH SYNOPSIS
+.B pid_t getpid(void), getppid(void);
+.br
+.B uid_t getuid(void), geteuid(void);
+.br
+.B gid_t getgid(void), getegid(void);
+.br
+.B int setuid(uid_t uid), setgid(gid_t gid);
+.br
+.B pid_t setpgrp(void);
+.SH DESCRIPTION
+The process and parent process ids, and the real and effective user and group
+ids.
+.I Setuid
+and
+.I setgid
+set both the real and the effective id when the super-user calls them, and
+any id.
+Anyone else may only set the effective id back to the real one.
+.PP
+.I Setpgrp
+makes the process the leader of a new process group, named by its process id,
+and gives it no controlling terminal until it opens one.
+Signals from the terminal go to its group.
+.SH "SEE ALSO"
+kill(2), login(8)
