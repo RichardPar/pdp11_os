@@ -85,7 +85,10 @@ struct fpregs {
 };
 
 struct proc {
-	u8 state, intr;		/* intr: sleep may be broken by a signal */
+	u8 state;
+	u8 intr:1;		/* sleep may be broken by a signal */
+	u8 pri:2;		/* 0 just woke .. 3 uses its whole slices */
+	u8 nice:3;		/* 0 .. 7, set by nice(2); adds to pri */
 	u16 pid, ppid, pgrp, uid, euid, gid, egid, umask;
 	const void *chan;
 	u16 sigpend, sighand[NSIG], status;

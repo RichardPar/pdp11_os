@@ -1,0 +1,34 @@
+.TH NICE 2
+.SH NAME
+nice \- set scheduling priority
+.SH SYNOPSIS
+.B int nice(int inc);
+.SH DESCRIPTION
+.I Nice
+adds
+.I inc
+to the process's nice value and returns the new value.
+The value runs from 0, the default, to 7; the sum is clamped to that range.
+The value is kept across
+.IR fork (2)
+and
+.IR exec (2).
+Only the super-user may give a negative
+.IR inc ,
+and so lower the value; anyone else gets EPERM.
+.PP
+The scheduler runs, of the processes that can run, the one with the lowest
+priority, which is its nice value plus a number from 0 to 3 that the kernel
+keeps.
+That number is set to 0 whenever the process wakes from a sleep, and goes up
+by one each time the process is still running when its 100 millisecond slice
+ends, to 3.
+So a process that mostly waits, such as a network daemon or a shell waiting
+for a key, runs as soon as it is woken, and a process that computes shares
+what is left.
+Processes of equal priority take turns.
+.PP
+There is no aging: a process with a high nice value gets the processor only
+while no process with a lower sum wants it.
+.SH "SEE ALSO"
+fork(2), exec(2)

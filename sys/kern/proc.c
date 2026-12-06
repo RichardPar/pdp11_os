@@ -31,22 +31,29 @@ void sched(void)
 void scheduler(void)
 {
 	static int rr;
-	int i;
+	int i, best, bp, e;
 
 	schedseg = KDSA6;
 	for (;;) {
 		spl(0340);
-		for (i = 0; i < nproc_hi; i++) {
+		/* The runnable process with the lowest pri + nice; those equal
+		 * take turns, the scan starting after the last one run. */
+		for (best = -1, bp = 99, i = 0; i < nproc_hi; i++) {
 			if (++rr >= nproc_hi)
 				rr = 0;
-			if (proc[rr].state == P_RUN && (!only || only == &proc[rr]))
-				break;
+			if (proc[rr].state == P_RUN && (!only || only == &proc[rr]) &&
+			    (e = proc[rr].pri + proc[rr].nice) < bp) {
+				best = rr;
+				if (!(bp = e))
+					break;
+			}
 		}
-		if (i == nproc_hi) {
+		if (best < 0) {
 			spl(0);
 			cpuwait();
 			continue;
 		}
+		rr = best;
 		cur = &proc[rr];
 		resched = 0;
 		if (segown != cur)
@@ -67,7 +74,7 @@ int sleep(const void *chan, int intr)
 		r = -1;
 	else {
 		cur->chan = chan;
-		cur->intr = intr;
+		cur->intr = intr != 0;
 		cur->state = P_SLEEP;
 		sched();
 		cur->chan = 0;
@@ -87,6 +94,7 @@ static void wake(const void *chan, int polled)
 	for (p = proc; p < proc + nproc_hi; p++)
 		if (p->state == P_SLEEP && (p->chan == chan || (polled && p->chan == &selwait))) {
 			p->state = P_RUN;
+			p->pri = 0;	/* it slept, so it is likely to again */
 			resched = 1;
 		}
 	spl(s);
@@ -110,6 +118,7 @@ void psignal(struct proc *p, int sig)
 	p->sigpend |= 1u << sig;
 	if (p->state == P_SLEEP && p->intr) {
 		p->state = P_RUN;
+		p->pri = 0;
 		resched = 1;
 	}
 	spl(s);

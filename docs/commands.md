@@ -9,7 +9,7 @@ failure. Commands marked *(root)* refuse other users or need root's files.
 | [The shell](#the-shell) | `sh` and its builtins |
 | [Files and directories](#files-and-directories) | `ls cat cp mv ln rm mkdir rmdir chmod chown pwd find more` |
 | [Text](#text) | `echo grep sort uniq head tail cut tr wc expr test [` |
-| [Processes and the system](#processes-and-the-system) | `ps kill sleep date sysinfo mem who whoami id env sync halt` |
+| [Processes and the system](#processes-and-the-system) | `ps kill nice sleep date sysinfo mem who whoami id env sync halt` |
 | [Users and logins](#users-and-logins) | `user passwd su edit login getty init` |
 | [Disks](#disks) | `mount umount df mkfs fsck` |
 | [Network hardware](#network-hardware) | `modload modunload lsmod ether` |
@@ -32,7 +32,7 @@ Alphabetically: [`[`](#test), [`cat`](#cat), [`cctest`](#test-programs),
 [`modload`](#modload-modunload-lsmod),
 [`modunload`](#modload-modunload-lsmod), [`more`](#more),
 [`mount`](#mount), [`mv`](#cp-mv), [`nc`](#nc), [`ncp`](#ncp),
-[`netd`](#netd), [`ntpdate`](#ntpdate), [`passwd`](#passwd), [`ping`](#ping),
+[`netd`](#netd), [`nice`](#nice), [`ntpdate`](#ntpdate), [`passwd`](#passwd), [`ping`](#ping),
 [`ps`](#ps), [`pwd`](#pwd), [`rm`](#rm), [`rmdir`](#mkdir-rmdir),
 [`sethost`](#sethost), [`sh`](#the-shell), [`sleep`](#sleep), [`sort`](#sort),
 [`stress`](#test-programs), [`su`](#su), [`sync`](#sync),
@@ -228,6 +228,13 @@ shared, so the KB column summed overstates memory use.
 Send a signal, by number (default 15, SIGTERM). `kill -9 pid` cannot be
 caught. A negative pid signals a whole process group. A user may signal only
 their own processes.
+
+### nice
+`nice [-n inc] command [arg ...]`, `nice`
+Run a command at a lower priority: `inc` (default 4) is added to the process's
+nice value, which runs from 0 (normal) to 7. A process with a higher value
+only runs when nothing with a lower one wants the CPU. Only root may give a
+negative `inc`. With no command, print the current value. See nice(2).
 
 ### sleep
 `sleep seconds`
