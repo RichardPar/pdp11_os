@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/images/logo.svg" width="640" alt="pdp11_os">
+</p>
+
 # pdp11_os
 
 A Unix-style multi-user operating system for a PDP-11/70 with 4 MB, written
@@ -5,6 +9,8 @@ from scratch. It boots from an RP06 and takes logins on the console, on 8 DZ11
 serial lines and on up to 3 extra KL11s. It has TCP/IP (with telnet logins and a
 small web server) and DECnet Phase IV on a DEUNA/DELUA Ethernet card. Its X
 programs, a desktop among them, draw on another machine's screen over DECnet.
+
+**It's just for fun.**
 
 Every command and its options are in the **[command reference](docs/commands.md)**.
 
