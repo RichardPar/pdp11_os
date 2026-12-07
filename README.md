@@ -184,11 +184,11 @@ type `exit` first.
 
 ## Disk packs: RP04/RP05/RP06, RL01/RL02, RK05
 
-Besides the root on RH70 unit 0, these can be formatted and mounted:
+Besides the root disk, these can be formatted and mounted:
 
 | Disks | Controller | Devices |
 |-------|------------|---------|
-| RP06 (170 MB), RP04/RP05 (85 MB) | RH70 units 1-7, Massbus | `/dev/rp1`-`/dev/rp7` |
+| RP06 (170 MB), RP04/RP05 (85 MB) | RH70 units 0-7, Massbus | `/dev/rp0`-`/dev/rp7` |
 | RL01 (5 MB), RL02 (10 MB) | RL11 at 17774400, vector 160 | `/dev/rl0`-`/dev/rl3` |
 | RK05 (2.4 MB) | RK11 at 17777400, vector 220 | `/dev/rk0`-`/dev/rk7` |
 
@@ -214,7 +214,8 @@ as ready and never reports a changed pack, so there it does not work.
 `make run-rl` boots the whole system from an RL02 pack, `run/rlroot.img`, with no
 RP06 in the machine. `make fresh-rl` (ERASES it) and `make upgrade-rl` work like
 their RP06 counterparts. The pack can be in any drive: the disk booted from
-becomes the root. When the root is an RL pack, an RP06 cannot be mounted.
+becomes the root. With the root on an RL pack, all eight RP drives can be
+mounted; booted from RH70 unit 0, `/dev/rp0` is the root and reports busy.
 `build/rlroot.img` is a plain 10 MB pack image.
 
 The system also fits an RL01: `make run-rl01`, `make fresh-rl01` (ERASES it) and

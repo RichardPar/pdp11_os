@@ -1,6 +1,7 @@
 /* RP04, RP05 and RP06 drives on an RH70, units 0-7.  Unit 0 holds the root
- * filesystem (disk device 0); units 1-7 are packs to mount, disk devices
- * NRL + NRK + 1 and up.  The RH70 does one transfer at a time, so there is one
+ * filesystem (disk device 0) when the system is booted from it; units 1-7 are
+ * packs to mount, disk devices NRL + NRK + 1 and up.  With the root elsewhere,
+ * unit 0 is a pack to mount too, disk device RP0.  The RH70 does one transfer at a time, so there is one
  * queue; each command selects its unit first.  22-bit addresses. */
 #include "../kern/kernel.h"
 
@@ -22,7 +23,7 @@ static int retries;
 static u8 found;
 static u16 cyls[NRP];		/* 0: no drive known */
 
-int rpunit(int dev) { return dev ? dev - NRL - NRK : 0; }
+int rpunit(int dev) { return dev && dev != RP0 ? dev - NRL - NRK : 0; }
 
 /* Drive command that completes at once.  Registers must not be written
  * while GO is still set. */
@@ -66,7 +67,7 @@ void rpinit(void)
 		return;
 	found = 1;
 	for (u = 0; u < NRP; u++)
-		if ((ds = ready(u)) && u)
+		if ((ds = ready(u)) && (u || rootdev))
 			printf("rp%d: RP0%c%s\n", u, cyls[u] == 815 ? '6' : '4',
 			       ds & DS_MOL ? "" : ", no pack");
 	RP->cs2 = 0;
@@ -151,12 +152,14 @@ void rpwait(void)
 	spl(s);
 }
 
-/* Check a pack drive (unit 1-7) before use.  Accepts whatever pack is in it. */
+/* Check a pack drive before use; unit 0 is busy if it is the root.  Accepts whatever pack is in it. */
 int rpopen(int u, int write)
 {
 	u16 s, ds;
-	if (!found || u < 1 || u >= NRP)
+	if (!found || u < 0 || u >= NRP)
 		return -ENODEV;
+	if (!u && !rootdev)
+		return -EBUSY;
 	s = spl(0340);
 	while (head)
 		sleep(&head, 0);

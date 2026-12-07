@@ -68,6 +68,8 @@ if '--net' in sys.argv:       # a DELUA, joined to a UDP socket here if simh has
         webport, web2port = ports
         xu = re.sub(r'attach xu .*', f'attach xu nat:tcp={telport}:10.0.2.15:23,tcp={webport}:10.0.2.15:80,tcp={web2port}:10.0.2.15:8080', xu)
     ini = re.sub(r'(?m)^boot ', xu + 'boot ', ini)
+if rlroot and not rl01 and '--rlboot3' not in sys.argv and '--upgrade' not in sys.argv:    # an RP06 as unit 0 beside the RL root
+    ini = ini.replace('set rp disabled', f'set rp enabled\nset rp0 rp06\nattach -n rp0 {tmp}/rp0.dsk')
 if '--rp' in sys.argv:        # more RP06 drives on the RH70: two packs, an empty drive
     ini = ini.replace('boot rp0', f'set rp1 rp06\nattach -n rp1 {tmp}/rp1.dsk\nset rp2 rp06\nattach -n rp2 {tmp}/rp2.dsk\nset rp3 rp04\nboot rp0')
 if '--tcp' in sys.argv:       # it times retransmission; simh's idling stalls the clock
@@ -435,6 +437,14 @@ def main():
     e.expect(rb'login: ')
     con.cmd('user del -r alice', 'deleted alice and /home/alice')
     con.cmd('ls /home; grep alice /etc/passwd /etc/shadow; ls /etc', r'^guest\r*\n(?![^$]*alice)(?![^$]*\.(new|old))')
+    if rlroot and not rl01 and '--rlboot3' not in sys.argv:    # the RP06 in unit 0 is a pack like any other
+        con.cmd('mkfs /dev/rp0', r'rp0: 340414 blocks', 120)
+        con.cmd('mkdir /a; mount /dev/rp0 /a; mount', r'/dev/rp0 on /a, 340414 blocks')
+        con.cmd('echo unit zero > /a/f; df', r'rp0 +170207 .*/a')
+        con.cmd('umount /dev/rp0; mount /dev/rp0 /a; cat /a/f; umount /a', r'^unit zero')
+        con.cmd('fsck /dev/rp0', r'rp0: 2 files.*no problems', 300)
+    elif not rlroot:
+        con.cmd('mkdir /a; mount /dev/rp0 /a; mkfs /dev/rp0; rmdir /a', r'(?s)mount: [^\n]*busy.*rp0[^\n]*busy')
 
     con.send('halt\r')
     con.expect(rb'system halted')

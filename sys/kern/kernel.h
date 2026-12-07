@@ -17,8 +17,10 @@
 #define NRP 8		/* RH70 drives */
 #define NTU 2		/* TU58 cartridges, served by tu58d */
 #define TU0 (NRL + NRK + NRP)	/* first TU58's disk device */
-#define NDISK (NRL + NRK + NRP + NTU)	/* disk devices: 0 rp0, 1-4 rl0-rl3, 5-12 rk0-rk7,
-				 * 13-19 rp1-rp7, 20-21 tu0-tu1 */
+#define RP0 (TU0 + NTU)	/* RP unit 0 when it is not the root */
+#define NDISK (RP0 + 1)	/* disk devices: 0 rp0 as the root, 1-4 rl0-rl3, 5-12 rk0-rk7,
+				 * 13-19 rp1-rp7, 20-21 tu0-tu1, 22 rp0 otherwise */
+#define ISTU(dev) ((dev) >= TU0 && (dev) < RP0)
 #define NPTY (NPROC / 2)	/* each needs a process at both ends */
 #define PTMX 0377	/* minor of /dev/ptmx: any free pty */
 #define PTY0 12		/* minor of ttyp0 */
@@ -27,7 +29,7 @@
 #define PIPSIZ 4096
 #define BLK 512
 #define FSBASE 256	/* disk block of filesystem block 0 */
-#define FSB(dev) ((dev) >= TU0 ? 0 : FSBASE)	/* a cartridge's is its first block: tapes
+#define FSB(dev) (ISTU(dev) ? 0 : FSBASE)	/* a cartridge's is its first block: tapes
 					   from other systems are read as they are */
 #ifndef LINE_HZ
 #define LINE_HZ 60	/* mains frequency; the KW11-L interrupts at it */
