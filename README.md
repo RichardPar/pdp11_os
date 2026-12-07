@@ -12,10 +12,11 @@ programs, a desktop among them, draw on another machine's screen over DECnet.
 
 **It's just for fun.**
 
-It is written for the PDP-11/70 and tested only in simh. Other PDP-11s with
-22-bit addressing and split I/D (the 11/44, and the J-11 machines: 11/53, 11/73,
-11/83, 11/84, 11/93, 11/94) should work too, given the same kinds of devices
-and enough memory, but none has been tried. Models with 18-bit addressing or
+It is written for the PDP-11/70, and tested in simh and on
+PDP2011, the FPGA PDP-11. Other PDP-11s with 22-bit addressing and split I/D
+(the 11/44, and the J-11 machines: 11/53, 11/73, 11/83, 11/84, 11/93, 11/94)
+should work too, given the same kinds of devices and enough memory, but none has
+been tried. Models with 18-bit addressing or
 without split I/D cannot run it.
 
 Every command and its options are in the **[command reference](docs/commands.md)**.
@@ -174,7 +175,8 @@ vectors by making each device interrupt. `init` skips lines that are not fitted.
 
 `make run INI=sim/pdp2011.ini` models PDP2011 (the FPGA PDP-11): no DZ11, and
 the KL11s on `telnet localhost 2312`; press Return for a prompt. On PDP2011
-itself set `have_kl11 => 4`. That has not been tried on real hardware yet.
+itself set `have_kl11 => 4`. It runs on PDP2011 with its root on an RL02, with
+logins on `ttyS1`-`ttyS3`, a TU58 on `ttyS1` at 19200 baud, and the network.
 KL11s have no modem control, so a dropped connection does **not** log you out:
 type `exit` first.
 
@@ -202,8 +204,8 @@ On an RL drive, a pack changed while mounted is refused, never overwritten;
 unmount and mount again. The RK and RP drivers do not notice a change, so
 always unmount first. There is no bad-sector handling. A pack that was not unmounted cleanly is
 refused until `fsck -p /dev/rl0` (or `fsck -y`) has checked and repaired it.
-Tested in simh only. PDP2011 always reports its drives as ready and never
-reports a changed pack, so there the protection above does not work.
+This protection has been tested in simh only. PDP2011 always reports its drives
+as ready and never reports a changed pack, so there it does not work.
 
 ### Booting from an RL02
 
@@ -238,7 +240,8 @@ the drive. A real drive needs a KL11/DL11 line (a DZ11 stops at 19200 baud). sim
 only about 60 characters a second, so under simh a DZ11 line is the practical one for testing:
 `tu58d -l /dev/tty7`. `tu58d -f image0 image1` serves image files instead. `tests/tu58.py` tests both,
 the second against [tu58fs](https://github.com/RichardPar/tu58fs) (`TU58FS=path`, and
-`socat`) joined to a DZ11 line of simh (`attach dz HOST:PORT;notelnet`).
+`socat`) joined to a DZ11 line of simh (`attach dz HOST:PORT;notelnet`). It has also been
+run on PDP2011, on a KL11 line at 19200 baud against tu58fs.
 
 ## Network driver module
 
