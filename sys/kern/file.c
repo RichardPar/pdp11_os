@@ -1,4 +1,7 @@
-/* Open files and pipes. */
+/**
+ * @file file.c
+ * @brief Open files and pipes.
+ */
 #include "kernel.h"
 
 #define MAXIO 30720u	/* counts must fit a positive int */
@@ -8,6 +11,7 @@ static struct pipe pipes[NPIPE];
 u8 selwait, seltimed;
 u16 seldue;
 
+/** @brief Take a free slot from the system file table, zeroed, ref 1.  0 if full. */
 struct file *falloc(void)
 {
 	struct file *f;
@@ -20,6 +24,7 @@ struct file *falloc(void)
 	return 0;
 }
 
+/** @brief Drop a reference; the last one tears down whatever the file was. */
 void fclose(struct file *f)
 {
 	struct pipe *p;
@@ -68,6 +73,10 @@ void fclose(struct file *f)
 	}
 }
 
+/**
+ * @brief Make a pipe: a PIPSIZ ring buffer and a read and a write file.
+ * @return 0, -ENFILE or -ENOMEM
+ */
 int mkpipe(struct file **r, struct file **w)
 {
 	struct pipe *p;
@@ -146,6 +155,11 @@ static int pipewrite(struct pipe *p, u32 pa, u16 n, int nb)
 	return done;
 }
 
+/**
+ * @brief read(2) on any kind of open file.
+ * @param va  user buffer
+ * @return bytes read, 0 at end of file, or -errno
+ */
 int fileread(struct file *f, u16 va, u16 n)
 {
 	u32 pa;
@@ -193,6 +207,7 @@ int fileread(struct file *f, u16 va, u16 n)
 	return r;
 }
 
+/** @brief write(2) on any kind of open file.  See fileread(). */
 int filewrite(struct file *f, u16 va, u16 n)
 {
 	u32 pa;
@@ -241,7 +256,10 @@ int filewrite(struct file *f, u16 va, u16 n)
 	return r;
 }
 
-/* What poll may report for f now.  Called at spl 7. */
+/**
+ * @brief What poll may report for f right now (POLLIN, POLLOUT, ...).
+ * @note  Called at spl 7, so it must not sleep.
+ */
 int filepoll(struct file *f)
 {
 	struct pipe *p;
@@ -269,8 +287,11 @@ int filepoll(struct file *f)
 	return POLLIN | POLLOUT;
 }
 
-/* The wakeup channels that can change what filepoll(f) says, as SELBITs.
- * What is not known to be a waiter gets them all: slower, never stuck. */
+/**
+ * @brief The wakeup channels that can change what filepoll(f) says, as SELBITs.
+ *
+ * What is not known to be a waiter gets them all: slower, never stuck.
+ */
 u16 pollmask(struct file *f)
 {
 	struct pipe *p;

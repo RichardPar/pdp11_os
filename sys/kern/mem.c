@@ -1,4 +1,11 @@
-/* Physical memory: allocator, copy windows, user address translation. */
+/**
+ * @file mem.c
+ * @brief Physical memory: allocator, copy windows, user address translation.
+ *
+ * The kernel only sees 32K of data space, so anything outside it (user
+ * memory, buffer cache, pipes) is reached by pointing a kernel D page at it
+ * for the length of a copy.  Pages 4 and 5 are the windows, see pcopy().
+ */
 #include "kernel.h"
 
 #define KDSA ((volatile u16 *)0172360)
@@ -9,11 +16,16 @@
 #define WDST 0100000u	/* kernel D page 4 */
 #define WSRC 0120000u	/* kernel D page 5 */
 
-/* Free list of click ranges, sorted by address. */
+/* Free list of click ranges (64 bytes each), sorted by address. */
 #define NMAP 128
 static struct { u16 addr, size; } map[NMAP];
 static int nmap;
 
+/**
+ * @brief First-fit allocate n clicks of physical memory.
+ * @return the first click, or 0 if there is no run that long.  Click 0 is
+ *         the vector page so it is never a valid answer.
+ */
 u16 memalloc(u16 n)
 {
 	int i;
@@ -30,6 +42,10 @@ u16 memalloc(u16 n)
 	return 0;
 }
 
+/**
+ * @brief Give clicks back, merging with a free neighbour on either side.
+ * @note  Panics if the map is full; 128 fragments means something leaks.
+ */
 void memfree(u16 a, u16 n)
 {
 	int i, j;
@@ -75,7 +91,14 @@ u32 kpa(const void *p)
 	return CPA(KDSA[va >> 13]) + (va & 017777);
 }
 
-/* The windows are never used by interrupt handlers nor held across sleep. */
+/**
+ * @brief Copy between two physical addresses.
+ *
+ * Maps dst and src through kernel D pages 4 and 5 and copies at most 8128
+ * bytes at a time, so a page offset never carries the copy over the end.
+ * The windows are never used by interrupt handlers nor held across a sleep,
+ * so no locking is needed.
+ */
 void pcopy(u32 dst, u32 src, u32 n)
 {
 	while (n) {
@@ -101,8 +124,13 @@ void pzero(u32 dst, u32 n)
 	}
 }
 
-/* Translate [va, va+n) in the current user D space; 0 if invalid.
- * Data and stack are each physically contiguous. */
+/**
+ * @brief Translate [va, va+n) in the current user D space.
+ * @return physical address, or 0 if the range is not mapped.
+ *
+ * Only two ranges exist: data from 0 up to the break, and the stack page.
+ * Each is physically contiguous, so a single translation covers the lot.
+ */
 u32 upa(u16 va, u16 n)
 {
 	if (va >= USTACK) {
@@ -116,6 +144,7 @@ u32 upa(u16 va, u16 n)
 	return CPA(cur->dclick) + va;
 }
 
+/** @brief Copy n bytes from user va into kernel memory k.  -EFAULT if bad. */
 int copyin(void *k, u16 va, u16 n)
 {
 	u32 pa = upa(va, n);
@@ -125,6 +154,7 @@ int copyin(void *k, u16 va, u16 n)
 	return 0;
 }
 
+/** @brief Copy n bytes from kernel memory k out to user va.  -EFAULT if bad. */
 int copyout(u16 va, const void *k, u16 n)
 {
 	u32 pa = upa(va, n);
@@ -134,8 +164,14 @@ int copyout(u16 va, const void *k, u16 n)
 	return 0;
 }
 
-/* Length of a user string, or -1 if it faults or is not < max.  Each run
- * of physically contiguous bytes is mapped once and scanned. */
+/**
+ * @brief strlen() on a user string.
+ * @param max  the string must be shorter than this
+ * @return the length, or -1 if it faults or runs out of room.
+ *
+ * Each run of physically contiguous bytes is mapped once and scanned,
+ * rather than going through upa() a byte at a time.
+ */
 int ustrlen(u16 va, u16 max)
 {
 	u16 n = 0, a, run, i;
@@ -161,6 +197,7 @@ int ustrlen(u16 va, u16 max)
 	return -1;
 }
 
+/** @brief Copy a user string, with its NUL, into k.  See ustrlen(). */
 int ustr(char *k, u16 va, u16 max)
 {
 	int n = ustrlen(va, max);
@@ -180,7 +217,13 @@ static void seg(volatile u16 *sa, volatile u16 *sd, u16 click, u16 size, u16 acc
 	}
 }
 
-/* Load the user segmentation registers for p. */
+/**
+ * @brief Load the user segmentation registers for p.
+ *
+ * I space gets the (shared, read-only) text, D space the data followed by
+ * the stack page in the last segment.  segown remembers whose map is in the
+ * hardware so a context switch to the same process can skip this.
+ */
 struct proc *segown;
 void usegs(struct proc *p)
 {

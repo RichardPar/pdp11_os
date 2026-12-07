@@ -1,4 +1,11 @@
-/* Buffer cache.  Data lives outside kernel D space; use pcopy. */
+/**
+ * @file bio.c
+ * @brief Buffer cache.
+ *
+ * Data lives outside kernel D space, so use pcopy() on CPA(b->click).
+ * Buffers are found through a small hash on (dev, blk) and recycled with a
+ * clock hand, not an LRU list: B_REF is the "used recently" bit.
+ */
 #include "kernel.h"
 
 #define NHASH 64
@@ -6,6 +13,7 @@ static struct buf buf[NBUF], *hash[NHASH];
 static u8 bufwant;	/* someone waits for any buffer to come free */
 static u8 asyncerr;	/* write-behind failures not yet reported to a flush */
 
+/** @brief Carve the buffers' memory out of the free list.  Call after memfree(). */
 void binit(void)
 {
 	u16 c = memalloc(NBUF * (BLK / 64));
@@ -21,7 +29,7 @@ static void ioerr(struct buf *b, int write)
 	       d >= TU0 ? d - TU0 : !d || d > NRL + NRK ? rpunit(d) : d <= NRL ? d - 1 : d - 1 - NRL, b->blk + FSB(d), write ? "write" : "read");
 }
 
-/* Start I/O on a busy buffer and wait for it. */
+/* Start I/O on a busy buffer and sleep until the driver says it is done. */
 static void bio(struct buf *b, int write)
 {
 	u16 s = spl(0340);
@@ -36,9 +44,13 @@ static void bio(struct buf *b, int write)
 		b->flags &= ~B_DIRTY;
 }
 
-/* A driver calls this when a transfer ends.  A buffer being written back
- * for its eviction (B_WRITE but no longer B_DIRTY) has no one waiting: it is
- * released here.  Any other has a process asleep in bio. */
+/**
+ * @brief Called by a disk driver, at interrupt level, when a transfer ends.
+ *
+ * A buffer being written back for its eviction (B_WRITE but no longer
+ * B_DIRTY) has no one waiting: it is released here.  Any other has a
+ * process asleep in bio().
+ */
 void biodone(struct buf *b)
 {
 	if ((b->flags & (B_WRITE | B_DIRTY)) != B_WRITE) {
@@ -61,6 +73,15 @@ void biodone(struct buf *b)
 	}
 }
 
+/**
+ * @brief Find or claim the buffer for a block, returned busy.
+ *
+ * Does not read anything: the contents are valid only if B_VALID is set.
+ * If a victim has to be flushed first, up to four dirty buffers are started
+ * on their way to disk per call and the scan moves on to the next, so write
+ * behind never makes the caller wait on a single slow write.
+ * May sleep if the buffer is busy or every buffer is.
+ */
 struct buf *getblk(int dev, u32 blk)
 {
 	static int hand;
@@ -113,8 +134,12 @@ again:
 	goto again;
 }
 
-/* After a failed read the buffer is zeroed and badbuf() is true; changes to
- * it are not written back.  The next bread tries again. */
+/**
+ * @brief getblk() and read it in if it is not cached.
+ *
+ * After a failed read the buffer is zeroed and badbuf() is true; changes to
+ * it are not written back.  The next bread tries again.
+ */
 struct buf *bread(int dev, u32 blk)
 {
 	struct buf *b = getblk(dev, blk);
@@ -130,6 +155,7 @@ struct buf *bread(int dev, u32 blk)
 
 int badbuf(struct buf *b) { return (b->flags & (B_ERR | B_VALID)) == B_ERR; }
 
+/** @brief Release a buffer from bread()/getblk() and wake anyone who wanted it. */
 void brelse(struct buf *b)
 {
 	if (badbuf(b))
@@ -145,7 +171,10 @@ void brelse(struct buf *b)
 	}
 }
 
-/* Write back one disk, or all (dev -1).  Returns the number of failures. */
+/**
+ * @brief Write back one disk, or all of them (dev -1), and wait for the drivers.
+ * @return the number of blocks that could not be written.
+ */
 int bflush(int dev)
 {
 	struct buf *b;
@@ -187,7 +216,15 @@ void binval(int dev)
 	}
 }
 
-/* Read or write a disk by byte offset, through the cache. */
+/**
+ * @brief Read or write a raw disk by byte offset, through the cache.
+ * @param pa  physical address of the user's buffer
+ * @return bytes moved, 0 at the end of the disk, or -errno if nothing moved.
+ *
+ * A write of a whole block skips the read it would only overwrite.
+ * Refused with -EBUSY while a filesystem on the disk is mounted, unless
+ * fixable() says it is the fsck case.
+ */
 int rawio(int dev, u32 pa, u32 off, u16 n, int write)
 {
 	u32 size = disksize(dev) << 9, blk;

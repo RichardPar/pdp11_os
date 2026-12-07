@@ -1,5 +1,14 @@
-/* Filesystem.  Layout (blocks relative to FSBASE): superblock, free-block
- * bitmap, inodes (8 per block, inode 1 = root), data. */
+/**
+ * @file fs.c
+ * @brief The filesystem.
+ *
+ * Layout (blocks relative to FSBASE): superblock, free-block bitmap, inodes
+ * (8 per block, inode 1 = root), data.  An inode has 9 direct blocks, one
+ * indirect and one double indirect, which is about 8 MB a file.
+ *
+ * Inodes and directories on a remote mount (dev >= NDISK) are forwarded to
+ * the server in rfs.c.
+ */
 #include "kernel.h"
 
 #define MAGIC 0x50444631UL
@@ -267,6 +276,11 @@ static void bfree(int dev, u32 blk)
 
 /* ---- in-core inodes ---- */
 
+/**
+ * @brief Find an inode in core, or take a free slot for it.
+ * @return the inode, referenced but neither locked nor read (see ilock);
+ *         0 if the table is full.
+ */
 struct inode *iget(int dev, u16 ino)
 {
 	struct inode *ip, *f = 0;
@@ -295,6 +309,7 @@ struct inode *idup(struct inode *ip)
 
 static u32 iblk(int dev, u16 ino) { return fs[dev].itab + ino / IPB; }
 
+/** @brief Lock an inode, reading it from disk the first time.  May sleep. */
 void ilock(struct inode *ip)
 {
 	while (ip->lock) {
@@ -319,6 +334,7 @@ void iunlock(struct inode *ip)
 		wakeup_io(ip);
 }
 
+/** @brief Write the in-core inode back to its block (the buffer is only dirtied). */
 void iupdate(struct inode *ip)
 {
 	if (REMOTE(ip->dev)) {
@@ -328,6 +344,9 @@ void iupdate(struct inode *ip)
 	bput(ip->dev, iblk(ip->dev, ip->ino), ip->ino % IPB * 64, &ip->d, 64);
 }
 
+/**
+ * @brief Drop a reference.  The last one on an unlinked file frees it.
+ */
 void iput(struct inode *ip)
 {
 	if (REMOTE(ip->dev)) {		/* the server keeps or frees the file */
@@ -408,7 +427,11 @@ static u32 slot(struct inode *ip, int i, int alloc)
 	return ip->d.addr[i];
 }
 
-/* Disk block holding file block n; 0 for a hole or (alloc) a full disk. */
+/**
+ * @brief Disk block holding file block n.
+ * @param alloc  allocate it, and any indirect blocks on the way, if missing
+ * @return the block, 0 for a hole, or (with alloc) a full disk
+ */
 static u32 bmap(struct inode *ip, u32 n, int alloc)
 {
 	u32 b;
@@ -464,6 +487,10 @@ void itrunc(struct inode *ip)
 	freeind(ip->dev, old[NDIRECT + 1], 1);
 }
 
+/**
+ * @brief Read from a file into physical memory.  ip is locked.
+ * @return bytes read (short at end of file) or -errno
+ */
 int readi(struct inode *ip, u32 pa, u32 off, u16 n)
 {
 	u16 done = 0, o, k;
@@ -498,6 +525,7 @@ int readi(struct inode *ip, u32 pa, u32 off, u16 n)
 	return done;
 }
 
+/** @brief Write physical memory into a file, growing it.  ip is locked.  See readi(). */
 int writei(struct inode *ip, u32 pa, u32 off, u16 n)
 {
 	u16 done = 0, o, k;
@@ -538,7 +566,11 @@ int writei(struct inode *ip, u32 pa, u32 off, u16 n)
 	return done || !n ? (int)done : err;
 }
 
-/* mode: 4 read, 2 write, 1 execute/search.  0 if allowed. */
+/**
+ * @brief Permission check for the current process.
+ * @param mode  4 read, 2 write, 1 execute/search
+ * @return 0 if allowed, else -EACCES.  Root (euid 0) is always let in.
+ */
 int access(struct inode *ip, int mode)
 {
 	u16 m = ip->d.mode;
@@ -565,6 +597,11 @@ static int nameeq(const char *a, const char *b)
 	return 1;
 }
 
+/**
+ * @brief Find name in directory dp.
+ * @param off  if not 0, set to the entry's byte offset
+ * @return its inode number, or 0
+ */
 u16 dirlookup(struct inode *dp, const char *name, u32 *off)
 {
 	struct dirent de[8];
@@ -640,8 +677,14 @@ struct inode *cross(struct inode *ip)
 	return r;
 }
 
-/* Walk a path.  With name set, stop at the parent and return the last
- * component there.  Result is referenced but not locked. */
+/**
+ * @brief Walk a path (the guts of namei and nameiparent).
+ * @param name  if set, stop at the parent and copy the last component here
+ * @param err   0, or why it returned NULL
+ * @return the inode, referenced but not locked
+ *
+ * Crosses mount points going down (cross) and ".." going up out of one.
+ */
 static struct inode *walk(const char *p, char *name, int *err)
 {
 	char c[DIRSIZ + 1];
@@ -702,6 +745,7 @@ static struct inode *walk(const char *p, char *name, int *err)
 	}
 }
 
+/** @brief Path to inode.  See walk(). */
 struct inode *namei(const char *p, int *err) { return walk(p, 0, err); }
 struct inode *nameiparent(const char *p, char *name, int *err) { return walk(p, name, err); }
 
