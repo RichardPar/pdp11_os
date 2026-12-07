@@ -1,3 +1,7 @@
+/**
+ * @file main.c
+ * @brief Kernel start-up.
+ */
 #include "kernel.h"
 
 /* Entered from low.s with the MMU on, at spl 7, on the scheduler's stack.
@@ -7,7 +11,7 @@ u16 kclicks, topclick;
 u8 rootdev;
 struct machinfo mach;
 
-/* What is fitted, for sysinfo. */
+/* Find out what is fitted, for sysinfo(1).  Every probe() is a bus-error test. */
 static void survey(u16 top)
 {
 	extern char etext[], edata[];
@@ -39,6 +43,11 @@ static void survey(u16 top)
 	mach.hz = HZ;
 }
 
+/**
+ * @brief First C code.  Sets the machine up, makes process 1, never returns.
+ * @param tclicks  size of the kernel text in clicks (from the boot block)
+ * @param dev      disk device the system was booted from
+ */
 void kmain(u16 tclicks, u16 dev);
 void kmain(u16 tclicks, u16 dev)
 {

@@ -1,4 +1,7 @@
-/* Processes: scheduling, sleep/wakeup, signals, fork/exec/exit/wait. */
+/**
+ * @file proc.c
+ * @brief Processes: scheduling, sleep/wakeup, signals, fork/exec/exit/wait.
+ */
 #include "kernel.h"
 
 #define KDSA6 (*(volatile u16 *)0172374)
@@ -16,7 +19,13 @@ static struct proc *only;	/* at halt: the one process still run */
 
 /* ---- scheduling ---- */
 
-/* Give up the CPU; the caller has already set cur->state. */
+/**
+ * @brief Give up the CPU; the caller has already set cur->state.
+ *
+ * Switches to the scheduler's stack, so it returns when something has made
+ * this process runnable again and the scheduler has picked it.  The FP11
+ * state, if there is one, is saved and restored around the switch.
+ */
 void sched(void)
 {
 	u16 s = spl(0340);
@@ -28,6 +37,13 @@ void sched(void)
 	spl(s);
 }
 
+/**
+ * @brief The scheduler loop.  Runs on its own stack and never returns.
+ *
+ * Picks the runnable process with the lowest pri + nice.  Ties go round
+ * robin: the scan starts after whoever ran last.  When nothing is runnable
+ * the CPU waits for an interrupt.
+ */
 void scheduler(void)
 {
 	static int rr;
@@ -64,7 +80,14 @@ void scheduler(void)
 	}
 }
 
-/* Returns -1 if interruptible and a signal is pending. */
+/**
+ * @brief Sleep on a channel until wakeup(chan).
+ * @param chan  any address; only compared, never dereferenced
+ * @param intr  non-zero if a signal may cut the sleep short
+ * @return 0 normally, -1 if interrupted by a signal (intr only)
+ *
+ * Callers loop and recheck their condition; a wakeup only means "look again".
+ */
 int sleep(const void *chan, int intr)
 {
 	u16 s = spl(0340);
@@ -106,11 +129,20 @@ static void wake(const void *chan, int polled)
 	spl(s);
 }
 
+/** @brief Wake everything asleep on chan, and pollers whose mask has it. */
 void wakeup(const void *chan) { wake(chan, 1); }
+/** @brief wakeup() for disk and buffer events; pollers cannot be waiting on those. */
 void wakeup_io(const void *chan) { wake(chan, 0); }
 
 /* ---- signals ---- */
 
+/**
+ * @brief Post a signal to a process.
+ *
+ * Ignored signals are dropped here rather than at delivery, except SIGKILL,
+ * and init never dies from one it has not caught.  An interruptible sleeper
+ * is made runnable so it notices.
+ */
 void psignal(struct proc *p, int sig)
 {
 	u16 s;
@@ -130,6 +162,7 @@ void psignal(struct proc *p, int sig)
 	spl(s);
 }
 
+/** @brief psignal() to every process in a process group. */
 void pgsignal(u16 pgrp, int sig)
 {
 	struct proc *p;
@@ -144,7 +177,13 @@ int issig(void)
 	return cur->sigpend != 0;
 }
 
-/* Deliver pending signals on the way back to user mode. */
+/**
+ * @brief Deliver pending signals on the way back to user mode.
+ *
+ * A caught signal pushes three words (signo, pc, ps) on the user stack and
+ * points the frame at the handler; the handler returns through them.
+ * A default action is exit(sig), so the wait status is the signal number.
+ */
 void dosig(struct frame *f)
 {
 	int sig;
@@ -180,9 +219,14 @@ int nlive(void)
 	return n;
 }
 
-/* Before halting: kill everything but init, and stop init between system
- * calls.  A process whose last sleep was interruptible is not in the middle
- * of changing a disk.  0 if something is still busy after 10 seconds. */
+/**
+ * @brief Before halting: kill everything but init, and stop init between
+ *        system calls.
+ * @return 1 when quiet, 0 if something is still busy after 10 seconds.
+ *
+ * A process whose last sleep was interruptible is not in the middle of
+ * changing a disk.
+ */
 int quiesce(void)
 {
 	struct proc *p;
@@ -221,7 +265,6 @@ static void textfree(struct text *t)
 	}
 }
 
-/* Find or load the shared text of locked inode ip. */
 /* readi of a whole program segment, which may be larger than an int. */
 static int readall(struct inode *ip, u32 pa, u32 off, u16 n)
 {
@@ -237,6 +280,7 @@ static int readall(struct inode *ip, u32 pa, u32 off, u16 n)
 	return 0;
 }
 
+/* Find or load the shared text of locked inode ip. */
 static struct text *textget(struct inode *ip, u16 size, int *err)
 {
 	struct text *t, *f = 0;
@@ -299,7 +343,8 @@ again:
 	return p;
 }
 
-/* Build the new kernel stack: user frame on top, switch context below. */
+/* Build the new kernel stack: user frame on top, switch context below, so the
+ * first swtch() into p "returns" to forkret and then out to user mode. */
 static void kstart(struct proc *p, struct frame *f)
 {
 	u16 ctx[5];
@@ -313,6 +358,10 @@ static void kstart(struct proc *p, struct frame *f)
 	p->ksp = KTOP - sizeof *f - sizeof ctx;
 }
 
+/**
+ * @brief fork(2).  The child gets copies of data and stack, and shares text.
+ * @return the child's pid; in the child it comes back as 0.
+ */
 int fork(struct frame *f)
 {
 	struct proc *p = halting ? 0 : palloc();
@@ -419,7 +468,14 @@ static int hashbang(struct inode *ip, char *line, char **av)
 	return 2;
 }
 
-/* uenvp is 0 for the old call without an environment. */
+/**
+ * @brief execve(2): replace the current image.
+ * @param uenvp  user address of the environment, 0 for the old two-argument call
+ *
+ * Understands the a.out header and "#!" scripts (one level; see hashbang()).
+ * The old image is only thrown away once the new one is built, so a failure
+ * leaves the caller intact.
+ */
 int exec(struct frame *f, u16 upath, u16 uargv, u16 uenvp)
 {
 	char path[128], line[64], *extra[3];
@@ -557,6 +613,7 @@ bad:
 	return err;
 }
 
+/** @brief Move the break to end, reallocating the data segment (sbrk/brk). */
 int setbrk(u16 end)
 {
 	u16 n = CLICKS(end), c, k;
@@ -577,6 +634,12 @@ int setbrk(u16 end)
 	return 0;
 }
 
+/**
+ * @brief Terminate the current process.  Does not return.
+ *
+ * Frees what it can now; the kernel stack and slot stay until the parent
+ * waits.  Orphans are handed to init.
+ */
 void exit(u16 status)
 {
 	struct proc *p;
@@ -610,6 +673,7 @@ void exit(u16 status)
 	panic("zombie ran");
 }
 
+/** @brief wait(2): reap a zombie child.  -ECHILD with none, -EINTR on a signal. */
 int wait(u16 ustatus)
 {
 	struct proc *p;
@@ -637,7 +701,8 @@ int wait(u16 ustatus)
 	}
 }
 
-/* Process 1 starts as a hand-assembled stub that execs /etc/init. */
+/* Process 1 starts as a hand-assembled stub that execs /etc/init: there is no
+ * filesystem to load it from yet when it is made. */
 static const u16 icode[] = {
 	0012700, 10,		/* mov $SYS_exec, r0 */
 	0104400,		/* trap 0 */

@@ -1,3 +1,7 @@
+/**
+ * @file trap.c
+ * @brief Clock tick and the common trap entry.
+ */
 #include "kernel.h"
 
 u32 now, uptime;
@@ -7,6 +11,13 @@ static u8 slice;		/* ticks into the scheduling slice */
 
 void trap(struct frame *);
 
+/**
+ * @brief The KW11-L line clock interrupt, HZ times a second.
+ *
+ * Drives timed polls, CPU accounting, the 100 ms scheduling slice, the
+ * one-second housekeeping (now, alarms, DZ11 polling) and the pri bump for
+ * a process that ran its whole slice.
+ */
 void clock(struct frame *f)
 {
 	struct proc *p;
@@ -38,6 +49,16 @@ void clock(struct frame *f)
 	}
 }
 
+/**
+ * @brief Everything the vectors in low.s funnel into.
+ * @param f  registers as pushed on entry; f->no is the vector
+ *
+ * Device interrupts are dispatched here, as are system calls (034) and
+ * faults.  Faults in user mode become signals; in kernel mode they panic,
+ * unless probe() or fpprobe() armed nofault to find out whether a device
+ * or an FPU is fitted.  On the way out to user mode pending signals are
+ * delivered and, if the slice is up, the CPU is given away.
+ */
 void trap(struct frame *f)
 {
 	int user = (f->ps & 0140000) != 0, sig = 0;
