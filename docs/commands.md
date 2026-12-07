@@ -9,7 +9,7 @@ failure. Commands marked *(root)* refuse other users or need root's files.
 | [The shell](#the-shell) | `sh` and its builtins |
 | [Files and directories](#files-and-directories) | `ls cat cp mv ln rm mkdir rmdir chmod chown pwd find more` |
 | [Text](#text) | `echo grep sort uniq head tail cut tr wc expr test [` |
-| [Processes and the system](#processes-and-the-system) | `ps kill nice sleep date sysinfo mem who whoami id env sync halt` |
+| [Processes and the system](#processes-and-the-system) | `ps kill nice nohup sleep date sysinfo mem who whoami id env sync halt` |
 | [Users and logins](#users-and-logins) | `user passwd su edit login getty init` |
 | [Disks](#disks) | `mount umount df mkfs fsck` |
 | [Network hardware](#network-hardware) | `modload modunload lsmod ether` |
@@ -32,7 +32,7 @@ Alphabetically: [`[`](#test), [`cat`](#cat), [`cctest`](#test-programs),
 [`modload`](#modload-modunload-lsmod),
 [`modunload`](#modload-modunload-lsmod), [`more`](#more),
 [`mount`](#mount), [`mv`](#cp-mv), [`nc`](#nc), [`ncp`](#ncp),
-[`netd`](#netd), [`nice`](#nice), [`ntpdate`](#ntpdate), [`passwd`](#passwd), [`ping`](#ping),
+[`netd`](#netd), [`nice`](#nice), [`nohup`](#nohup), [`ntpdate`](#ntpdate), [`passwd`](#passwd), [`ping`](#ping),
 [`ps`](#ps), [`pwd`](#pwd), [`rm`](#rm), [`rmdir`](#mkdir-rmdir),
 [`sethost`](#sethost), [`sh`](#the-shell), [`sleep`](#sleep), [`sort`](#sort),
 [`stress`](#test-programs), [`su`](#su), [`sync`](#sync),
@@ -235,6 +235,14 @@ Run a command at a lower priority: `inc` (default 4) is added to the process's
 nice value, which runs from 0 (normal) to 7. A process with a higher value
 only runs when nothing with a lower one wants the CPU. Only root may give a
 negative `inc`. With no command, print the current value. See nice(2).
+
+### nohup
+`nohup command [arg ...]`
+Run a command detached from the terminal, so that it stays alive when the
+session that started it ends. It gets a session of its own (no controlling
+terminal), ignores hangup, reads from `/dev/null`, and writes to `nohup.out` in
+the current directory if its output was a terminal. It does not wait: write
+`nohup xdesk -d PNW::0 &` to get the prompt back. Stop it with `kill`.
 
 ### sleep
 `sleep seconds`
