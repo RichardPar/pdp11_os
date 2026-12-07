@@ -24,10 +24,8 @@ int main(void)
 	row("system");
 	printf("%s release %s on %s, host %s\n", u.sysname, u.release, u.machine, u.nodename);
 	row("cpu");
-	if (m.cpu == M_1170)
-		printf("PDP-11/70 (system ID %06o)", m.sysid);
-	else if (m.cpu == M_J11)
-		printf("J-11 (PDP-11/73, 83, 84, 93 or 94)");
+	if (m.model)
+		printf("11/%d", m.model);
 	else
 		printf("PDP-11 with 22-bit memory management");
 	printf(", split I/D\n");
