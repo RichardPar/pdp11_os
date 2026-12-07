@@ -825,4 +825,6 @@ test suite. `cctest` checks the compiler for the code-generation bugs that
 `send` writes `count` bytes running 1, 2, ... 255, 0, 1; `recv` reads them and
 reports what is missing, where, and how the reading went in time. Start `recv`
 first. `delay` makes it wait that many seconds before reading.
-`tools/serseq-linux.c` is the same program for the machine at the other end.
+`tools/serseq-linux.c` is the program for a Linux machine at the other end;
+there the optional fourth argument is the speed, as in
+`serseq send /dev/ttyS1 10000 19200`.
