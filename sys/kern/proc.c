@@ -673,8 +673,11 @@ void exit(u16 status)
 	panic("zombie ran");
 }
 
-/** @brief wait(2): reap a zombie child.  -ECHILD with none, -EINTR on a signal. */
-int wait(u16 ustatus)
+/**
+ * @brief wait(2): reap a zombie child.  -ECHILD with none, -EINTR on a signal.
+ * @param nohang  return 0 at once if there are children but none has exited
+ */
+int wait(u16 ustatus, int nohang)
 {
 	struct proc *p;
 	int kids, pid;
@@ -696,6 +699,8 @@ int wait(u16 ustatus)
 		}
 		if (!kids)
 			return -ECHILD;
+		if (nohang)
+			return 0;
 		if (sleep(cur, 1) < 0)
 			return -EINTR;
 	}

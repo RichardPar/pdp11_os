@@ -334,6 +334,19 @@ static int write(u32 from, u16 n)
 
 	if (n < 14 || n > MAXFRAME)
 		return -EINVAL;
+	/* A frame the card has not finished with still owns its buffer: wait
+	 * for it, or refuse, rather than write over it. */
+	for (i = 0; i < 10; i++) {
+		get(d, at, 8);
+		if (!(d[2] & OWN))
+			break;
+		for (k = 0; k < 2000; k++)
+			get(d, at, 8);
+	}
+	if (d[2] & OWN) {
+		nerr++;
+		return -EIO;
+	}
 	pzero(pa + TXB + txn * BUFSZ, 60);
 	pcopy(pa + TXB + txn * BUFSZ, from, n);
 	pcopy(pa + TXB + txn * BUFSZ + 6, kpa(mac), 6);

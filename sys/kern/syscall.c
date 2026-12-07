@@ -29,7 +29,8 @@ static int owner(struct inode *ip)
 
 static long s_exit(u16 *a) { exit((a[0] & 0377) << 8); }
 static long s_fork(u16 *a) { (void)a; return fork(FRAME); }
-static long s_wait(u16 *a) { return wait(a[0]); }
+static long s_wait(u16 *a) { return wait(a[0], 0); }
+static long s_waitnb(u16 *a) { return wait(a[0], 1); }
 static long s_exec(u16 *a) { return exec(FRAME, a[0], a[1], 0); }
 static long s_execve(u16 *a) { return exec(FRAME, a[0], a[1], a[2]); }
 static long s_brk(u16 *a) { return setbrk(a[0]); }
@@ -977,6 +978,7 @@ static long (*const sysent[NSYSCALL])(u16 *) = {
 	s_getmem, s_mount, s_umount, s_getmnt,
 	s_execve, s_getdf, s_modload, s_modunload, s_getmod,
 	s_kpoll, s_fcntl, s_sock, s_clock, s_machinfo, s_rfsmount, s_nice,
+	s_waitnb,
 };
 
 void syscall(struct frame *f)

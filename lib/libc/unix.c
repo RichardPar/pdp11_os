@@ -180,10 +180,6 @@ static struct { int pid, st; } kept[4];
 pid_t waitpid(pid_t pid, int *st, int opt)
 {
 	int i, w, s;
-	if (opt & WNOHANG) {	/* not kept by the kernel: say none is done */
-		errno = 0;
-		return 0;
-	}
 	for (i = 0; i < 4; i++)
 		if (kept[i].pid && (pid <= 0 || kept[i].pid == pid)) {
 			w = kept[i].pid;
@@ -193,7 +189,10 @@ pid_t waitpid(pid_t pid, int *st, int opt)
 			return w;
 		}
 	for (;;) {
-		if ((w = wait(&s)) < 0 || pid <= 0 || w == pid) {
+		w = opt & WNOHANG ? waitnb(&s) : wait(&s);
+		if (w <= 0 && opt & WNOHANG)	/* children, but none has finished */
+			return w;
+		if (w < 0 || pid <= 0 || w == pid) {
 			if (st && w >= 0)
 				*st = s;
 			return w;

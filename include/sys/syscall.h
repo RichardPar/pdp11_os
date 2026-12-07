@@ -59,4 +59,5 @@
 #define SYS_machinfo 58	/* (struct machinfo *) */
 #define SYS_rfsmount 59	/* (dir, from): the server's channel */
 #define SYS_nice 60	/* (inc): returns the new value, 0 to 7 */
-#define NSYSCALL 61
+#define SYS_waitnb 61	/* (int *status): wait() that returns 0 at once if no child has exited */
+#define NSYSCALL 62

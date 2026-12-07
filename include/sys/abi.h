@@ -112,6 +112,7 @@ struct machinfo {	/* what the kernel found at boot: sysinfo */
 	u8 cpu;		/* M_* */
 	u8 fpu;		/* an FP11 */
 	u16 sysid;	/* the system ID register, if any */
+	u8 model;	/* 70, 73, 84, 93, 94: the 11/xx, or 0 if not known */
 	u16 mem;	/* KB */
 	u16 ktext, kdata;	/* kernel, bytes */
 	u16 dev;	/* D_* */

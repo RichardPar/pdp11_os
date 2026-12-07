@@ -27,9 +27,13 @@ static void survey(u16 top)
 	if (probe((u16 *)0177764) && probe((u16 *)0177740)) {
 		mach.cpu = M_1170;
 		mach.sysid = *(volatile u16 *)0177764;
-	} else if (probe((u16 *)0177750))
+		mach.model = 70;
+	} else if (probe((u16 *)0177750)) {
+		static const u8 kdj[] = { 0, 73, 84, 0, 93, 94 };	/* by bits 7:4 of the maintenance register */
+		u16 t = *(volatile u16 *)0177750 >> 4 & 15;
 		mach.cpu = M_J11;
-	else
+		mach.model = t < sizeof kdj ? kdj[t] : 0;
+	} else
 		mach.cpu = M_OTHER;
 	mach.fpu = fpprobe();
 	mach.mem = top >> 4;
@@ -62,6 +66,8 @@ void kmain(u16 tclicks, u16 dev)
 	memfree(first, top - first);
 	printf("mem %lu KB\n", (u32)top >> 4);
 	survey(top);
+	if (mach.model)
+		printf("cpu 11/%d\n", mach.model);
 	binit();
 	rpinit();
 	rlinit();

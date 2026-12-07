@@ -62,12 +62,20 @@ con.send('root\r')
 con.expect(rb'Password: ')
 con.send('root\r')
 con.expect(rb'# $')
+con.cmd('sysinfo', r'cpu +11/70, split I/D')
 con.cmd('nice', r'nice: 0')
 con.cmd('nice -n 3 nice', r'nice: 3')
 con.cmd('nice nice', r'nice: 4')                                # the default increment
 con.cmd('nice -n 20 nice', r'nice: 7')                          # clamped
 con.cmd('nice -n 5 nice -n -2 nice', r'nice: 3')                # root may lower it
 con.cmd('nice -n 3 sh -c "nice; nice -n 2 nice"', r'(?s)nice: 3.*nice: 5')   # inherited, adds up
+out = con.cmd('cd /tmp; nohup sh -c "echo hi; ps | grep -c nohup" ; cat nohup.out')
+check('nohup: output goes to nohup.out', 'hi' in out, out)
+con.cmd('nohup nosuchcmd; cat nohup.out', r'nosuchcmd')
+out = con.cmd('nohup sleep 30 & sleep 1; ps | grep sleep')
+check('nohup: detached from the terminal', re.search(r'root\s+-\s+S.*sleep', out), out)
+con.cmd('kill $!', None)
+con.cmd('rm -f nohup.out; cd /')
 con.cmd('su guest', None)
 out = con.cmd('nice -n 5 nice -n -1 nice')
 check('guest cannot lower nice', 'nice: 4' not in out and 'nice: 5' not in out, out)

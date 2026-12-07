@@ -1497,7 +1497,7 @@ def socktest():
     con = sim = Console()
     con.login('root', 'root')
     con.expect(rb'# $')
-    con.cmd('sysinfo', r'cpu +PDP-11/70(?s:.*)fpu +FP11(?s:.*)memory +4088 KB(?s:.*)DZ11 \(8 lines\)(?s:.*)network +DELUA')
+    con.cmd('sysinfo', r'cpu +11/70, split I/D(?s:.*)fpu +FP11(?s:.*)memory +4088 KB(?s:.*)DZ11 \(8 lines\)(?s:.*)network +DELUA')
     con.cmd('modload /lib/xu.mod && netd; ifconfig', r'eth0: up\r*\n +inet 10\.0\.2\.15 netmask 255\.255\.255\.0 gw 10\.0\.2\.2')
     con.cmd('date 199001010000; ntpdate -q 10.0.2.2:%d' % u.getsockname()[1], r'offset \d{6,} s\r*\n$', timeout=20)
     con.cmd('ntpdate 10.0.2.2:%d; date' % u.getsockname()[1], r'clock set\r*\n.* %d ' % time.gmtime().tm_year, timeout=20)
