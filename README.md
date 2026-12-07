@@ -12,6 +12,8 @@ programs, a desktop among them, draw on another machine's screen over DECnet.
 
 **It's just for fun.**
 
+This project is an AI-assisted creation.
+
 It is written for the PDP-11/70, and tested in simh and on
 PDP2011, the FPGA PDP-11. Other PDP-11s with 22-bit addressing and split I/D
 (the 11/44, and the J-11 machines: 11/53, 11/73, 11/83, 11/84, 11/93, 11/94)
