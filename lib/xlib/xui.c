@@ -1,4 +1,8 @@
-/* See <xui.h>. */
+/**
+ * @file xui.c
+ * @brief A few widgets on top of xlib, for the programs that want buttons
+ *        and a scrollbar.  See <xui.h>.
+ */
 #include <xui.h>
 
 struct xdisplay ui_d;
@@ -12,6 +16,10 @@ static const unsigned rgb[NCOLOR][3] = {
 	{ 0x21, 0x18, 0x24 },
 };
 
+/**
+ * @brief Open the display and the one window, with the palette and a 6x13 font.
+ * @param display  "NODE::n", or 0 for $DISPLAY; exits with a message if neither
+ */
 void ui_open(const char *display, const char *title, int w, int h)
 {
 	int i;
@@ -38,6 +46,12 @@ void ui_fill(int c, int x, int y, int w, int h)
 	xfill(&ui_d, ui_win, gc, x, y, w, h);
 }
 
+/**
+ * @brief Draw s in a field exactly width characters wide.
+ *
+ * Padded with blanks, cut if too long, and anything unprintable shown as ?,
+ * so a field always repaints what was there before.
+ */
 void ui_say(int fg, int bg, int x, int y, int width, const char *s)
 {
 	char b[UI_COLS];
@@ -58,6 +72,7 @@ void ui_say(int fg, int bg, int x, int y, int width, const char *s)
 
 #define BX(i) (6 + (i) * (UI_BW + 3))
 
+/** @brief Draw the toolbar: a row of n buttons, each labelled and centred. */
 void ui_buttons(const char *const *names, int n, int width)
 {
 	int i;
@@ -71,6 +86,7 @@ void ui_buttons(const char *const *names, int n, int width)
 	}
 }
 
+/** @brief Which toolbar button, if any, is under a click at x,y.  -1 for none. */
 int ui_button(int x, int y, int n)
 {
 	int i;
@@ -83,6 +99,14 @@ int ui_button(int x, int y, int n)
 	return -1;
 }
 
+/**
+ * @brief Draw a vertical scrollbar.
+ * @param first  index of the top line shown
+ * @param page   lines that fit
+ * @param all    lines there are
+ *
+ * The thumb is never shorter than 12 pixels so it can still be grabbed.
+ */
 void ui_scrollbar(int x, int y, int h, long first, int page, long all)
 {
 	int at = 0, len = h;
