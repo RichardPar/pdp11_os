@@ -164,7 +164,7 @@ int issig(void);
 void dosig(struct frame *);
 int fork(struct frame *);
 void exit(u16 status) __attribute__((noreturn));
-int wait(u16 ustatus);
+int wait(u16 ustatus, int nohang);
 int exec(struct frame *, u16 path, u16 argv, u16 envp);
 int setbrk(u16);
 void procinfo(struct minfo *);
