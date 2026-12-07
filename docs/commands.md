@@ -16,7 +16,7 @@ failure. Commands marked *(root)* refuse other users or need root's files.
 | [TCP/IP](#tcpip) | `netd telnetd httpd ifconfig ping host ntpdate nc` |
 | [DECnet](#decnet) | `dnetd nmld ncp loop dndir dntype dncopy dndel dnrename sethost ctermd fald` |
 | [X programs](#x-programs) | `xclock xdesk xedit xfilemanager xfract xterm xviewer` |
-| [Test programs](#test-programs) | `stress cctest` |
+| [Test programs](#test-programs) | `stress cctest serseq` |
 
 Alphabetically: [`[`](#test), [`cat`](#cat), [`cctest`](#test-programs),
 [`chmod`](#chmod), [`chown`](#chown), [`cp`](#cp-mv), [`cut`](#cut),
@@ -34,7 +34,7 @@ Alphabetically: [`[`](#test), [`cat`](#cat), [`cctest`](#test-programs),
 [`mount`](#mount), [`mv`](#cp-mv), [`nc`](#nc), [`ncp`](#ncp),
 [`netd`](#netd), [`nice`](#nice), [`nohup`](#nohup), [`ntpdate`](#ntpdate), [`passwd`](#passwd), [`ping`](#ping),
 [`ps`](#ps), [`pwd`](#pwd), [`rm`](#rm), [`rmdir`](#mkdir-rmdir),
-[`sethost`](#sethost), [`sh`](#the-shell), [`sleep`](#sleep), [`sort`](#sort),
+[`serseq`](#test-programs), [`sethost`](#sethost), [`sh`](#the-shell), [`sleep`](#sleep), [`sort`](#sort),
 [`stress`](#test-programs), [`su`](#su), [`sync`](#sync),
 [`sysinfo`](#sysinfo), [`tail`](#head-tail), [`telnetd`](#telnetd), [`httpd`](#httpd),
 [`test`](#test), [`tr`](#tr), [`umount`](#umount), [`uniq`](#uniq),
@@ -820,3 +820,9 @@ console, a serial line or a telnet window) and need no FPU.
 `stress` exercises the kernel (fork, pipes, files, memory, faults) for the
 test suite. `cctest` checks the compiler for the code-generation bugs that
 `tools/patches/` fixes; its output must match the host build's.
+
+`serseq send|recv line count [delay]` tests a serial line for lost characters.
+`send` writes `count` bytes running 1, 2, ... 255, 0, 1; `recv` reads them and
+reports what is missing, where, and how the reading went in time. Start `recv`
+first. `delay` makes it wait that many seconds before reading.
+`tools/serseq-linux.c` is the same program for the machine at the other end.
