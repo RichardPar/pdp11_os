@@ -3,6 +3,7 @@
 
 #define QSZ 256			/* u8 indices wrap naturally */
 #define EOT 4
+#define T_LATE 0x8000		/* in flags: input waiting for ttytick */
 
 struct tty {
 	u8 ir, ic, iw;		/* read, committed, write */
@@ -74,6 +75,34 @@ static void rubout(int m)
 	t->iw--;
 }
 
+/* Can terminal m take another character without dropping it?  A cooked line
+ * always says so: ^C must get through, and a line too long is cut. */
+int ttyroom(int m)
+{
+	struct tty *t = &tty[m];
+	return !(t->flags & T_RAW) || (u8)(t->iw - t->ir) < QSZ - 2;
+}
+
+/* A raw line without echo takes up to n characters at once, as many as there
+ * is room for: how many.  -1: the line wants them one at a time.  At spl 7. */
+int ttyfill(int m, const volatile u8 *p, int n)
+{
+	struct tty *t = &tty[m];
+	int room = QSZ - 2 - (u8)(t->iw - t->ir), k;
+
+	if ((t->flags & (T_RAW | T_ECHO)) != T_RAW || !t->carrier)
+		return -1;
+	if (n > room)
+		n = room < 0 ? 0 : room;
+	for (k = 0; k < n; k++)
+		lq[m][0][t->iw++] = p[k];
+	if (n) {
+		t->ic = t->iw;
+		t->flags |= T_LATE;
+	}
+	return n;
+}
+
 /* A received character, at interrupt level. */
 void ttyinput(int m, int c)
 {
@@ -126,8 +155,26 @@ void ttyinput(int m, int c)
 		echo(m, c);
 	if (raw || c == '\n' || c == EOT) {
 		t->ic = t->iw;
-		wakeup(&t->ir);
+		/* A raw serial line: leave the reader asleep until ttywake(),
+		 * except once as the queue reaches half full.  Waking it for
+		 * every character costs more than a KL11, which holds only
+		 * one, can wait. */
+		if (raw && m < PTY0 && (u8)(t->iw - t->ir) != QSZ / 2)
+			t->flags |= T_LATE;
+		else
+			wakeup(&t->ir);
 	}
+}
+
+/* Every clock tick: wake the readers that ttyinput() left asleep. */
+void ttywake(void)
+{
+	struct tty *t;
+	for (t = tty; t < tty + PTY0; t++)
+		if (t->flags & T_LATE) {
+			t->flags &= ~T_LATE;
+			wakeup(&t->ir);
+		}
 }
 
 /* Next output character for the driver, or -1. */
@@ -150,6 +197,8 @@ void ttyhup(int m)
 	t->pgrp = 0;
 	t->gen++;		/* stale descriptors stop working */
 	t->ir = t->ic = t->iw;
+	if (!m || (m > 8 && m < PTY0))
+		klflush(m ? m - 8 : 0);
 	if (!t->carrier)		/* else let pending output drain */
 		t->or = t->ow;
 	t->stopped = 0;
@@ -247,6 +296,8 @@ int ttyread(int m, struct file *f, u32 pa, u16 n)
 		if (c == '\n' && !(t->flags & T_RAW))
 			break;
 	}
+	if (m < PTY0)
+		klkick();	/* there is room now for what waited */
 	spl(s);
 	if (k)
 		pcopy(pa + done, kpa(b), k);
@@ -307,7 +358,6 @@ int ttypoll(int m, struct file *f)
 
 int ttyctl(int m, int set, u16 flags)
 {
-	static u8 b[QSZ];
 	struct tty *t = &tty[m];
 	u16 s, i, n;
 
@@ -316,20 +366,19 @@ int ttyctl(int m, int set, u16 flags)
 	if (set) {
 		s = spl(0340);
 		n = t->flags & T_RAW && !(flags & T_RAW) ? (u8)(t->iw - t->ir) : 0;
-		for (i = 0; i < n; i++)
-			b[i] = IQ(t, t->ir + i);
-		t->flags = flags & (T_ECHO | T_RAW | T_CRMOD);
+		t->flags = (flags & (T_ECHO | T_RAW | T_CRMOD)) | (t->flags & T_LATE);
 		/* Back to cooked: what was typed ahead in raw mode, and not read,
 		 * goes through again as if typed now, so a CR ends a line.  Other
 		 * changes keep the queue as it is. */
-		if (n) {
+		if (n) {	/* in place: it never grows on the way */
 			t->iw = t->ic = t->ir;
-			for (i = 0; i < n; i++)
-				ttyinput(m, b[i]);
+			for (i = t->ir; n; n--)
+				ttyinput(m, IQ(t, i++));
 		}
+		klkick();
 		spl(s);
 	}
-	return t->flags;
+	return t->flags & ~T_LATE;
 }
 
 /* ---- pseudo-terminals: ttyp0 and up, the other end held by a program

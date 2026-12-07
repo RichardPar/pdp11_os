@@ -52,6 +52,7 @@ void scheduler(void)
 	schedseg = KDSA6;
 	for (;;) {
 		spl(0340);
+		resched = 0;
 		/* The runnable process with the lowest pri + nice; those equal
 		 * take turns, the scan starting after the last one run. */
 		for (best = -1, bp = 99, i = 0; i < nproc_hi; i++) {
@@ -66,12 +67,18 @@ void scheduler(void)
 		}
 		if (best < 0) {
 			spl(0);
-			cpuwait();
+			/* Only wake() or psignal() can change the answer, and
+			 * both set resched.  Scanning again after every other
+			 * interrupt would keep the next one waiting: long
+			 * enough for a KL11 to lose a character.  One that
+			 * gets in just before the wait is seen at the next
+			 * tick. */
+			while (!resched)
+				cpuwait();
 			continue;
 		}
 		rr = best;
 		cur = &proc[rr];
-		resched = 0;
 		if (segown != cur)
 			usegs(cur);
 		swtch(&schedsp, cur->ksp, cur->kstk - KSTKCL);

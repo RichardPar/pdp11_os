@@ -24,6 +24,8 @@ void clock(struct frame *f)
 
 	if (!++ticks)
 		tickhi++;
+	kltick();
+	ttywake();
 	if (seltimed && (int)(ticks - seldue) >= 0) {
 		seltimed = 0;
 		wakeup(&selwait);
@@ -33,6 +35,11 @@ void clock(struct frame *f)
 	if (++slice >= HZ / 10) {	/* a tenth of a second each */
 		slice = 0;
 		resched = 1;
+		/* Those kept waiting come back up, or one that pri 0
+		 * processes keep passing over would never run again. */
+		for (p = proc; p < proc + nproc_hi; p++)
+			if (p->state == P_RUN && p != cur && p->pri)
+				p->pri--;
 		if (cur && f->ps & 0140000 && cur->pri < 3)
 			cur->pri++;	/* it used its whole slice */
 	}
@@ -67,6 +74,7 @@ void trap(struct frame *f)
 	case 0100: clock(f); break;
 	case 060: klrint(0); break;
 	case 064: klxint(0); break;
+	case 0240: klsoft(); break;
 	case 0120: modintr(); break;
 	case 0160: rlintr(); break;
 	case 0220: rkintr(); break;
