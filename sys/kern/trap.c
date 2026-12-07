@@ -33,6 +33,11 @@ void clock(struct frame *f)
 	if (++slice >= HZ / 10) {	/* a tenth of a second each */
 		slice = 0;
 		resched = 1;
+		/* Those kept waiting come back up, or one that pri 0
+		 * processes keep passing over would never run again. */
+		for (p = proc; p < proc + nproc_hi; p++)
+			if (p->state == P_RUN && p != cur && p->pri)
+				p->pri--;
 		if (cur && f->ps & 0140000 && cur->pri < 3)
 			cur->pri++;	/* it used its whole slice */
 	}
