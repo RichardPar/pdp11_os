@@ -1,6 +1,11 @@
-/* The X11 protocol, as much of it as <xlib.h> offers.  We ask for the least
- * significant byte first, but a long here is two words, high word first,
- * so every field is stored and fetched a byte at a time. */
+/**
+ * @file xlib.c
+ * @brief The X11 protocol, as much of it as <xlib.h> offers.
+ *
+ * We ask for the least significant byte first, but a long here is two
+ * words, high word first, so every field is stored and fetched a byte at
+ * a time (p16, p32, g16, g32).
+ */
 #include <xlib.h>
 #include <poll.h>
 #include <sys/socket.h>
@@ -13,6 +18,7 @@ static int nout;
 static XID wm_protocols, wm_delete;
 static u16 keys[256][2];		/* unshifted and shifted, low 16 bits */
 
+/* Say why and give up: a lost display cannot be recovered. */
 static void die(const char *why)
 {
 	fprintf(stderr, "X: %s\n", why);
@@ -24,6 +30,7 @@ static void p32(u8 *p, XID v) { p16(p, (unsigned)v); p16(p + 2, (unsigned)(v >> 
 static unsigned g16(const u8 *p) { return p[0] | (unsigned)p[1] << 8; }
 static XID g32(const u8 *p) { return g16(p) | (XID)g16(p + 2) << 16; }
 
+/* The 2 KB buffer is written whole; a short write carries on. */
 void xflush(struct xdisplay *d)
 {
 	int off = 0, n;
@@ -35,7 +42,9 @@ void xflush(struct xdisplay *d)
 	nout = 0;
 }
 
-/* Room for a request of len bytes (a multiple of 4), zeroed. */
+/* Room for a request of len bytes (a multiple of 4), zeroed, with the opcode
+ * and length filled in; the caller adds the rest.  Counts the sequence number
+ * the server will give its errors. */
 static u8 *request(struct xdisplay *d, int opcode, int data, int len)
 {
 	u8 *p;
@@ -53,6 +62,7 @@ static u8 *request(struct xdisplay *d, int opcode, int data, int len)
 	return p;
 }
 
+/* Read exactly len bytes. */
 static void get(struct xdisplay *d, u8 *buf, int len)
 {
 	int n;
@@ -64,6 +74,7 @@ static void get(struct xdisplay *d, u8 *buf, int len)
 	}
 }
 
+/* Read and drop len bytes. */
 static void skip(struct xdisplay *d, XID len)
 {
 	u8 junk[64];
@@ -101,6 +112,11 @@ static void reply(struct xdisplay *d, u8 *r)
 	skip(d, g32(r + 4) * 4);
 }
 
+/*
+ * The setup reply is long and mostly of no use here: take the resource id
+ * base, the keycode range and the root's colours from it and skip the rest
+ * (vendor string, pixmap formats, other screens).
+ */
 void xopen(struct xdisplay *d, const char *display)
 {
 	char node[64], object[8];
@@ -169,6 +185,7 @@ XID xcolor(struct xdisplay *d, unsigned r, unsigned g, unsigned b, XID fallback)
 	return a[0] ? g32(a + 16) : fallback;
 }
 
+/* InternAtom; this one waits for the reply. */
 static XID atom(struct xdisplay *d, const char *name)
 {
 	int n = strlen(name);
@@ -259,6 +276,10 @@ void xpolygon(struct xdisplay *d, XID win, XID gc, const short *xy, int npoints)
 		p16(p + 16 + i * 2, xy[i]);
 }
 
+/*
+ * Events are 32 bytes.  Anything but a reply is for us; a reply with data
+ * after it (there should not be one by now) is skipped over.
+ */
 int xnext(struct xdisplay *d, struct xevent *e, int ms)
 {
 	struct pollfd pf;
@@ -344,6 +365,7 @@ void xtext(struct xdisplay *d, XID win, XID gc, int x, int y, const char *s, int
 	memcpy(p + 16, s, n);
 }
 
+/* Only the first two keysyms of each key are kept: unshifted and shifted. */
 void xkeymap(struct xdisplay *d)
 {
 	int count = d->maxkey - d->minkey + 1, per, k, i;
@@ -408,6 +430,8 @@ void xdisc(struct xdisplay *d, XID win, XID gc, int x, int y, int diameter)
 	p16(p + 22, 360 * 64);
 }
 
+/* A quarter turn is 15 steps; the table is that quarter, and the rest is
+ * mirrored and negated. */
 int xsin60(int i)
 {
 	static const short sine[16] = {
