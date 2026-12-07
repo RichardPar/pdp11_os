@@ -24,6 +24,8 @@ void clock(struct frame *f)
 
 	if (!++ticks)
 		tickhi++;
+	kltick();
+	ttywake();
 	if (seltimed && (int)(ticks - seldue) >= 0) {
 		seltimed = 0;
 		wakeup(&selwait);
@@ -72,6 +74,7 @@ void trap(struct frame *f)
 	case 0100: clock(f); break;
 	case 060: klrint(0); break;
 	case 064: klxint(0); break;
+	case 0240: klsoft(); break;
 	case 0120: modintr(); break;
 	case 0160: rlintr(); break;
 	case 0220: rkintr(); break;

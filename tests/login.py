@@ -493,6 +493,12 @@ def serial():
     ls[1].login('guest', 'guest')
     ls[1].expect(rb'\$ $')
     check('^C, logout and login again', True)
+    ls[0].send('serseq recv /dev/ttyS1 600 15\r')      # far more than the 254-byte
+    ls[0].expect(rb'ready\r*\n')                         # queue, while it is not reading
+    ls[0].s.sendall(bytes((i + 1) & 255 for i in range(600)).replace(b'\xff', b'\xff\xff'))
+    got = ls[0].expect(rb'received (\d+) of 600.*', 90).group(0).decode()
+    check('nothing lost while a raw line is not being read', 'received 600 of 600, 0 missing, 0 breaks' in got, got)
+    ls[0].expect(rb'\$ $')
     if kl:
         con.cmd('echo x > /dev/tty0', 'no such device')
     con.send('halt\r')
