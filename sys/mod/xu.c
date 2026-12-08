@@ -98,13 +98,12 @@ static int start(void)
 {
 	int i;
 
-	if (!probe(&XU->csr0))
+	if (QBUS || !probe(&XU->csr0))
 		return -ENODEV;
 	if (!(click = memalloc(CLICKS(MEM))))
 		return -ENOMEM;
 	pa = CPA(click);
 	pzero(pa, MEM);
-	*(volatile u16 *)0172516 |= 040;	/* Unibus map on */
 	for (i = 0; i < 2; i++) {
 		UBMAP[2 + 2 * i] = (u16)(pa + i * 8192L);
 		UBMAP[3 + 2 * i] = (u16)((pa + i * 8192L) >> 16);

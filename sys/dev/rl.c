@@ -2,12 +2,13 @@
  * Disk device numbers 1-4 are drives 0-3.  A sector is 256 bytes, so a block
  * is two; 20 blocks to a track.  Seeks are relative to the current track.
  * The RL11 has an 18-bit address: transfers go through Unibus map register 0.
+ * With no map, an RLV12 takes the 22-bit address itself.
  * The last track of a pack holds its bad-sector list and is not used. */
 #include "../kern/kernel.h"
 
 struct rlregs { u16 cs, ba, da, mp; };
 #define RL ((volatile struct rlregs *)0174400)
-#define UBMAP ((volatile u16 *)0170200)
+#define RLBAE (*(volatile u16 *)0174410)	/* RLV12: address bits 16-21 */
 #define BPT 20			/* blocks per track */
 
 #define C_STATUS 04
@@ -20,7 +21,7 @@ struct rlregs { u16 cs, ba, da, mp; };
 #define S_LOCKED 020000		/* write protected */
 #define S_RL02 0200
 
-static u8 found, retries;
+static u8 found, retries, bae;
 static u8 known[NRL];		/* pos is valid */
 static u16 pos[NRL];		/* cylinder and head, as in da */
 static u32 size[NRL];		/* usable blocks */
@@ -56,6 +57,7 @@ static int rlgo(void)
 	int u = b->dev - 1, d;
 	u32 pa = CPA(b->click), n = b->blk + FSBASE;
 	u16 da;
+	u32 a;
 
 	if (n >= size[u])
 		return -EIO;
@@ -76,12 +78,14 @@ static int rlgo(void)
 		known[u] = 1;
 	}
 	/* the controller holds the transfer until the seek is over */
-	UBMAP[0] = (u16)pa;
-	UBMAP[1] = (u16)(pa >> 16);
-	RL->ba = 0;
+	a = dmamap(0, pa);
+	RL->ba = (u16)a;
+	if (bae)
+		RLBAE = (u16)(a >> 16);
 	RL->da = da | (u16)n % BPT << 1;
 	RL->mp = -(BLK / 2);
-	RL->cs = u << 8 | 0100 | (b->flags & B_WRITE ? C_WRITE : C_READ);
+	/* cs bits 4-5 are address bits 16-17 */
+	RL->cs = u << 8 | ((u16)(a >> 16) & 3) << 4 | 0100 | (b->flags & B_WRITE ? C_WRITE : C_READ);
 	return 0;
 }
 
@@ -181,8 +185,11 @@ void rlinit(void)
 
 	if (!probe(&RL->cs))
 		return;
+	if (QBUS && !(bae = probe(&RLBAE)) && topclick > 010000) {
+		printf("rl: 18-bit controller, not used\n");
+		return;
+	}
 	found = 1;
-	*(volatile u16 *)0172516 |= 040;	/* Unibus map on */
 	for (u = 0; u < NRL; u++) {
 		st = status(u, 1);
 		if (!(RL->cs & 0100000) && (st & 7) == 5)

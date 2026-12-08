@@ -74,6 +74,8 @@ if '--rp' in sys.argv:        # more RP06 drives on the RH70: two packs, an empt
     ini = ini.replace('boot rp0', f'set rp1 rp06\nattach -n rp1 {tmp}/rp1.dsk\nset rp2 rp06\nattach -n rp2 {tmp}/rp2.dsk\nset rp3 rp04\nboot rp0')
 if '--tcp' in sys.argv:       # it times retransmission; simh's idling stalls the clock
     ini = ini.replace('set cpu idle', 'set cpu noidle')
+if '--q22' in sys.argv:       # a Q-bus machine: no Unibus map, no size register
+    ini = ini.replace('set cpu 11/70', 'set cpu 11/73')
 open(f'{tmp}/boot.ini', 'w').write(ini)
 sim = None
 passed = 0

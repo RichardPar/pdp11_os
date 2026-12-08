@@ -215,6 +215,7 @@ $O/cctest.host: cmd/cctest.c
 	cc -DHOST -fwrapv -O1 -w -o $@ $<
 check: check-host all $O/cctest.host $O/big.img
 	python3 tests/login.py $(SIMH)
+	python3 tests/login.py $(SIMH) --q22
 	python3 tests/login.py $(SIMH) --kl
 	python3 tests/login.py $(SIMH) --both
 	python3 tests/login.py $(SIMH) --upgrade
