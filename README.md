@@ -15,11 +15,43 @@ programs, a desktop among them, draw on another machine's screen over DECnet.
 This project is an AI-assisted creation.
 
 It is written for the PDP-11/70, and tested in simh and on
-PDP2011, the FPGA PDP-11. Other PDP-11s with 22-bit addressing and split I/D
-(the 11/44, and the J-11 machines: 11/53, 11/73, 11/83, 11/84, 11/93, 11/94)
-should work too, given the same kinds of devices and enough memory, but none has
-been tried. Models with 18-bit addressing or
-without split I/D cannot run it.
+PDP2011, the FPGA PDP-11. The same kernel also runs on the Q-bus J-11 machines
+(11/53, 11/73, 11/83, 11/93): it finds out at boot that there is no Unibus map.
+That has been tried only in simh, never on real hardware. There it uses RLV12
+disks (or an RH70-compatible controller for RP disks) and DZV11 serial lines;
+there is no Q-bus Ethernet driver, so no networking, and an RK05 is used only
+with 256 KB or less. The 11/44, 11/84 and 11/94 boot in simh from an RL02, but
+have had no more testing than that. Models without split I/D cannot run it.
+
+## Tested combinations
+
+All in simh, with one kernel build. Only the PDP-11/70 configuration has also
+run on PDP2011; none of this has been tried on DEC hardware.
+
+| CPU           | Bus    | Boots from RP06 | Boots from RL02 |
+|---------------|--------|-----------------|-----------------|
+| 11/70         | Unibus | yes             | yes             |
+| 11/44 (1 MB)  | Unibus | yes             | yes             |
+| 11/53         | Q-bus  | yes             | yes             |
+| 11/73         | Q-bus  | yes             | yes             |
+| 11/83         | Q-bus  | yes             | yes             |
+| 11/93         | Q-bus  | yes             | yes             |
+| 11/84         | Unibus | **no**          | yes             |
+| 11/94         | Unibus | **no**          | yes             |
+
+"Yes" means it reached the login prompt. The 11/70 and 11/73 were tested
+further:
+
+| Test                       | 11/70 | 11/73                    |
+|----------------------------|-------|--------------------------|
+| Main test, RP06 root       | pass  | pass                     |
+| RL02 root                  | pass  | pass                     |
+| RL packs                   | pass  | pass                     |
+| Larger kernel              | pass  | pass                     |
+| Extra KL11 lines           | pass  | not tested               |
+| Upgrade, damaged boot      | pass  | not tested               |
+| Networking                 | pass  | none: no Ethernet driver |
+| TU58                       | not tested | not tested          |
 
 Every command and its options are in the **[command reference](docs/commands.md)**.
 
@@ -184,11 +216,11 @@ type `exit` first.
 
 ## Disk packs: RP04/RP05/RP06, RL01/RL02, RK05
 
-Besides the root on RH70 unit 0, these can be formatted and mounted:
+Besides the root disk, these can be formatted and mounted:
 
 | Disks | Controller | Devices |
 |-------|------------|---------|
-| RP06 (170 MB), RP04/RP05 (85 MB) | RH70 units 1-7, Massbus | `/dev/rp1`-`/dev/rp7` |
+| RP06 (170 MB), RP04/RP05 (85 MB) | RH70 units 0-7, Massbus | `/dev/rp0`-`/dev/rp7` |
 | RL01 (5 MB), RL02 (10 MB) | RL11 at 17774400, vector 160 | `/dev/rl0`-`/dev/rl3` |
 | RK05 (2.4 MB) | RK11 at 17777400, vector 220 | `/dev/rk0`-`/dev/rk7` |
 
@@ -214,7 +246,8 @@ as ready and never reports a changed pack, so there it does not work.
 `make run-rl` boots the whole system from an RL02 pack, `run/rlroot.img`, with no
 RP06 in the machine. `make fresh-rl` (ERASES it) and `make upgrade-rl` work like
 their RP06 counterparts. The pack can be in any drive: the disk booted from
-becomes the root. When the root is an RL pack, an RP06 cannot be mounted.
+becomes the root. With the root on an RL pack, all eight RP drives can be
+mounted; booted from RH70 unit 0, `/dev/rp0` is the root and reports busy.
 `build/rlroot.img` is a plain 10 MB pack image.
 
 The system also fits an RL01: `make run-rl01`, `make fresh-rl01` (ERASES it) and

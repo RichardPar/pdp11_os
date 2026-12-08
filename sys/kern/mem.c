@@ -16,6 +16,45 @@
 #define WDST 0100000u	/* kernel D page 4 */
 #define WSRC 0120000u	/* kernel D page 5 */
 
+#define UBMAP ((volatile u16 *)0170200)
+#define SIZEREG ((volatile u16 *)0177760)	/* 11/70: last click */
+#define IOCLICK 0177600u			/* the I/O page, at the top */
+
+/**
+ * @brief How much memory is fitted, in clicks.
+ *
+ * Machines without the size register are asked 8 KB at a time, through the
+ * window, until nothing answers.
+ */
+u16 memsize(void)
+{
+	u16 c;
+	if (probe(SIZEREG))
+		return *SIZEREG + 1;
+	for (c = 01000; c < IOCLICK; c += 0200) {
+		KDSA[4] = c;
+		if (!probe((u16 *)WDST))
+			break;
+	}
+	return c;
+}
+
+/**
+ * @brief The bus address of an 8 KB or shorter buffer, for a DMA device.
+ * @param reg  the Unibus map register the device owns
+ * @param pa   physical address of the buffer
+ *
+ * With no Unibus map (a Q-bus machine) that is the physical address itself.
+ */
+u32 dmamap(int reg, u32 pa)
+{
+	if (QBUS)
+		return pa;
+	UBMAP[2 * reg] = (u16)pa;
+	UBMAP[2 * reg + 1] = (u16)(pa >> 16);
+	return (u32)reg << 13;
+}
+
 /* Free list of click ranges (64 bytes each), sorted by address. */
 #define NMAP 128
 static struct { u16 addr, size; } map[NMAP];

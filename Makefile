@@ -1,6 +1,8 @@
 TOP := $(CURDIR)
 include config.mk
 O := build
+# or the goal is whichever rule happens to come first
+.DEFAULT_GOAL := all
 
 KSRC_C := $(wildcard sys/kern/*.c sys/dev/*.c)
 KOBJ   := $O/sys/machine/low.o $O/lib/libc/mem.o $(KSRC_C:%.c=$O/%.o)	# low.o first
@@ -215,6 +217,7 @@ $O/cctest.host: cmd/cctest.c
 	cc -DHOST -fwrapv -O1 -w -o $@ $<
 check: check-host all $O/cctest.host $O/big.img
 	python3 tests/login.py $(SIMH)
+	python3 tests/login.py $(SIMH) --q22
 	python3 tests/login.py $(SIMH) --kl
 	python3 tests/login.py $(SIMH) --both
 	python3 tests/login.py $(SIMH) --upgrade

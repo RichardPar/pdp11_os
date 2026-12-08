@@ -41,7 +41,6 @@ static void survey(u16 top)
 	mach.kdata = (u16)edata;
 	for (i = 1; i < 4; i++)
 		mach.kl += probe((u16 *)(0176470 + (i << 3)));
-	mach.dz = mach.dev & D_DZ ? 8 : 0;
 	mach.nproc = NPROC;
 	mach.npty = NPTY;
 	mach.hz = HZ;
@@ -56,7 +55,7 @@ void kmain(u16 tclicks, u16 dev);
 void kmain(u16 tclicks, u16 dev)
 {
 	u16 first = tclicks + 01000 + KSTKCL;	/* text, 32K data, stack */
-	u16 top = *(volatile u16 *)0177760 + 1;	/* 11/70 size register */
+	u16 top = memsize();
 
 	rootdev = dev;
 	kclicks = first;
@@ -68,6 +67,8 @@ void kmain(u16 tclicks, u16 dev)
 	survey(top);
 	if (mach.model)
 		printf("cpu 11/%d\n", mach.model);
+	if (!QBUS)
+		*(volatile u16 *)0172516 |= 040;	/* Unibus map on */
 	binit();
 	rpinit();
 	rlinit();
@@ -77,6 +78,7 @@ void kmain(u16 tclicks, u16 dev)
 	ptyinit();
 	proc0();
 	printf("free %lu KB\n", (u32)memavail() >> 4);
-	*(volatile u16 *)0177546 = 0100;	/* KW11-L clock interrupts */
+	if (mach.dev & D_CLOCK)		/* without it the clock is always on */
+		*(volatile u16 *)0177546 = 0100;
 	scheduler();
 }

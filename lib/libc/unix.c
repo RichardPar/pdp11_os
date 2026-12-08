@@ -56,14 +56,14 @@ int fsbase(int fd)
 {
 	struct stat s;
 	return fstat(fd, &s) == 0 && S_ISCHR(s.st_mode) && s.st_rdev >> 8 == 3 &&
-	       (s.st_rdev & 0377) >= 19 && (s.st_rdev & 0377) < 255 ? 0 : 256;
+	       ((s.st_rdev & 0377) == 19 || (s.st_rdev & 0377) == 20) ? 0 : 256;
 }
 
 /* The name in /dev of disk minor m. */
 char *diskname(unsigned m, char *b)
 {
-	strcpy(b, m < 4 ? "rl0" : m < 12 ? "rk0" : m < 19 ? "rp0" : "tu0");
-	b[2] += m < 4 ? m : m < 12 ? m - 4 : m < 19 ? m - 11 : m - 19;
+	strcpy(b, m < 4 ? "rl0" : m < 12 ? "rk0" : m < 19 || m == 21 ? "rp0" : "tu0");
+	b[2] += m < 4 ? m : m < 12 ? m - 4 : m < 19 ? m - 11 : m == 21 ? 0 : m - 19;
 	return b;
 }
 

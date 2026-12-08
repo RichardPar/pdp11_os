@@ -2,14 +2,14 @@
  * numbers 5-12 are drives 0-7.  4872 blocks of 512 bytes: 203 cylinders, two
  * surfaces, 12 sectors.  The controller seeks by itself.  It has an 18-bit
  * address: transfers go through Unibus map register 1, register 0 being the
- * RL11's, so both can be busy at once.
+ * RL11's, so both can be busy at once.  With no map it is used only if all of
+ * memory is within its reach.
  *
  * Also the removable packs as a whole: RL, RK and RP alike. */
 #include "../kern/kernel.h"
 
 struct rkregs { u16 ds, er, cs, wc, ba, da; };
 #define RK ((volatile struct rkregs *)0177400)
-#define UBMAP ((volatile u16 *)0170200)
 #define RKBLK 4872u
 
 #define F_RESET 0
@@ -47,17 +47,17 @@ static int rkgo(void)
 	struct buf *b = head;
 	u32 pa = CPA(b->click), n = b->blk + FSBASE;
 	u16 c, r;
+	u32 a;
 
 	if (n >= RKBLK)
 		return -EIO;
 	c = (u16)n / 24;
 	r = (u16)n % 24;
-	UBMAP[2] = (u16)pa;
-	UBMAP[3] = (u16)(pa >> 16);
-	RK->ba = 020000;
+	a = dmamap(1, pa);
+	RK->ba = (u16)a;
 	RK->wc = -(BLK / 2);
 	RK->da = (b->dev - 1 - NRL) << 13 | c << 5 | (r >= 12) << 4 | r % 12;
-	RK->cs = IDE | (b->flags & B_WRITE ? F_WRITE : F_READ) | GO;
+	RK->cs = ((u16)(a >> 16) & 3) << 4 | IDE | (b->flags & B_WRITE ? F_WRITE : F_READ) | GO;
 	return 0;
 }
 
@@ -149,8 +149,11 @@ void rkinit(void)
 	int u;
 	if (!probe(&RK->cs))
 		return;
+	if (QBUS && topclick > 010000) {
+		printf("rk: needs a Unibus map, not used\n");
+		return;
+	}
 	found = 1;
-	*(volatile u16 *)0172516 |= 040;	/* Unibus map on */
 	reset();
 	for (u = 0; u < NRK; u++)
 		if (drive(u) & DS_DRY)
@@ -161,19 +164,19 @@ void rkinit(void)
 
 int packopen(int dev, int write)
 {
-	return dev >= TU0 ? tuopen(dev) : dev <= NRL ? rlopen(dev - 1, write) :
+	return ISTU(dev) ? tuopen(dev) : dev <= NRL ? rlopen(dev - 1, write) :
 	       dev <= NRL + NRK ? rkopen(dev - 1 - NRL, write) : rpopen(rpunit(dev), write);
 }
 
 u32 packsize(int dev)
 {
-	return dev >= TU0 ? tusize() : dev <= NRL ? rlsize(dev - 1) : dev <= NRL + NRK ? RKBLK : rpsize(rpunit(dev));
+	return ISTU(dev) ? tusize() : dev <= NRL ? rlsize(dev - 1) : dev <= NRL + NRK ? RKBLK : rpsize(rpunit(dev));
 }
 
 /* Any disk device, the root's included. */
 void packstart(struct buf *b)
 {
-	if (b->dev >= TU0)
+	if (ISTU(b->dev))
 		tustart(b);
 	else if (!b->dev || b->dev > NRL + NRK)
 		rpstart(b);
