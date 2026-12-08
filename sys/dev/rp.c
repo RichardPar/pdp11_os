@@ -1,8 +1,9 @@
-/* RP04, RP05 and RP06 drives on an RH70, units 0-7.  Unit 0 holds the root
+/* RP04, RP05 and RP06 drives on an RH70 or RH11, units 0-7.  Unit 0 holds the root
  * filesystem (disk device 0) when the system is booted from it; units 1-7 are
  * packs to mount, disk devices NRL + NRK + 1 and up.  With the root elsewhere,
- * unit 0 is a pack to mount too, disk device RP0.  The RH70 does one transfer at a time, so there is one
- * queue; each command selects its unit first.  22-bit addresses. */
+ * unit 0 is a pack to mount too, disk device RP0.  The controller does one transfer at a time, so there is one
+ * queue; each command selects its unit first.  The RH70 takes 22-bit addresses; an
+ * RH11 has 18 and no bae register, and goes through Unibus map register 2. */
 #include "../kern/kernel.h"
 
 struct rpregs {
@@ -20,7 +21,7 @@ struct rpregs {
 
 static struct buf *head, *tail;
 static int retries;
-static u8 found;
+static u8 found, bae;		/* bae: an RH70 */
 static u16 cyls[NRP];		/* 0: no drive known */
 
 int rpunit(int dev) { return dev && dev != RP0 ? dev - NRL - NRK : 0; }
@@ -63,8 +64,13 @@ void rpinit(void)
 {
 	int u;
 	u16 ds;
-	if (!probe(&RP->cs1))	/* booted from an RL pack, no RH70 */
+	if (!probe(&RP->cs1))	/* booted from an RL pack, no controller */
 		return;
+	bae = probe(&RP->bae);
+	if (!bae && QBUS && topclick > 010000) {
+		printf("rp: 18-bit controller, not used\n");
+		return;
+	}
 	found = 1;
 	for (u = 0; u < NRP; u++)
 		if ((ds = ready(u)) && (u || rootdev))
@@ -79,15 +85,17 @@ static void rpgo(void)
 	u32 pa = CPA(b->click), n = b->blk + FSBASE;
 	u16 left, sect, cyl = div32((u16)(n >> 16), (u16)n, NSECT * NTRK, &left);
 	u16 trk = div32(0, left, NSECT, &sect);
+	u32 a = bae ? pa : dmamap(2, pa);
 
 	RP->cs2 = rpunit(b->dev);
 	RP->dc = cyl;
 	RP->da = trk << 8 | sect;
 	RP->wc = -(BLK / 2);
-	RP->ba = (u16)pa;
-	RP->bae = (u16)(pa >> 16);
-	/* cs1 bits 8-9 alias the low bits of bae */
-	RP->cs1 = ((u16)(pa >> 16) & 3) << 8 | (b->flags & B_WRITE ? 0161 : 0171);
+	RP->ba = (u16)a;
+	if (bae)
+		RP->bae = (u16)(a >> 16);
+	/* cs1 bits 8-9 are address bits 16-17 */
+	RP->cs1 = ((u16)(a >> 16) & 3) << 8 | (b->flags & B_WRITE ? 0161 : 0171);
 }
 
 /* Queue a buffer; called at spl 7. */

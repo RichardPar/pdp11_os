@@ -7,8 +7,9 @@
 A Unix-style multi-user operating system for a PDP-11/70 with 4 MB, written
 from scratch. It boots from an RP06 and takes logins on the console, on 8 DZ11
 serial lines and on up to 3 extra KL11s. It has TCP/IP (with telnet logins and a
-small web server) and DECnet Phase IV on a DEUNA/DELUA Ethernet card. Its X
-programs, a desktop among them, draw on another machine's screen over DECnet.
+small web server) and DECnet Phase IV on a DEUNA/DELUA or DEQNA/DELQA Ethernet
+card. Its X programs, a desktop among them, draw on another machine's screen
+over DECnet.
 
 **It's just for fun.**
 
@@ -19,39 +20,36 @@ PDP2011, the FPGA PDP-11. The same kernel also runs on the Q-bus J-11 machines
 (11/53, 11/73, 11/83, 11/93): it finds out at boot that there is no Unibus map.
 That has been tried only in simh, never on real hardware. There it uses RLV12
 disks (or an RH70-compatible controller for RP disks) and DZV11 serial lines;
-there is no Q-bus Ethernet driver, so no networking, and an RK05 is used only
-with 256 KB or less. The 11/44, 11/84 and 11/94 boot in simh from an RL02, but
-have had no more testing than that. Models without split I/D cannot run it.
+its Ethernet card there is a DEQNA or DELQA, and an
+RK05 is used only with 256 KB or less. It also boots in simh on the other
+Unibus machines with 22-bit addressing, the 11/44, 11/84 and 11/94. Models
+without split I/D, or limited to 18-bit addresses, cannot run it.
 
 ## Tested combinations
 
 All in simh, with one kernel build. Only the PDP-11/70 configuration has also
 run on PDP2011; none of this has been tried on DEC hardware.
 
-| CPU           | Bus    | Boots from RP06 | Boots from RL02 |
-|---------------|--------|-----------------|-----------------|
-| 11/70         | Unibus | yes             | yes             |
-| 11/44 (1 MB)  | Unibus | yes             | yes             |
-| 11/53         | Q-bus  | yes             | yes             |
-| 11/73         | Q-bus  | yes             | yes             |
-| 11/83         | Q-bus  | yes             | yes             |
-| 11/93         | Q-bus  | yes             | yes             |
-| 11/84         | Unibus | **no**          | yes             |
-| 11/94         | Unibus | **no**          | yes             |
+| Model | Bus | Boot RP06 | Boot RL02 | Boot RL01 | RK05 | DZ lines | KL11 lines | Ethernet | TU58 |
+|---|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
+| 11/70 | Unibus | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | 🟡 |
+| 11/44 | Unibus | ✅ | ✅ | 🟡 | 🟡 | 🟡 | 🟡 | 🟡 | 🟡 |
+| 11/84 | Unibus | ✅ | ✅ | 🟡 | 🟡 | ✅ | 🟡 | 🟡 | 🟡 |
+| 11/94 | Unibus | ✅ | ✅ | 🟡 | 🟡 | 🟡 | 🟡 | 🟡 | 🟡 |
+| 11/53 | Q-bus | ✅ | ✅ | 🟡 | 🟡 | 🟡 | 🟡 | 🟡 | 🟡 |
+| 11/73 | Q-bus | ✅ | ✅ | 🟡 | 🟡 | ✅ | 🟡 | ✅ | 🟡 |
+| 11/83 | Q-bus | ✅ | ✅ | 🟡 | 🟡 | 🟡 | 🟡 | 🟡 | 🟡 |
+| 11/93 | Q-bus | ✅ | ✅ | 🟡 | 🟡 | 🟡 | 🟡 | 🟡 | 🟡 |
 
-"Yes" means it reached the login prompt. The 11/70 and 11/73 were tested
-further:
+✅ tested  🟡 should work, not tested
 
-| Test                       | 11/70 | 11/73                    |
-|----------------------------|-------|--------------------------|
-| Main test, RP06 root       | pass  | pass                     |
-| RL02 root                  | pass  | pass                     |
-| RL packs                   | pass  | pass                     |
-| Larger kernel              | pass  | pass                     |
-| Extra KL11 lines           | pass  | not tested               |
-| Upgrade, damaged boot      | pass  | not tested               |
-| Networking                 | pass  | none: no Ethernet driver |
-| TU58                       | not tested | not tested          |
+- A real 11/44 has an RH11 disk controller, but simh gives it the 11/70's kind;
+  the RH11 code is tested on the 11/84.
+- The Ethernet card is a DEUNA/DELUA (`xu.mod`) on Unibus and a DEQNA/DELQA
+  (`xq.mod`) on Q-bus.
+- On Q-bus, RP06 needs a controller like the 11/70's RH70, the DZ lines are two
+  DZV11s, and an RK05 is used only with 256 KB or less.
+- Models without split I/D, and the 18-bit 11/45, are not supported.
 
 Every command and its options are in the **[command reference](docs/commands.md)**.
 
@@ -67,7 +65,8 @@ Every command and its options are in the **[command reference](docs/commands.md)
     make                       # build/disk.img
     make run                   # boot run/disk.img in simh; console on this terminal
     telnet localhost 2311      # in other terminals: serial lines tty0-tty7
-    make check                 # full test: boots a scratch copy of the image
+    make check                 # full test: boots scratch copies of the image, as an
+                               # 11/70 and, for part of it, an 11/73 and 11/84
     make upgrade               # new kernel and programs into run/disk.img, keeping
                                # accounts and files; the old image is kept too
     make fresh                 # replace run/disk.img with the new build (ERASES it)
@@ -220,7 +219,7 @@ Besides the root disk, these can be formatted and mounted:
 
 | Disks | Controller | Devices |
 |-------|------------|---------|
-| RP06 (170 MB), RP04/RP05 (85 MB) | RH70 units 0-7, Massbus | `/dev/rp0`-`/dev/rp7` |
+| RP06 (170 MB), RP04/RP05 (85 MB) | RH70 or RH11 units 0-7, Massbus | `/dev/rp0`-`/dev/rp7` |
 | RL01 (5 MB), RL02 (10 MB) | RL11 at 17774400, vector 160 | `/dev/rl0`-`/dev/rl3` |
 | RK05 (2.4 MB) | RK11 at 17777400, vector 220 | `/dev/rk0`-`/dev/rk7` |
 
@@ -247,7 +246,7 @@ as ready and never reports a changed pack, so there it does not work.
 RP06 in the machine. `make fresh-rl` (ERASES it) and `make upgrade-rl` work like
 their RP06 counterparts. The pack can be in any drive: the disk booted from
 becomes the root. With the root on an RL pack, all eight RP drives can be
-mounted; booted from RH70 unit 0, `/dev/rp0` is the root and reports busy.
+mounted; booted from RP unit 0, `/dev/rp0` is the root and reports busy.
 `build/rlroot.img` is a plain 10 MB pack image.
 
 The system also fits an RL01: `make run-rl01`, `make fresh-rl01` (ERASES it) and
@@ -280,8 +279,10 @@ run on PDP2011, on a KL11 line at 19200 baud against tu58fs.
 
 ## Network driver module
 
-Network drivers are loadable modules, not part of the kernel. There is one so
-far, for the DEUNA/DELUA (17774510, vector 120). As root, or in `/etc/rc`:
+Network drivers are loadable modules, not part of the kernel. There are two:
+`xu.mod` for the Unibus DEUNA/DELUA (17774510, vector 120) and `xq.mod` for the
+Q-bus DEQNA/DELQA (17774440, vector 120). The examples here use `xu.mod`; on a
+Q-bus machine load `xq.mod` instead. As root, or in `/etc/rc`:
 
     modload /lib/xu.mod           # lsmod shows it, modunload removes it
     ether                         # station address and counters
@@ -296,7 +297,8 @@ with Ethernet support (its makefile does that if `libpcap-dev` is installed);
 `show version` says `no Ethernet` if not.
 
 To write another driver, add `sys/mod/NAME.c` defining `const struct module
-module` (see `sys/kern/kernel.h` and `xu.c`); it is installed as
+module` (see `sys/kern/kernel.h`, and `xu.c` or `xq.c`; `ether.h` has what
+Ethernet drivers share); it is installed as
 `/lib/NAME.mod`. Vector 120 is the only one passed to modules so far. A module may call any
 global kernel function. It is linked for one kernel and refused by any other;
 `make upgrade` installs both together. Limits: 8 KB text, 3 KB data.
@@ -588,8 +590,8 @@ know that simulator is using another image.
 | `boot/` | RP06 and RL boot blocks, second-stage loader |
 | `sys/machine/low.s` | vectors, MMU start-up, traps, context switch |
 | `sys/kern/` | processes, memory, system calls, buffer cache, filesystem |
-| `sys/dev/` | KL11 (console), DZ11, RH70/RP, RL11, RK11, device discovery, terminal line discipline and pseudo-terminals |
-| `sys/mod/` | loadable modules: DEUNA/DELUA Ethernet |
+| `sys/dev/` | KL11 (console), DZ11/DZV11, RH70 or RH11/RP, RL11/RLV12, RK11, device discovery, terminal line discipline and pseudo-terminals |
+| `sys/mod/` | loadable modules: DEUNA/DELUA (`xu`) and DEQNA/DELQA (`xq`) Ethernet |
 | `sys/kern/sock.c` | sockets, passed to a server process: `netd` for TCP/IP, `dnetd` for DECnet |
 | `sys/kern/rfs.c` | remote mounts: inode operations passed to a server process, `/lib/dnmount` for a DECnet node's files |
 | `lib/`, `include/`, `cmd/` | C library, headers, programs |
@@ -607,6 +609,9 @@ know that simulator is using another image.
 
 - Kernel: split I/D, 22-bit mapping. D pages 0-3 data, 4-5 copy windows,
   6 the current process's 4 KB kernel stack, 7 the I/O page.
+- One kernel for all machines: at boot it probes for a Unibus map, the 11/70's
+  memory size register and the disk controllers' extended address registers,
+  and does without whichever is missing.
 - Processes: shared read-only text (64 KB), up to 56 KB data, 8 KB stack; all
   in memory, no swapping. Limit 64 processes. Not preemptive in the kernel.
 - Disk: block 0 boot, 1-255 kernel, 256 on filesystem (superblock, bitmap,

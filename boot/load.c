@@ -95,7 +95,8 @@ static void cmd(u16 c)
 		;
 }
 
-/* Read n blocks, all on cylinder 0, to a click address. */
+/* Read n blocks, all on cylinder 0, to a click address below 256 KB: cs1 holds
+ * the top two bits, and an RH11 has no bae to write. */
 static void rdrp(u16 blk, u16 click, u16 n)
 {
 	u16 try;
@@ -104,7 +105,6 @@ static void rdrp(u16 blk, u16 click, u16 n)
 		RP->da = blk / 22 << 8 | blk % 22;
 		RP->wc = -(n << 8);
 		RP->ba = click << 6;
-		RP->bae = click >> 10;
 		RP->cs1 = (click >> 10 & 3) << 8 | 071;
 		while (!(RP->cs1 & 0200))
 			;

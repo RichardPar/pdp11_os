@@ -56,10 +56,10 @@ int main(void)
 		printf(", %u more KL11%s", m.kl, m.kl > 1 ? "s" : "");
 	printf(", up to %u pseudo-terminals\n", m.npty);
 	row("network");
-	if (!(m.dev & D_XU))
+	if (!(m.dev & (D_XU | D_XQ)))
 		printf("none\n");
 	else {
-		printf("DELUA/DEUNA");
+		printf(m.dev & D_XQ ? "DELQA/DEQNA" : "DELUA/DEUNA");
 		if (getmod(&d) == 0)
 			printf(", driver %s loaded", d.name);
 		if (ifget(&f) == 0)

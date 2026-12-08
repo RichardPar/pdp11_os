@@ -17,9 +17,10 @@ static void survey(u16 top)
 	extern char etext[], edata[];
 	static volatile u16 *const at[] = {
 		(u16 *)0177746, (u16 *)0170200, (u16 *)0176700, (u16 *)0174400,
-		(u16 *)0160100, (u16 *)0174510, (u16 *)0177546, (u16 *)0177404 };
+		(u16 *)0160100, (u16 *)0174510, (u16 *)0177546, (u16 *)0177404,
+		(u16 *)0174456 };
 	int i;
-	for (i = 0; i < 8; i++)
+	for (i = 0; i < 9; i++)
 		if (probe(at[i]))
 			mach.dev |= 1 << i;
 	/* the 11/70: a system ID register and memory system error registers;
