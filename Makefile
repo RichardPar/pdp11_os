@@ -1,6 +1,8 @@
 TOP := $(CURDIR)
 include config.mk
 O := build
+# or the goal is whichever rule happens to come first
+.DEFAULT_GOAL := all
 
 KSRC_C := $(wildcard sys/kern/*.c sys/dev/*.c)
 KOBJ   := $O/sys/machine/low.o $O/lib/libc/mem.o $(KSRC_C:%.c=$O/%.o)	# low.o first
