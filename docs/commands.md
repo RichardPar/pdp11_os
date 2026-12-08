@@ -393,9 +393,10 @@ at boot, by `init`. Lost files go to `/lost+found`. Status 0 no problems left,
 ### modload, modunload, lsmod
 `modload file` *(root)*, `modunload` *(root)*, `lsmod`
 Load a driver module into the kernel, remove it, or show the loaded one with
-its size. There is one module, `/lib/xu.mod`, for the DEUNA/DELUA Ethernet
-card; one module can be loaded at a time. A module fits only the kernel it was
-built with.
+its size. There are two modules: `/lib/xu.mod`, for the DEUNA/DELUA Ethernet
+card of Unibus machines, and `/lib/xq.mod`, for the DEQNA/DELQA of Q-bus
+machines. One module can be loaded at a time. A module fits only the kernel it
+was built with.
 
 ### ether
     ether                      # station address and counters
@@ -406,7 +407,7 @@ Try out the network driver directly, through `/dev/eth0`. *(root)*
 ## TCP/IP
 
 Load the card's module first: `modload /lib/xu.mod && netd && telnetd`,
-as root or in `/etc/rc`.
+as root or in `/etc/rc`.  On a Q-bus machine it is `/lib/xq.mod`.
 
 ### netd
 `netd [-f]` *(root)*

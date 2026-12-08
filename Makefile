@@ -218,6 +218,8 @@ $O/cctest.host: cmd/cctest.c
 check: check-host all $O/cctest.host $O/big.img
 	python3 tests/login.py $(SIMH)
 	python3 tests/login.py $(SIMH) --q22
+	python3 tests/login.py $(SIMH) --rh11
+	python3 tests/login.py $(SIMH) --rh11 --rp
 	python3 tests/login.py $(SIMH) --kl
 	python3 tests/login.py $(SIMH) --both
 	python3 tests/login.py $(SIMH) --upgrade
@@ -244,6 +246,12 @@ check: check-host all $O/cctest.host $O/big.img
 	python3 tests/login.py $(SIMH) --net --nat --telnet
 	python3 tests/login.py $(SIMH) --net --nat --web
 	python3 tests/login.py $(SIMH) --net --nat --sock
+	python3 tests/login.py $(SIMH) --q22 --net
+	python3 tests/login.py $(SIMH) --q22 --net --ip
+	python3 tests/login.py $(SIMH) --q22 --net --tcp
+	python3 tests/login.py $(SIMH) --q22 --net --nat --telnet
+	python3 tests/login.py $(SIMH) --q22 --net --nat --web
+	python3 tests/login.py $(SIMH) --q22 --net --nat --sock
 # The Programmer's Manual: needs groff, ghostscript (ps2pdf), python3.
 MANDATE ?= $(shell date '+%B %Y')
 manual: tools/mkman.py docs/commands.md $(wildcard doc/man/*)

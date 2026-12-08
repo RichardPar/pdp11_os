@@ -68,6 +68,9 @@ if '--net' in sys.argv:       # a DELUA, joined to a UDP socket here if simh has
         webport, web2port = ports
         xu = re.sub(r'attach xu .*', f'attach xu nat:tcp={telport}:10.0.2.15:23,tcp={webport}:10.0.2.15:80,tcp={web2port}:10.0.2.15:8080', xu)
     ini = re.sub(r'(?m)^boot ', xu + 'boot ', ini)
+    if '--q22' in sys.argv:   # the Q-bus card, which simh fits unless told not to
+        ini = ini.replace(' xu ', ' xq ')
+        nonet = re.sub(r'(?m)^boot ', 'set xq disabled\nboot ', nonet)
 if rlroot and not rl01 and '--rlboot3' not in sys.argv and '--upgrade' not in sys.argv:    # an RP06 as unit 0 beside the RL root
     ini = ini.replace('set rp disabled', f'set rp enabled\nset rp0 rp06\nattach -n rp0 {tmp}/rp0.dsk')
 if '--rp' in sys.argv:        # more RP06 drives on the RH70: two packs, an empty drive
@@ -76,9 +79,19 @@ if '--tcp' in sys.argv:       # it times retransmission; simh's idling stalls th
     ini = ini.replace('set cpu idle', 'set cpu noidle')
 if '--q22' in sys.argv:       # a Q-bus machine: no Unibus map, no size register
     ini = ini.replace('set cpu 11/70', 'set cpu 11/73')
+if '--rh11' in sys.argv:      # an 11/84: Unibus, its RP06 behind an RH11
+    ini = ini.replace('set cpu 11/70', 'set cpu 11/84')
 open(f'{tmp}/boot.ini', 'w').write(ini)
 sim = None
 passed = 0
+
+def card(s):
+    """On the Q-bus the Ethernet card, and so its driver, are others."""
+    if s is None or '--q22' not in sys.argv:
+        return s
+    for a, b in (('xu.mod', 'xq.mod'), ('xu:', 'xq:'), ('driver xu', 'driver xq'), ('DELUA', 'DELQA'), ('PDP-11/70', 'J-11')):
+        s = s.replace(a, b)
+    return s
 
 class Line:
     def __init__(self, name):
@@ -99,6 +112,7 @@ class Line:
             time.sleep(0.01)
     def cmd(self, c, pat=None, timeout=60):
         """Run a command; return its output up to the next prompt."""
+        c, pat = card(c), card(pat)
         self.send(c + '\r')
         self.expect(re.escape(c.encode()) + rb'\r*\n')
         out = self.expect(rb'(?s)(.*?)(?:^|(?<=\n))[$#] $', timeout).group(1).decode()
@@ -1357,7 +1371,7 @@ def webtest():
     st, h, body = get('/style.css')
     check('httpd: the style sheet', st == 200 and h.get('Content-Type') == 'text/css' and 'body' in body, (st, h))
     st, h, body = get('/status')
-    check('httpd: the status page', st == 200 and 'PDP-11/70' in body and 'httpd' in body and 'rp0' in body
+    check('httpd: the status page', st == 200 and card('PDP-11/70') in body and 'httpd' in body and 'rp0' in body
           and re.search(r'<th>Memory</th><td>\d+ KB', body) and 'refresh' in body, body[:1500])
     st, h, body = get('/nosuch.html')
     check('httpd: 404', st == 404 and 'Not Found' in body, (st, body[:200]))
@@ -1515,7 +1529,7 @@ def socktest():
     con = sim = Console()
     con.login('root', 'root')
     con.expect(rb'# $')
-    con.cmd('sysinfo', r'cpu +11/70, split I/D(?s:.*)fpu +FP11(?s:.*)memory +4088 KB(?s:.*)DZ11 \(8 lines\)(?s:.*)network +DELUA')
+    con.cmd('sysinfo', r'cpu +11/7[03], split I/D(?s:.*)fpu +FP11(?s:.*)memory +4088 KB(?s:.*)DZ11 \(8 lines\)(?s:.*)network +DELUA')
     con.cmd('modload /lib/xu.mod && netd; ifconfig', r'eth0: up\r*\n +inet 10\.0\.2\.15 netmask 255\.255\.255\.0 gw 10\.0\.2\.2')
     con.cmd('date 199001010000; ntpdate -q 10.0.2.2:%d' % u.getsockname()[1], r'offset \d{6,} s\r*\n$', timeout=20)
     con.cmd('ntpdate 10.0.2.2:%d; date' % u.getsockname()[1], r'clock set\r*\n.* %d ' % time.gmtime().tm_year, timeout=20)

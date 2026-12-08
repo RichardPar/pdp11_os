@@ -9,7 +9,6 @@ start:
 	mov	$010000, 032(r1)	/* RPOF: 16-bit format */
 	mov	$-3584, 2(r1)		/* RPWC: 14 blocks */
 	mov	$0140000, 4(r1)		/* RPBA */
-	clr	050(r1)			/* RPBAE */
 	mov	$1, 6(r1)		/* RPDA: track 0 sector 1 */
 	clr	034(r1)			/* RPDC */
 	mov	$071, (r1)		/* READ + GO */
