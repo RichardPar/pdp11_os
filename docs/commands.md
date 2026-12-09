@@ -385,7 +385,7 @@ unless given `-f`, which erases it.
 `resizefs [-p] device` *(root)*
 Grow a filesystem to fill its disk. It works only on a new filesystem made with
 room to grow: the MSCP image, or `mkfs` on `/dev/ra0`-`/dev/ra7`, which keep a
-reserve in the bitmap (enough for 8 GB) and 28672 inodes. Others, and a
+reserve in the bitmap (enough for 8 GB) and 49152 inodes. Others, and a
 filesystem that already fills its disk, are left alone. The disk must be
 unused: an unmounted pack, or the root at boot, when only `init` and
 `resizefs` run. `init` runs `resizefs -p /dev/root` at every boot, so the MSCP

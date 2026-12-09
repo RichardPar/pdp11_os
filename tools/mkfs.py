@@ -9,7 +9,7 @@ BMAP = 1
 RP06 = (815 * 19 * 22 - 256, 8192)      # blocks, inodes
 RL02 = (20480 - 20 - 256, 2048)         # the last track is the bad-sector list
 RL01 = (10240 - 20 - 256, 1024)
-RA81 = (891072 - 256, 28672, True)      # an MSCP disk; the controller hides the geometry.  True: reserve
+RA81 = (891072 - 256, 49152, True)      # an MSCP disk; the controller hides the geometry.  True: reserve
                                         # bitmap space so that resizefs can grow it to a bigger drive
 RESERVE = 4096                          # bitmap blocks: 2^24 blocks, 8 GB
 MAGIC = 0x50444631

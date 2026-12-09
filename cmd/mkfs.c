@@ -3,7 +3,7 @@
 #include <libc.h>
 #define MAGIC 0x50444631L
 #define NINODES 2048		/* at most; a small disk gets one for every 4 blocks */
-#define RA_INODES 28672		/* an MSCP disk: more, and room to grow, see resizefs */
+#define RA_INODES 49152		/* an MSCP disk: more, and room to grow, see resizefs */
 #define RESERVE 4096		/* bitmap blocks kept for it: 2^24 blocks, 8 GB */
 
 static char b[512];
