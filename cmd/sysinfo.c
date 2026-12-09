@@ -13,6 +13,7 @@ int main(void)
 	struct utsname u;
 	struct timespec t;
 	struct ifinfo f;
+	char n[16];
 	long up;
 	int any = 0;
 
@@ -25,10 +26,17 @@ int main(void)
 	printf("%s release %s on %s, host %s\n", u.sysname, u.release, u.machine, u.nodename);
 	row("cpu");
 	if (m.model)
-		printf("11/%d", m.model);
+		printf("%s", cpuname(&m, n) + 4);
 	else
 		printf("PDP-11 with 22-bit memory management");
 	printf(", split I/D\n");
+	if (m.board) {
+		static const char *const kdj[] = { "", "KDJ11-A", "KDJ11-B", "", "KDJ11-D", "KDJ11-E" };
+		row("board");
+		printf("%s\n", m.board < 6 && kdj[m.board][0] ? kdj[m.board] : "a J-11 board");
+	}
+	row("bus");
+	printf("%s\n", m.dev & D_UBMAP ? "Unibus" : "Q-bus");
 	row("fpu");
 	printf("%s\n", m.fpu ? "FP11 floating point" : "none (floating point in software)");
 	row("cache");

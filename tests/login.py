@@ -92,7 +92,7 @@ def card(s):
     """On the Q-bus the Ethernet card, and so its driver, are others."""
     if s is None or '--q22' not in sys.argv:
         return s
-    for a, b in (('xu.mod', 'xq.mod'), ('xu:', 'xq:'), ('driver xu', 'driver xq'), ('DELUA', 'DELQA'), ('PDP-11/70', 'J-11')):
+    for a, b in (('xu.mod', 'xq.mod'), ('xu:', 'xq:'), ('driver xu', 'driver xq'), ('DELUA', 'DELQA'), ('PDP-11/70', 'PDP-11/73')):
         s = s.replace(a, b)
     return s
 
