@@ -141,6 +141,7 @@ static void status(int head)
 {
 	static struct pinfo tab[40];
 	struct machinfo m;
+	char cn[16];
 	struct minfo k;
 	struct utsname u;
 	struct timespec t;
@@ -174,7 +175,7 @@ static void status(int head)
 		out("%ld day%s, ", up / 86400, up >= 172800L ? "s" : "");
 	out("%ld:%02ld:%02ld</td></tr>\n", up / 3600 % 24, up / 60 % 60, up % 60);
 	row("Processor");
-	out("%s, %s</td></tr>\n", m.cpu == M_1170 ? "PDP-11/70" : m.cpu == M_J11 ? "J-11" : "PDP-11",
+	out("%s, %s</td></tr>\n", cpuname(&m, cn),
 	    m.fpu ? "FP11 floating point" : "floating point in software");
 	row("Memory");
 	out("%u KB: kernel %u, cache %u, programs %u, free %u", m.mem, k.kernel, k.cache,

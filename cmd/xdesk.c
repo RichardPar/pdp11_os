@@ -331,7 +331,7 @@ static void everything(void)
 {
 	struct machinfo m;
 	struct utsname u;
-	char b[48];
+	char b[48], cn[16];
 	int n;
 
 	fill(BG, 0, 0, W, H);
@@ -354,7 +354,7 @@ static void everything(void)
 	uname(&u);
 	snprintf(b, sizeof b, "host %s", u.nodename);
 	say(biggc, TEXT, CARD, 126, 120, strlen(b), b);
-	say(textgc, TEXT, CARD, 126, 156, 24, m.cpu == M_1170 ? "PDP-11/70" : m.cpu == M_J11 ? "J-11" : "PDP-11");
+	say(textgc, TEXT, CARD, 126, 156, 24, cpuname(&m, cn));
 	say(textgc, DIMTEXT, CARD, 126, 172, 24, m.fpu ? "FP11 floating point" : "no FP11");
 	say(textgc, DIMTEXT, CARD, 126, 237, 54, "  PID  USER       SIZE    TIME  COMMAND");
 	hands = -1;
