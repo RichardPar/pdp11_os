@@ -5,10 +5,11 @@
 # pdp11_os
 
 A Unix-style multi-user operating system for the PDP-11, written from scratch.
-It began as a system for a PDP-11/70 on an FPGA (PDP2011), and now one kernel
-runs on the 11/44, 11/53, 11/70, 11/73, 11/83, 11/84, 11/93 and 11/94, Unibus
-or Q-bus: at boot it finds out which machine it is on and what is fitted. It
-needs split I/D and 22-bit addressing, so not the 11/45 or anything smaller.
+It began as a system for a PDP-11/70 on an FPGA (PDP2011). The same kernel now
+also runs on the other CPU models in simh: the 11/44, 11/53, 11/73, 11/83,
+11/84, 11/93 and 11/94, Unibus or Q-bus. At boot it finds out which machine it
+is on and what is fitted. It needs split I/D and 22-bit addressing, so not the
+11/45 or anything smaller.
 
 - **Disks:** it boots from an RP04/05/06 (RH70 or RH11), an RL01/RL02, or an
   MSCP disk (a UDA50, UD33, KDA50 or RQDX3); RK05 and TU58 are there too.
@@ -19,15 +20,18 @@ needs split I/D and 22-bit addressing, so not the 11/45 or anything smaller.
 - **X programs:** a desktop among them, drawing on another machine's screen
   over DECnet.
 
+**Real hardware is not available to the author.** Only the 11/70 setup has run
+on anything but simh, on the PDP2011 FPGA. Every other model, bus and
+controller here was tried in simh alone, and may behave differently on real
+machines; reports from real ones are welcome.
+
 **It's just for fun.**
 
 This project is an AI-assisted creation.
 
-The 11/70 setup was tested in simh and on PDP2011. Everything else, the other
-models, Q-bus, RH11, MSCP, was tried only in simh, never on real hardware. The
-[table of tested combinations](#tested-combinations) says what ran where. On
-Q-bus the disks are RLV12 (or an RH70-compatible controller for RP) and MSCP,
-the serial lines DZV11, and an RK05 is used only with 256 KB or less.
+The [table of tested combinations](#tested-combinations) says what ran where.
+On Q-bus the disks are RLV12 (or an RH70-compatible controller for RP) and
+MSCP, the serial lines DZV11, and an RK05 is used only with 256 KB or less.
 
 ## Tested combinations
 
