@@ -333,7 +333,7 @@ not run by hand.
 
 ![mkfs, mount, df and fsck](images/disks.png)
 
-Devices: `/dev/rp0`-`/dev/rp7` (RP04/05/06; `rp0` only if it is not the root), `/dev/rl0`-`/dev/rl3`
+Up to 8 disks can be mounted at once. Devices: `/dev/rp0`-`/dev/rp7` (RP04/05/06; `rp0` only if it is not the root), `/dev/rl0`-`/dev/rl3`
 (RL01/02), `/dev/rk0`-`/dev/rk7` (RK05), `/dev/ra0`-`/dev/ra7` (MSCP disks:
 UDA50, UD33, RQDX3 and the like). `/dev/root` is the disk the system booted
 from.
@@ -379,7 +379,9 @@ Size, used and free space, in KB, of the root and each mounted disk.
 ### mkfs
 `mkfs [-f] device` *(root)*
 Make an empty filesystem on a pack. It refuses a pack that already has one
-unless given `-f`, which erases it.
+unless given `-f`, which erases it. On an MSCP disk (`/dev/ra0`-`/dev/ra7`) it
+fills the whole drive as one filesystem, whatever its size; a write-protected or
+empty drive is refused ("write protected", "drive not ready").
 
 ### fsck
 `fsck [-y | -p] device` *(root)*
