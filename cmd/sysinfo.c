@@ -47,6 +47,8 @@ int main(void)
 		printf("%sRL11", any ? ", " : ""), any = 1;
 	if (m.dev & D_RK)
 		printf("%sRK11", any ? ", " : ""), any = 1;
+	if (m.dev & D_RA)
+		printf("%sMSCP (UDA50)", any ? ", " : ""), any = 1;
 	printf("%s\n", any ? "" : "none");
 	row("terminals");
 	printf("console");

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""mkfs.py [--rl02|--rl01] OUT MANIFEST INITIAL_PASSWORDS [IMAGE_PATH:MODE=HOST_FILE ...]
+"""mkfs.py [--rl02|--rl01|--ra81] OUT MANIFEST INITIAL_PASSWORDS [IMAGE_PATH:MODE=HOST_FILE ...]
 
 Builds the root filesystem.  OUT is truncated after the last used block."""
 import hashlib, secrets, struct, sys, time
@@ -9,6 +9,7 @@ BMAP = 1
 RP06 = (815 * 19 * 22 - 256, 8192)      # blocks, inodes
 RL02 = (20480 - 20 - 256, 2048)         # the last track is the bad-sector list
 RL01 = (10240 - 20 - 256, 1024)
+RA81 = (891072 - 256, 16384)           # an MSCP disk; the controller hides the geometry
 MAGIC = 0x50444631
 
 def u32(v):                     # PDP-11 order: high word first
@@ -132,7 +133,7 @@ def main(size, out, manifest, pwfile, *extra):
     print(f'{out}: {len(fs.inodes)} files, {fs.next - fs.data} data blocks')
 
 if __name__ == '__main__':
-    args = [a for a in sys.argv[1:] if a not in ('--rl02', '--rl01')]
+    args = [a for a in sys.argv[1:] if a not in ('--rl02', '--rl01', '--ra81')]
     if len(args) < 3:
         sys.exit(__doc__)
-    main(RL01 if '--rl01' in sys.argv else RL02 if '--rl02' in sys.argv else RP06, *args)
+    main(RA81 if '--ra81' in sys.argv else RL01 if '--rl01' in sys.argv else RL02 if '--rl02' in sys.argv else RP06, *args)

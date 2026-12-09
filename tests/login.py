@@ -8,8 +8,9 @@ verbose = '-v' in sys.argv
 tmp = tempfile.mkdtemp(prefix='pdp11os-')
 disk = f'{tmp}/disk.img'
 rl01 = '--rl01root' in sys.argv
-rlroot = rl01 or '--rlroot' in sys.argv or '--rlboot3' in sys.argv
-built = 'build/big.img' if '--big' in sys.argv else 'build/rl01root.img' if rl01 else 'build/rlroot.img' if rlroot else 'build/disk.img'
+raroot = '--raroot' in sys.argv
+rlroot = rl01 or raroot or '--rlroot' in sys.argv or '--rlboot3' in sys.argv
+built = 'build/big.img' if '--big' in sys.argv else 'build/raroot.img' if raroot else 'build/rl01root.img' if rl01 else 'build/rlroot.img' if rlroot else 'build/disk.img'
 subprocess.run(['cp', '--sparse=always', built, disk], check=True)
 with socket.socket() as s:
     s.bind(('127.0.0.1', 0))
@@ -18,7 +19,7 @@ with socket.socket() as s:
     s.bind(('127.0.0.1', 0))
     klport = s.getsockname()[1]
 kl, both = '--kl' in sys.argv, '--both' in sys.argv
-ini = open('sim/pdp2011.ini' if kl else 'sim/rl01boot.ini' if rl01 else 'sim/rlboot.ini' if rlroot else 'sim/boot.ini').read().replace('run/disk.img', disk).replace('run/rlroot.img', disk).replace('run/rl01root.img', disk).replace(':2311', f':{port}')
+ini = open('sim/pdp2011.ini' if kl else 'sim/raboot.ini' if raroot else 'sim/rl01boot.ini' if rl01 else 'sim/rlboot.ini' if rlroot else 'sim/boot.ini').read().replace('run/disk.img', disk).replace('run/rlroot.img', disk).replace('run/raroot.img', disk).replace('run/rl01root.img', disk).replace(':2311', f':{port}')
 if both:                # add the KL11s to the DZ11 configuration
     kls = open('sim/pdp2011.ini').read().split('set dz disabled\n')[1].split('boot')[0]
     ini = ini.replace('boot rp0', kls + 'boot rp0')
@@ -75,6 +76,8 @@ if rlroot and not rl01 and '--rlboot3' not in sys.argv and '--upgrade' not in sy
     ini = ini.replace('set rp disabled', f'set rp enabled\nset rp0 rp06\nattach -n rp0 {tmp}/rp0.dsk')
 if '--rp' in sys.argv:        # more RP06 drives on the RH70: two packs, an empty drive
     ini = ini.replace('boot rp0', f'set rp1 rp06\nattach -n rp1 {tmp}/rp1.dsk\nset rp2 rp06\nattach -n rp2 {tmp}/rp2.dsk\nset rp3 rp04\nboot rp0')
+if '--ra' in sys.argv:        # MSCP drives: an RA81, an RA92 (bigger than a Sabre 850), a locked RD54, an empty unit
+    ini = ini.replace('boot rp0', f'set rq enabled\nset rq0 ra81\nattach -n rq0 {tmp}/ra0.dsk\nset rq1 ra92\nattach -n rq1 {tmp}/ra1.dsk\nset rq2 rd54\nattach -n rq2 {tmp}/ra2.dsk\nset rq2 locked\nset rq3 ra81\nboot rp0')
 if '--tcp' in sys.argv:       # it times retransmission; simh's idling stalls the clock
     ini = ini.replace('set cpu idle', 'set cpu noidle')
 if '--q22' in sys.argv:       # a Q-bus machine: no Unibus map, no size register
@@ -1496,6 +1499,29 @@ def rptest():
     rc, out = hostfsck(disk)
     check('fsck', rc == 0, out)
 
+def ratest():
+    """MSCP units: big packs to mount, a locked one, an empty drive."""
+    global sim
+    con = sim = Console()
+    con.login('root', 'root')
+    con.expect(rb'# $')
+    con.cmd('sysinfo | grep disks', r'MSCP')
+    con.cmd('mkfs /dev/ra0; mkfs /dev/ra1', r'ra0: 890816 blocks(?s:.*)ra1: 2940695 blocks', 600)
+    con.cmd('mkfs /dev/ra3; mkfs /dev/ra4', r'ra3: drive not ready(?s:.*)ra4: drive not ready')
+    con.cmd('mkdir /a /b; mount /dev/ra0 /a; mount /dev/ra1 /b; mount', r'/dev/ra0 on /a, 890816 blocks\r*\n/dev/ra1 on /b, 2940695')
+    con.cmd('cat /bin/* > /tmp/x; cat /tmp/x /tmp/x /tmp/x > /a/big', '^$', 300)
+    con.cmd('cp /a/big /b/big & cp /a/big /b/c & cat /a/big > /a/d; wait', None, 300)
+    sums = [con.cmd(f'wc {f}', None, 240).split()[:3] for f in ('/a/big', '/b/big', '/b/c', '/a/d')]
+    check('copies agree', all(x == sums[0] for x in sums) and int(sums[0][2]) > 4000000, sums)
+    con.cmd('df', r'ra0 +445408 .*/a\r*\nra1 +1470347 .*/b')
+    con.cmd('umount /a; umount /dev/ra1; fsck /dev/ra0; fsck /dev/ra1', r'ra0: 3 files.*no problems\r*\n.*ra1: 3 files.*no problems', 900)
+    con.cmd('mount /dev/ra0 /a; wc /a/big; umount /a', r'^ +%s ' % sums[0][0], 240)
+    con.cmd('mkfs /dev/ra2', r'ra2: write protected', 60)
+    con.send('halt\r')
+    con.expect(rb'system halted')
+    rc, out = hostfsck(disk)
+    check('fsck', rc == 0, out)
+
 def socktest():
     """Programs written to the standard socket calls, over simh's NAT: UDP to
     an NTP server here, TCP out to a server here and in through the NAT's
@@ -2019,7 +2045,7 @@ api {tmp}/api.sock
     con.expect(rb'system halted')
 
 try:
-    dntest() if '--decnet' in sys.argv else webtest() if '--web' in sys.argv else telnat() if '--telnet' in sys.argv else socktest() if '--sock' in sys.argv else rptest() if '--rp' in sys.argv else tcptest() if '--tcp' in sys.argv else iptest() if '--ip' in sys.argv else nettest() if '--net' in sys.argv else fscktest() if '--fsck' in sys.argv else texttools() if '--text' in sys.argv else script() if '--script' in sys.argv else tools() if '--tools' in sys.argv else rlboot3() if '--rlboot3' in sys.argv else badboot() if '--badboot' in sys.argv else rl() if '--rl' in sys.argv else upgrade() if '--upgrade' in sys.argv else serial() if kl or both else main()
+    dntest() if '--decnet' in sys.argv else webtest() if '--web' in sys.argv else telnat() if '--telnet' in sys.argv else socktest() if '--sock' in sys.argv else ratest() if '--ra' in sys.argv else rptest() if '--rp' in sys.argv else tcptest() if '--tcp' in sys.argv else iptest() if '--ip' in sys.argv else nettest() if '--net' in sys.argv else fscktest() if '--fsck' in sys.argv else texttools() if '--text' in sys.argv else script() if '--script' in sys.argv else tools() if '--tools' in sys.argv else rlboot3() if '--rlboot3' in sys.argv else badboot() if '--badboot' in sys.argv else rl() if '--rl' in sys.argv else upgrade() if '--upgrade' in sys.argv else serial() if kl or both else main()
     print(f'login test: all {passed} checks passed')
 except AssertionError as e:
     print('FAIL', e)

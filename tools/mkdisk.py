@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""mkdisk.py [--rl02|--rl01] BOOT LOADER KERNEL FS IMAGE - assemble a disk image,
+"""mkdisk.py [--rl02|--rl01|--ra81] BOOT LOADER KERNEL FS IMAGE - assemble a disk image,
 for an RP06 unless told otherwise.
 
 Block 0: boot block.  1-14: second-stage loader.  15: kernel header (magic,
@@ -10,6 +10,7 @@ BLK = 512
 RP06_BLOCKS = 815 * 19 * 22
 RL02_BLOCKS = 20480
 RL01_BLOCKS = 10240
+RA81_BLOCKS = 891072
 FSBASE = 256
 KTEXT_MAX = 57344               # kernel I pages 0-6; 7 is for a module
 LOAD_MAX = 14 * BLK
@@ -59,7 +60,7 @@ def main(blocks, boot, loader, kern, fs, out):
     print(f'{out}: kernel text {len(t)} data {len(d)} bss {bss}, loader {len(ld)}')
 
 if __name__ == '__main__':
-    args = [a for a in sys.argv[1:] if a not in ('--rl02', '--rl01')]
+    args = [a for a in sys.argv[1:] if a not in ('--rl02', '--rl01', '--ra81')]
     if len(args) != 5:
         sys.exit(__doc__)
-    main(RL01_BLOCKS if '--rl01' in sys.argv else RL02_BLOCKS if '--rl02' in sys.argv else RP06_BLOCKS, *args)
+    main(RA81_BLOCKS if '--ra81' in sys.argv else RL01_BLOCKS if '--rl01' in sys.argv else RL02_BLOCKS if '--rl02' in sys.argv else RP06_BLOCKS, *args)

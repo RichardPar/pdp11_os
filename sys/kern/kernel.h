@@ -18,8 +18,11 @@
 #define NTU 2		/* TU58 cartridges, served by tu58d */
 #define TU0 (NRL + NRK + NRP)	/* first TU58's disk device */
 #define RP0 (TU0 + NTU)	/* RP unit 0 when it is not the root */
-#define NDISK (RP0 + 1)	/* disk devices: 0 rp0 as the root, 1-4 rl0-rl3, 5-12 rk0-rk7,
-				 * 13-19 rp1-rp7, 20-21 tu0-tu1, 22 rp0 otherwise */
+#define NRA 8		/* MSCP drives */
+#define RA0 (RP0 + 1)
+#define NDISK (RA0 + NRA)	/* disk devices: 0 rp0 as the root, 1-4 rl0-rl3, 5-12 rk0-rk7,
+				 * 13-19 rp1-rp7, 20-21 tu0-tu1, 22 rp0 otherwise, 23-30 ra0-ra7 */
+#define ISRA(dev) ((dev) >= RA0 && (dev) < NDISK)
 #define ISTU(dev) ((dev) >= TU0 && (dev) < RP0)
 #define NPTY (NPROC / 2)	/* each needs a process at both ends */
 #define PTMX 0377	/* minor of /dev/ptmx: any free pty */
@@ -314,6 +317,11 @@ void rpwait(void);
 void rlinit(void);
 void rlstart(struct buf *);
 void rlintr(void);
+void rainit(void);
+void raintr(void);
+void rastart(struct buf *);
+int raopen(int unit, int write);
+u32 rasize(int unit);
 void rlwait(void);
 int rlopen(int unit, int write);
 u32 rlsize(int unit);

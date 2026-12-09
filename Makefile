@@ -31,7 +31,7 @@ LWIPHDR := $(shell find lib/lwip -name '*.h')
 
 INI ?= sim/boot.ini
 
-all: $O/disk.img $O/rlroot.img $O/rl01root.img
+all: $O/disk.img $O/rlroot.img $O/rl01root.img $O/raroot.img
 
 include lib/bsdcc/bsdcc.mk
 
@@ -62,6 +62,8 @@ $O/%.mod: $O/sys/mod/%.o $O/unix tools/mkmod.py
 $O/bootblk: $O/boot/rpboot.o
 	$(LD) -N -Ttext 0 -e start -o $@ $<
 $O/rlbootblk: $O/boot/rlboot.o
+	$(LD) -N -Ttext 0 -e start -o $@ $<
+$O/rabootblk: $O/boot/raboot.o
 	$(LD) -N -Ttext 0 -e start -o $@ $<
 # The loader shares I and D space.  0xc000 = 0140000 (ld -Ttext is always hex)
 $O/boot/load_c.o: boot/load.c config.mk | check-cross
@@ -122,6 +124,11 @@ $O/rl01root.fs: $(CMDS:%=$O/cmd/%) $(MODS:%=$O/%.mod) $(BCDEPS) tools/mkfs.py $(
 	python3 tools/mkfs.py --rl01 $@ etc/manifest etc/initial-passwords $(FSFILES)
 $O/rl01root.img: $O/unix $O/rlbootblk $O/loader $O/rl01root.fs tools/mkdisk.py
 	python3 tools/mkdisk.py --rl01 $O/rlbootblk $O/loader $O/unix $O/rl01root.fs $@
+# And on an MSCP disk the size of an RA81, behind a UDA50 or the like
+$O/raroot.fs: $(CMDS:%=$O/cmd/%) $(MODS:%=$O/%.mod) $(BCDEPS) tools/mkfs.py $(wildcard etc/* etc/basic/* www/*)
+	python3 tools/mkfs.py --ra81 $@ etc/manifest etc/initial-passwords $(FSFILES)
+$O/raroot.img: $O/unix $O/rabootblk $O/loader $O/raroot.fs tools/mkdisk.py
+	python3 tools/mkdisk.py --ra81 $O/rabootblk $O/loader $O/unix $O/raroot.fs $@
 # The same system with an oversized kernel, to test the loader.
 $O/unix.big: $(KOBJ) $O/tests/pad.o
 	$(LD) -z -Ttext 0 -e start -o $@ $(firstword $(KOBJ)) $O/tests/pad.o \
@@ -195,6 +202,18 @@ upgrade-rl: all
 run-rl: run/rlroot.img
 	$(SIMH) sim/rlboot.ini
 
+# The system on an MSCP disk, run/raroot.img.
+run/raroot.img:
+	@$(MAKE) --no-print-directory fresh-ra
+fresh-ra: all
+	@mkdir -p run
+	cp --sparse=always $O/raroot.img run/raroot.img
+upgrade-ra: all
+	@[ -f run/raroot.img ] || { echo "no run/raroot.img yet: use 'make run-ra'" >&2; exit 1; }
+	python3 tools/upgrade.py $(FORCE) run/raroot.img $O/raroot.img
+run-ra: run/raroot.img
+	$(SIMH) sim/raboot.ini
+
 # And on an RL01, run/rl01root.img.
 run/rl01root.img:
 	@$(MAKE) --no-print-directory fresh-rl01
@@ -234,6 +253,11 @@ check: check-host all $O/cctest.host $O/big.img
 	python3 tests/login.py $(SIMH) --rlboot3
 	python3 tests/login.py $(SIMH) --rl01root
 	python3 tests/login.py $(SIMH) --rl01root --upgrade
+	python3 tests/login.py $(SIMH) --raroot
+	python3 tests/login.py $(SIMH) --raroot --upgrade
+	python3 tests/login.py $(SIMH) --raroot --q22
+	python3 tests/login.py $(SIMH) --ra
+	python3 tests/login.py $(SIMH) --ra --q22
 	python3 tests/login.py $(SIMH) --rl --tools
 	python3 tests/login.py $(SIMH) --script
 	python3 tests/login.py $(SIMH) --text
@@ -265,4 +289,4 @@ clean:
 	rm -rf $O
 
 .SECONDARY:
-.PHONY: all run-rl fresh-rl upgrade-rl run-rl01 fresh-rl01 upgrade-rl01 rl02 net full lan bridge run fresh upgrade check check-host check-cross clean manual
+.PHONY: all run-ra fresh-ra upgrade-ra run-rl fresh-rl upgrade-rl run-rl01 fresh-rl01 upgrade-rl01 rl02 net full lan bridge run fresh upgrade check check-host check-cross clean manual

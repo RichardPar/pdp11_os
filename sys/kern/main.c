@@ -18,9 +18,9 @@ static void survey(u16 top)
 	static volatile u16 *const at[] = {
 		(u16 *)0177746, (u16 *)0170200, (u16 *)0176700, (u16 *)0174400,
 		(u16 *)0160100, (u16 *)0174510, (u16 *)0177546, (u16 *)0177404,
-		(u16 *)0174456 };
+		(u16 *)0174456, (u16 *)0172152 };
 	int i;
-	for (i = 0; i < 9; i++)
+	for (i = 0; i < 10; i++)
 		if (probe(at[i]))
 			mach.dev |= 1 << i;
 	/* the 11/70: a system ID register and memory system error registers;
@@ -72,6 +72,7 @@ void kmain(u16 tclicks, u16 dev)
 		*(volatile u16 *)0172516 |= 040;	/* Unibus map on */
 	binit();
 	rpinit();
+	rainit();
 	rlinit();
 	rkinit();
 	klinit();

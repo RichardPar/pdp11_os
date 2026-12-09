@@ -132,6 +132,7 @@ struct machinfo {	/* what the kernel found at boot: sysinfo */
 #define D_CLOCK 0100	/* KW11-L */
 #define D_RK 0200	/* RK11 */
 #define D_XQ 0400	/* DELQA/DEQNA Ethernet */
+#define D_RA 01000	/* MSCP disk controller */
 
 struct modinfo {		/* the loaded network driver */
 	char name[DIRSIZ];

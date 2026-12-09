@@ -25,8 +25,8 @@ void binit(void)
 static void ioerr(struct buf *b, int write)
 {
 	int d = b->dev;
-	printf("%s%d: hard error, block %lu %s\n", ISTU(d) ? "tu" : !d || d > NRL + NRK ? "rp" : d <= NRL ? "rl" : "rk",
-	       ISTU(d) ? d - TU0 : !d || d > NRL + NRK ? rpunit(d) : d <= NRL ? d - 1 : d - 1 - NRL, b->blk + FSB(d), write ? "write" : "read");
+	printf("%s%d: hard error, block %lu %s\n", ISRA(d) ? "ra" : ISTU(d) ? "tu" : !d || d > NRL + NRK ? "rp" : d <= NRL ? "rl" : "rk",
+	       ISRA(d) ? d - RA0 : ISTU(d) ? d - TU0 : !d || d > NRL + NRK ? rpunit(d) : d <= NRL ? d - 1 : d - 1 - NRL, b->blk + FSB(d), write ? "write" : "read");
 }
 
 /* Start I/O on a busy buffer and sleep until the driver says it is done. */
