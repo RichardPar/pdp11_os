@@ -458,6 +458,12 @@ def main():
     e.send('exit\r')
     e.expect(rb'login: ')
     con.cmd('user del -r alice', 'deleted alice and /home/alice')
+    con.cmd('dd if=/dev/zero of=/tmp/z bs=512 count=4; ls -l /tmp/z', r'4\+0 records out(?s:.*)2048 bytes copied(?s:.*) 2048 ')
+    con.cmd('cat /tmp/z | tr -d "\\000" | wc', r'^ *0 +0 +0')                        # all zeros
+    con.cmd('cp -v /tmp/z /tmp/z2; dd if=/tmp/z of=/tmp/z3 bs=512 skip=1 count=2; ls -l /tmp/z3', r'/tmp/z -> /tmp/z2(?s:.*)1024 bytes copied(?s:.*) 1024 ')
+    con.cmd('dd if=/dev/urandom bs=2k count=1 | tr -d "\\000" | wc', r'\d+ +\d+ +(19\d\d|20[0-4]\d) *\r*\n')   # random bytes
+    con.cmd('dd if=/dev/urandom of=/tmp/r1 bs=64 count=1; dd if=/dev/urandom of=/tmp/r2 bs=64 count=1; cat /tmp/r1 /tmp/r2 | sort | uniq -d | wc', r'\n *0 +0 +0 ')   # two reads differ
+    con.cmd('dd if=/dev/zero of=/tmp/z4 bs=100 count=3 seek=2; ls -l /tmp/z4', r'3\+0 records out(?s:.*) 500 ')
     con.cmd('ls /home; grep alice /etc/passwd /etc/shadow; ls /etc', r'^guest\r*\n(?![^$]*alice)(?![^$]*\.(new|old))')
     if rlroot and not rl01 and '--rlboot3' not in sys.argv:    # the RP06 in unit 0 is a pack like any other
         con.cmd('mkfs /dev/rp0', r'rp0: 340414 blocks', 120)

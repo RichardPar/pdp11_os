@@ -144,6 +144,7 @@ void cpuhalt(void);
 u32 kpa(const void *);
 void pcopy(u32 dst, u32 src, u32 n);
 void pzero(u32 dst, u32 n);
+int devmem(u16 minor, u32 pa, u16 n);	/* read /dev/zero (1), /dev/urandom (2) */
 u16 memalloc(u16 clicks);
 void memfree(u16 click, u16 clicks);
 void meminfo(struct minfo *);

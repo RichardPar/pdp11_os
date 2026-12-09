@@ -1,5 +1,6 @@
-/* cp, mv (by argv[0]): files only */
+/* cp, mv (by argv[0]): files only.  -v names each file as it is done. */
 #include <libc.h>
+static int verbose;
 static int one(char *from, char *to, int mv)
 {
 	struct stat a, b;
@@ -41,6 +42,8 @@ static int one(char *from, char *to, int mv)
 			unlink(to);
 			return 1;
 		}
+		if (verbose)
+			printf("%s -> %s\n", from, to);
 		return 0;
 	}
 copy:
@@ -65,14 +68,20 @@ copy:
 			return 1;
 		}
 	}
+	if (verbose)
+		printf("%s -> %s\n", from, to);
 	return 0;
 }
 int main(int argc, char **argv)
 {
 	struct stat st;
 	int mv = !strcmp(basename(argv[0]), "mv"), i, rc = 0;
+	while (argc > 1 && !strcmp(argv[1], "-v")) {
+		verbose = 1;
+		argc--, argv++;
+	}
 	if (argc < 3) {
-		fdprintf(2, "usage: %s from... to\n", argv[0]);
+		fdprintf(2, "usage: %s [-v] from... to\n", argv[0]);
 		return 1;
 	}
 	if (argc > 3 && (stat(argv[argc - 1], &st) < 0 || (st.st_mode & S_IFMT) != S_IFDIR)) {
