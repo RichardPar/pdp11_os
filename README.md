@@ -31,17 +31,19 @@ All of this was run in simh, with the same kernel build throughout. Only the
 11/70 setup has also run on PDP2011. None of it has been tried on DEC hardware.
 "yes" means it was tested; a blank means it was not.
 
-| Model | Bus    | RP06 boot | RL02 boot | RL01 boot | RK05 | DZ  | KL11 | Ethernet | TU58 |
-|-------|--------|-----------|-----------|-----------|------|-----|------|----------|------|
-| 11/70 | Unibus | yes       | yes       | yes       | yes  | yes | yes  | DELUA    |      |
-| 11/44 | Unibus | yes       | yes       |           |      |     |      |          |      |
-| 11/84 | Unibus | yes       | yes       |           |      | yes |      |          |      |
-| 11/94 | Unibus | yes       | yes       |           |      |     |      |          |      |
-| 11/53 | Q-bus  | yes       | yes       |           |      |     |      |          |      |
-| 11/73 | Q-bus  | yes       | yes       |           |      | yes |      | DELQA    |      |
-| 11/83 | Q-bus  | yes       | yes       |           |      |     |      |          |      |
-| 11/93 | Q-bus  | yes       | yes       |           |      |     |      |          |      |
+| Model | Bus    | RP06 boot | RL02 boot | RL01 boot | MSCP boot | RK05 | DZ  | KL11 | Ethernet | TU58 |
+|-------|--------|-----------|-----------|-----------|-----------|------|-----|------|----------|------|
+| 11/70 | Unibus | yes       | yes       | yes       | yes       | yes  | yes | yes  | DELUA    |      |
+| 11/44 | Unibus | yes       | yes       |           |           |      |     |      |          |      |
+| 11/84 | Unibus | yes       | yes       |           |           |      | yes |      |          |      |
+| 11/94 | Unibus | yes       | yes       |           |           |      |     |      |          |      |
+| 11/53 | Q-bus  | yes       | yes       |           |           |      |     |      |          |      |
+| 11/73 | Q-bus  | yes       | yes       |           | yes       |      | yes |      | DELQA    |      |
+| 11/83 | Q-bus  | yes       | yes       |           |           |      |     |      |          |      |
+| 11/93 | Q-bus  | yes       | yes       |           |           |      |     |      |          |      |
 
+- "MSCP boot" is a UDA50 with an RA81 in simh; the 11/70 and 11/73 also mounted
+  RA81 and RA92 packs. A real UDA50, UD33 or Sabre 850 has never been tried.
 - "RP06 boot" and "RL02 boot" only mean it reached the login prompt. The 11/70
   and 11/73 also ran the whole test suite, and the 11/84 the main test and the
   extra RP drives.
@@ -167,6 +169,7 @@ windows themselves. Run it again after a change.
 | `make lan` | `sim/lan.ini` | as `full`, but the DELUA is on `tap0`: the PDP-11 on your LAN (see below) |
 | `make run-rl` | `sim/rlboot.ini` | root on an RL02, no RP06 |
 | `make run-rl01` | `sim/rl01boot.ini` | root on an RL01 (5 MB), no RP06 |
+| `make run-ra` | `sim/raboot.ini` | root on an MSCP disk (an RA81 behind a UDA50), no RP06 |
 | `make run INI=sim/pdp2011.ini` | `sim/pdp2011.ini` | KL11s instead of the DZ11, as on PDP2011 |
 
 `make full` and `make rl02` create blank packs the first time. `net` and
@@ -217,7 +220,7 @@ logins on `ttyS1`-`ttyS3`, a TU58 on `ttyS1` at 19200 baud, and the network.
 KL11s have no modem control, so a dropped connection does **not** log you out:
 type `exit` first.
 
-## Disk packs: RP04/RP05/RP06, RL01/RL02, RK05
+## Disk packs: RP04/RP05/RP06, RL01/RL02, RK05, MSCP
 
 Besides the root disk, these can be formatted and mounted:
 
@@ -226,6 +229,7 @@ Besides the root disk, these can be formatted and mounted:
 | RP06 (170 MB), RP04/RP05 (85 MB) | RH70 or RH11 units 0-7, Massbus | `/dev/rp0`-`/dev/rp7` |
 | RL01 (5 MB), RL02 (10 MB) | RL11 at 17774400, vector 160 | `/dev/rl0`-`/dev/rl3` |
 | RK05 (2.4 MB) | RK11 at 17777400, vector 220 | `/dev/rk0`-`/dev/rk7` |
+| MSCP disks: RA81, RA92, RD54 and the like, and so a UDA50, UD33 or KDA50 with its drives | one controller at 17772150, vector 154, units 0-7 | `/dev/ra0`-`/dev/ra7` |
 
 In simh, add a drive with, for example, `set rp1 rp06` and `attach -n rp1
 rp1.dsk` before `boot`. `make rl02` boots with blank packs `run/rl0.img` and
@@ -256,6 +260,21 @@ mounted; booted from RP unit 0, `/dev/rp0` is the root and reports busy.
 The system also fits an RL01: `make run-rl01`, `make fresh-rl01` (ERASES it) and
 `make upgrade-rl01` use `run/rl01root.img`, built from `build/rl01root.img`, a
 5 MB pack image with about 3.3 MB free.
+
+### Booting from an MSCP disk
+
+`make run-ra` boots the whole system from an MSCP disk, `run/raroot.img`: the
+size of an RA81 (435 MB, a sparse file), with a UDA50 as simh's `rq`. `make
+fresh-ra` (ERASES it) and `make upgrade-ra` work like their RP06 counterparts.
+The boot block starts the controller, brings the unit online and reads the
+loader, as DEC's boot ROMs do; the console ROM must give it the unit in r0.
+The kernel and the loader find the unit's size from the controller, so any size
+of drive works: an RA92 (1.4 GB) was formatted, written to and checked in simh. One
+drive is one filesystem, there are no partitions, and a file is at most 8 MB.
+A drive that is write protected, empty or missing is refused with a message.
+This is meant for the Emulex UD33 with CDC Sabre 850 drives of a PDP-11/70,
+but it has run only against simh's model of a UDA50 (and a KDA50-style Q-bus
+unit on the 11/73), never on the real thing.
 
 ## TU58 cartridges
 

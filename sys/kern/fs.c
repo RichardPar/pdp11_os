@@ -23,8 +23,10 @@ static struct fs {
 	struct inode *on;	/* directory it is mounted on */
 	u16 last;		/* last inode allocated */
 	u8 busy;		/* mounted, or being mounted or unmounted */
-	char name[32];
+	u8 nm;			/* its name, in names[nm - 1] */
 } fs[NDISK];
+#define NMNT 8		/* disks mounted at once: the names are kept apart, 32 bytes each */
+static char names[NMNT][32];
 #define SBSIZE 32
 static struct inode inode[NINODE];
 
@@ -115,7 +117,7 @@ void fsclean(void)
 int fsmount(int dev, struct inode *on, const char *name)
 {
 	struct fs *f = &fs[dev];
-	int err;
+	int err, n;
 
 	if (f->busy || on->ref != 1 || on->mnt || on->ino == 1)
 		return -EBUSY;
@@ -135,12 +137,18 @@ int fsmount(int dev, struct inode *on, const char *name)
 	err = -EUCLEAN;
 	if (f->state)
 		goto bad;
+	err = -EBUSY;
+	for (n = 0; n < NMNT && names[n][0]; n++)
+		;
+	if (n == NMNT)
+		goto bad;
 	err = -EIO;
 	if (mark(dev, 1))
 		goto bad;
+	memcpy(names[n], name, 32);
+	f->nm = n + 1;
 	f->rotor = f->data;
 	f->last = 1;
-	memcpy(f->name, name, sizeof f->name);
 	f->on = on;
 	return 0;
 bad:
@@ -161,6 +169,7 @@ int fsumount(int dev)
 		return -EBUSY;
 	on->mnt = 0;
 	f->on = 0;
+	names[f->nm - 1][0] = 0;
 	err = bflush(dev) || mark(dev, 0) ? -EIO : 0;
 	binval(dev);
 	f->busy = 0;
@@ -173,7 +182,7 @@ int mntinfo(int dev, struct mnt *m)
 	memset(m, 0, sizeof *m);
 	if (fs[dev].on) {
 		m->nblocks = fs[dev].nblocks;
-		memcpy(m->on, fs[dev].name, sizeof m->on);
+		memcpy(m->on, names[fs[dev].nm - 1], sizeof m->on);
 	}
 	return 0;
 }
@@ -193,7 +202,7 @@ int dfinfo(int dev, struct dfree *d)
 		return -ENXIO;
 	d->on[0] = '/';
 	if (dev != rootdev)
-		memcpy(d->on, f->name, sizeof d->on);
+		memcpy(d->on, names[f->nm - 1], sizeof d->on);
 	d->nblocks = f->nblocks;
 	for (b = f->bmap; b < f->itab; b++) {
 		bp = bread(dev, b);

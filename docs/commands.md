@@ -334,8 +334,9 @@ not run by hand.
 ![mkfs, mount, df and fsck](images/disks.png)
 
 Devices: `/dev/rp0`-`/dev/rp7` (RP04/05/06; `rp0` only if it is not the root), `/dev/rl0`-`/dev/rl3`
-(RL01/02), `/dev/rk0`-`/dev/rk7` (RK05). `/dev/root` is the disk the system
-booted from.
+(RL01/02), `/dev/rk0`-`/dev/rk7` (RK05), `/dev/ra0`-`/dev/ra7` (MSCP disks:
+UDA50, UD33, RQDX3 and the like). `/dev/root` is the disk the system booted
+from.
 
 ### mount
     mount                                  # what is mounted

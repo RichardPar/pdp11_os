@@ -164,13 +164,13 @@ void rkinit(void)
 
 int packopen(int dev, int write)
 {
-	return ISTU(dev) ? tuopen(dev) : dev <= NRL ? rlopen(dev - 1, write) :
+	return ISTU(dev) ? tuopen(dev) : ISRA(dev) ? raopen(dev - RA0, write) : dev <= NRL ? rlopen(dev - 1, write) :
 	       dev <= NRL + NRK ? rkopen(dev - 1 - NRL, write) : rpopen(rpunit(dev), write);
 }
 
 u32 packsize(int dev)
 {
-	return ISTU(dev) ? tusize() : dev <= NRL ? rlsize(dev - 1) : dev <= NRL + NRK ? RKBLK : rpsize(rpunit(dev));
+	return ISTU(dev) ? tusize() : ISRA(dev) ? rasize(dev - RA0) : dev <= NRL ? rlsize(dev - 1) : dev <= NRL + NRK ? RKBLK : rpsize(rpunit(dev));
 }
 
 /* Any disk device, the root's included. */
@@ -178,6 +178,8 @@ void packstart(struct buf *b)
 {
 	if (ISTU(b->dev))
 		tustart(b);
+	else if (ISRA(b->dev))
+		rastart(b);
 	else if (!b->dev || b->dev > NRL + NRK)
 		rpstart(b);
 	else if (b->dev <= NRL)

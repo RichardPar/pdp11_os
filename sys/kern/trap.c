@@ -76,6 +76,7 @@ void trap(struct frame *f)
 	case 064: klxint(0); break;
 	case 0240: klsoft(); break;
 	case 0120: modintr(); break;
+	case 0154: raintr(); break;
 	case 0160: rlintr(); break;
 	case 0220: rkintr(); break;
 	case 0254: rpintr(); break;

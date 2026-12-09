@@ -14,6 +14,7 @@ struct rp { u16 cs1, wc, ba, da, cs2, ds, er1, as, la, db, mr, dt, sn, of, dc, c
 #define MAXBLK 240
 #define SCRATCH 06200		/* just above the loader */
 #define MAGIC 0x4b31
+#define RA0 23			/* disk device of MSCP unit 0: RA0 in kernel.h */
 
 void halt(void) __attribute__((noreturn));
 void load(u16 dev);
@@ -88,6 +89,71 @@ static void rdrl(u16 blk, u16 click, u16 n)
 	}
 }
 
+/* An MSCP disk (UDA50 and the like) at 0172150, one block-sized ring each way,
+ * as the boot block sets it up.  The controller's area is here in the loader,
+ * which is mapped at 192 KB: the address it sees is 0600000 + the offset into
+ * the page.  The Unibus map is off. */
+struct ra { u16 ip, sa; };
+#define RA ((volatile struct ra *)0172150)
+static volatile u16 ra[4 + 4 + 32 + 32];	/* flags, ring descriptors, response packet, command packet */
+static u16 raunit;
+
+static u16 rastep(u16 bit, u16 v)
+{
+	while (!(RA->sa & bit))
+		if (RA->sa & 0100000)
+			die("boot: controller error");
+	RA->sa = v;
+	return 0;
+}
+
+/* One command, polled.  The packets start 16 and 80 bytes into the area. */
+static void racmd(u16 op, u16 len, u16 bc, u16 lo, u16 hi, u16 lbn)
+{
+	u16 i, base = (u16)ra - 0140000, try;
+	volatile u16 *c = &ra[40];
+	for (try = 0; try < 8; try++) {
+		for (i = 8; i < 72; i++)
+			ra[i] = 0;
+		c[0] = len;
+		c[4] = raunit;
+		c[6] = op;
+		c[8] = bc;
+		c[10] = lo;
+		c[11] = hi;
+		c[16] = lbn;
+		ra[4] = base + 20;
+		ra[5] = 3 | 0100000;
+		ra[6] = base + 84;
+		ra[7] = 3 | 0100000;
+		(void)RA->ip;
+		while (ra[5] & 0100000)
+			;
+		if (!(ra[15] & 31))
+			return;
+	}
+	die("boot: disk error");
+}
+
+static void rainit(void)
+{
+	u16 i, base = (u16)ra - 0140000 + 8;
+	RA->ip = 0;
+	rastep(04000, 0100000);			/* one entry each way, no interrupts */
+	rastep(010000, base);
+	rastep(020000, 3);
+	rastep(040000, 1);
+	for (i = 0; i < 60000u && RA->sa; i++)
+		;
+	racmd(011, 16, 0, 0, 0, 0);		/* online */
+}
+
+/* Read n blocks, to a click address below 256 KB. */
+static void rdra(u16 blk, u16 click, u16 n)
+{
+	racmd(041, 32, n << 9, click << 6, click >> 10, blk);
+}
+
 static void cmd(u16 c)
 {
 	RP->cs1 = c;
@@ -120,11 +186,14 @@ static void rdrp(u16 blk, u16 click, u16 n)
 
 void load(u16 dev)
 {
-	void (*rd)(u16, u16, u16) = dev ? rdrl : rdrp;
+	void (*rd)(u16, u16, u16) = dev >= RA0 ? rdra : dev ? rdrl : rdrp;
 	u16 n, sum, i, b, k;
 
 	put("\r\nboot");
-	if (dev)
+	if (dev >= RA0) {
+		raunit = dev - RA0;
+		rainit();
+	} else if (dev)
 		unit = (dev - 1) << 8;
 	else {
 		RP->cs2 = 040;
