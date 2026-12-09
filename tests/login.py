@@ -458,6 +458,8 @@ def main():
     e.send('exit\r')
     e.expect(rb'login: ')
     con.cmd('user del -r alice', 'deleted alice and /home/alice')
+    con.cmd('ls /dev/null /dev/console', r'^/dev/null\r*\n/dev/console\r*\n$')   # files get no heading
+    con.cmd('ls /etc /home', r'(?s)^/etc:\r*\n.*\n/home:\r*\n')   # directories do
     con.cmd('ls /home; grep alice /etc/passwd /etc/shadow; ls /etc', r'^guest\r*\n(?![^$]*alice)(?![^$]*\.(new|old))')
     if rlroot and not rl01 and '--rlboot3' not in sys.argv:    # the RP06 in unit 0 is a pack like any other
         con.cmd('mkfs /dev/rp0', r'rp0: 340414 blocks', 120)

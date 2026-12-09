@@ -2,7 +2,7 @@
 #define MAX 400
 static char names[MAX][DIRSIZ + 1];
 static char *ord[MAX];
-static int lflag, aflag, dflag, rc;
+static int lflag, aflag, dflag, multi, rc;
 
 static void show(char *path, char *name)
 {
@@ -51,6 +51,8 @@ static void list(char *p)
 		show(p, p);
 		return;
 	}
+	if (multi)
+		printf("%s:\n", p);		/* only a directory gets a heading */
 	if ((fd = open(p, O_RDONLY)) < 0 || l > 110) {
 		perror(p);
 		rc = 1;
@@ -81,17 +83,15 @@ static void list(char *p)
 
 int main(int argc, char **argv)
 {
-	int i, f;
+	int i;
 	char *s;
 	for (i = 1; i < argc && argv[i][0] == '-'; i++)
 		for (s = argv[i] + 1; *s; s++)
 			*s == 'l' ? (lflag = 1) : *s == 'a' ? (aflag = 1) : *s == 'd' ? (dflag = 1) : 0;
 	if (i == argc)
 		list(".");
-	for (f = i; i < argc; i++) {
-		if (argc - f > 1 && !dflag)
-			printf("%s:\n", argv[i]);
+	multi = argc - i > 1;
+	for (; i < argc; i++)
 		list(argv[i]);
-	}
 	return rc;
 }
