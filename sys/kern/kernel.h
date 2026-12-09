@@ -7,7 +7,7 @@
 
 #define NPROC 64
 #define NOFILE 16
-#define NFILE 114
+#define NFILE 108
 #define NINODE 80
 #define NBUF 200
 #define NTEXT 30
@@ -189,6 +189,7 @@ int badbuf(struct buf *);
 int bflush(int dev);
 void binval(int dev);
 int rawio(int dev, u32 pa, u32 off, u16 n, int write);
+int raraw(int dev, u32 blk, u32 pa, u16 n, int write);	/* ra.c: one command for n bytes */
 void brelse(struct buf *);
 void biodone(struct buf *);
 void binfo(struct minfo *);

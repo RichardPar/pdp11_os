@@ -221,7 +221,10 @@ void binval(int dev)
  * @param pa  physical address of the user's buffer
  * @return bytes moved, 0 at the end of the disk, or -errno if nothing moved.
  *
- * A write of a whole block skips the read it would only overwrite.
+ * A write of a whole block skips the read it would only overwrite.  On an
+ * MSCP disk the whole blocks of a request, from a block boundary and an even
+ * address, go as one command straight to or from the caller's memory; the
+ * cache is flushed first, and a write drops what it held, to stay in step.
  * Refused with -EBUSY while a filesystem on the disk is mounted, unless
  * fixable() says it is the fsck case.
  */
@@ -237,6 +240,19 @@ int rawio(int dev, u32 pa, u32 off, u16 n, int write)
 		return write ? -ENOSPC : 0;
 	if (n > size - off)
 		n = (u16)(size - off);
+	if (ISRA(dev) && n >= 2 * BLK && !((u16)off & (BLK - 1)) && !((u16)pa & 1)) {
+		int r;
+		k = n & ~(BLK - 1);
+		bflush(dev);
+		r = raraw(dev, (off >> 9) - FSB(dev), pa, k, write);
+		if (write)
+			binval(dev);
+		if (r < 0)
+			return r;
+		done = k;
+		off += k;
+		pa += k;
+	}
 	while (done < n) {
 		o = (u16)off & (BLK - 1);
 		k = BLK - o;

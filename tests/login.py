@@ -1518,6 +1518,20 @@ def ratest():
     con.login('root', 'root')
     con.expect(rb'# $')
     con.cmd('sysinfo | grep disks', r'MSCP')
+    # raw transfers: a 24 KB write and read are single commands over several map pages
+    con.cmd('dd if=/dev/urandom of=/tmp/r1 bs=24k count=1; dd if=/tmp/r1 of=/dev/ra1 bs=24k count=1 seek=3; dd if=/dev/ra1 of=/tmp/r2 bs=24k count=1 skip=3; ls -l /tmp/r2', r' 24576 ')
+    a = con.cmd('cat /tmp/r1 | tr -d "\\000" | wc').split()[:3]
+    b = con.cmd('cat /tmp/r2 | tr -d "\\000" | wc').split()[:3]
+    check('a 24 KB raw write reads back the same', a == b and int(a[2]) > 24000, (a, b))
+    con.cmd('dd if=/dev/zero of=/dev/ra1 bs=16k count=1 seek=4; dd if=/dev/ra1 of=/tmp/r3 bs=512 count=32 skip=128; cat /tmp/r3 | tr -d "\\000" | wc', r'\n +0 +0 +0 ')
+    t = time.time()
+    con.cmd('dd if=/dev/ra1 of=/dev/null bs=512 count=4096', r'4096\+0 records out(?s:.*)2097152 bytes copied', 300)
+    t1 = time.time() - t
+    t = time.time()
+    con.cmd('dd if=/dev/ra1 of=/dev/null bs=16k count=128', r'128\+0 records out(?s:.*)2097152 bytes copied', 300)
+    t2 = time.time() - t
+    print(f'info  raw read of 2 MB: {t1:.1f} s in 512-byte reads, {t2:.1f} s in 16 KB reads')
+    check('16 KB reads are faster than 512-byte ones', t2 < t1, (t1, t2))
     con.cmd('mkfs /dev/ra0; mkfs /dev/ra1', r'ra0: 890816 blocks(?s:.*)ra1: 2940695 blocks', 600)
     con.cmd('mkfs /dev/ra3; mkfs /dev/ra4', r'ra3: drive not ready(?s:.*)ra4: drive not ready')
     con.cmd('mkdir /a /b; mount /dev/ra0 /a; mount /dev/ra1 /b; mount', r'/dev/ra0 on /a, 890816 blocks\r*\n/dev/ra1 on /b, 2940695')
