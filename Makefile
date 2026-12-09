@@ -255,6 +255,7 @@ check: check-host all $O/cctest.host $O/big.img
 	python3 tests/login.py $(SIMH) --rl01root --upgrade
 	python3 tests/login.py $(SIMH) --raroot
 	python3 tests/login.py $(SIMH) --raroot --upgrade
+	python3 tests/login.py $(SIMH) --raroot --grow
 	python3 tests/login.py $(SIMH) --raroot --q22
 	python3 tests/login.py $(SIMH) --ra
 	python3 tests/login.py $(SIMH) --ra --q22

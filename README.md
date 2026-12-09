@@ -118,9 +118,7 @@ keyboard.
 The [command reference](docs/commands.md#x-programs) has each one's options.
 They share a small X library of their own, `lib/xlib`; there is no Xlib.
 
-Known fault: the windows sometimes stop updating for several seconds, with or
-without `set cpu idle`; the cause is not established. `make check` does not yet cover
-the X programs.
+`make check` does not yet cover the X programs.
 
 ## Screenshots
 
@@ -271,7 +269,10 @@ loader, as DEC's boot ROMs do; the console ROM must give it the unit in r0.
 The kernel and the loader find the unit's size from the controller, so any size
 of drive works: an RA92 (1.4 GB) was formatted, written to and checked in simh. One
 drive is one filesystem, there are no partitions, and a file is at most 8 MB.
-A drive that is write protected, empty or missing is refused with a message.
+The image is sized for an RA81, but the first time it boots on a bigger drive,
+`init` runs `resizefs`, which grows the filesystem to the whole drive (see the
+[command reference](docs/commands.md#resizefs)); only a filesystem made on an
+MSCP disk can grow. A drive that is write protected, empty or missing is refused with a message.
 This is meant for the Emulex UD33 with CDC Sabre 850 drives of a PDP-11/70,
 but it has run only against simh's model of a UDA50 (and a KDA50-style Q-bus
 unit on the 11/73), never on the real thing.

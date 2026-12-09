@@ -101,6 +101,7 @@ void fsreload(void)
 		if (ip->ref && ip->dev == rootdev && ip->valid && !ip->lock)
 			bget(rootdev, fs[rootdev].itab + ip->ino / IPB, ip->ino % IPB * 64, &ip->d, 64);
 	bget(rootdev, 0, SBSIZE - 4, &fs[rootdev].state, 4);
+	bget(rootdev, 0, 4, &fs[rootdev].nblocks, 4);	/* resizefs */
 }
 
 /* At halt, with nothing else running: write everything, then mark clean the
@@ -130,7 +131,7 @@ int fsmount(int dev, struct inode *on, const char *name)
 	bget(dev, 0, 0, f, SBSIZE);
 	err = -EINVAL;
 	if (f->magic != MAGIC || f->nblocks > packsize(dev) - FSB(dev) || f->bmap != 1 ||
-	    f->itab != 1 + ((f->nblocks + 4095) >> 12) || f->ninodes < 8 ||
+	    f->itab < 1 + ((f->nblocks + 4095) >> 12) || f->ninodes < 8 ||
 	    f->ninodes > 65528 || f->data != f->itab + f->ninodes / IPB ||
 	    f->data >= f->nblocks)
 		goto bad;
@@ -204,7 +205,7 @@ int dfinfo(int dev, struct dfree *d)
 	if (dev != rootdev)
 		memcpy(d->on, names[f->nm - 1], sizeof d->on);
 	d->nblocks = f->nblocks;
-	for (b = f->bmap; b < f->itab; b++) {
+	for (b = f->bmap; b < f->bmap + ((f->nblocks + 4095) >> 12); b++) {	/* not a reserve */
 		bp = bread(dev, b);
 		if (badbuf(bp)) {
 			brelse(bp);

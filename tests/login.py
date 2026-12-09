@@ -80,6 +80,8 @@ if '--ra' in sys.argv:        # MSCP drives: an RA81, an RA92 (bigger than a Sab
     ini = ini.replace('boot rp0', f'set rq enabled\nset rq0 ra81\nattach -n rq0 {tmp}/ra0.dsk\nset rq1 ra92\nattach -n rq1 {tmp}/ra1.dsk\nset rq2 rd54\nattach -n rq2 {tmp}/ra2.dsk\nset rq2 locked\nset rq3 ra81\nboot rp0')
 if '--tcp' in sys.argv:       # it times retransmission; simh's idling stalls the clock
     ini = ini.replace('set cpu idle', 'set cpu noidle')
+if '--grow' in sys.argv:      # the RA81-sized image on an RA92: init's resizefs grows it
+    ini = ini.replace('set rq0 ra81', 'set rq0 ra92')
 if '--q22' in sys.argv:       # a Q-bus machine: no Unibus map, no size register
     ini = ini.replace('set cpu 11/70', 'set cpu 11/73')
 if '--rh11' in sys.argv:      # an 11/84: Unibus, its RP06 behind an RH11
@@ -464,6 +466,9 @@ def main():
         con.cmd('fsck /dev/rp0', r'rp0: 2 files.*no problems', 300)
     elif not rlroot:
         con.cmd('mkdir /a; mount /dev/rp0 /a; mkfs /dev/rp0; rmdir /a', r'(?s)mount: [^\n]*busy.*rp0[^\n]*busy')
+    if '--grow' in sys.argv:
+        con.cmd('df | head -3', r'1470347')
+        con.cmd('resizefs /dev/root', r'busy')
 
     con.send('halt\r')
     con.expect(rb'system halted')

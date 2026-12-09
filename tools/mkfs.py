@@ -9,7 +9,9 @@ BMAP = 1
 RP06 = (815 * 19 * 22 - 256, 8192)      # blocks, inodes
 RL02 = (20480 - 20 - 256, 2048)         # the last track is the bad-sector list
 RL01 = (10240 - 20 - 256, 1024)
-RA81 = (891072 - 256, 16384)           # an MSCP disk; the controller hides the geometry
+RA81 = (891072 - 256, 28672, True)      # an MSCP disk; the controller hides the geometry.  True: reserve
+                                        # bitmap space so that resizefs can grow it to a bigger drive
+RESERVE = 4096                          # bitmap blocks: 2^24 blocks, 8 GB
 MAGIC = 0x50444631
 
 def u32(v):                     # PDP-11 order: high word first
@@ -24,8 +26,8 @@ def pwhash(salt, pw):           # must match lib/libc/pw.c
 
 class FS:
     def __init__(self, size=RP06):
-        self.nblocks, self.ninodes = size
-        self.itab = BMAP + (self.nblocks + 4095) // 4096
+        self.nblocks, self.ninodes, *r = size
+        self.itab = BMAP + (RESERVE if r else (self.nblocks + 4095) // 4096)
         self.data = self.itab + self.ninodes // 8
         self.blocks, self.next, self.inodes, self.dirs = {}, self.data, {}, {}
         self.now = int(time.time())
@@ -90,8 +92,10 @@ class FS:
         img[:28] = b''.join(map(u32, (MAGIC, self.nblocks, self.ninodes, BMAP, self.itab, self.data, self.now)))
         for b in range(self.next):
             img[BMAP * BLK + b // 8] |= 1 << b % 8
-        for b in range(self.nblocks, (self.itab - BMAP) * 4096):
+        end = (self.itab - BMAP) * 4096          # blocks that do not exist count as used
+        for b in range(self.nblocks, min(end, (self.nblocks + 7) // 8 * 8)):
             img[BMAP * BLK + b // 8] |= 1 << b % 8
+        img[BMAP * BLK + (self.nblocks + 7) // 8:self.itab * BLK] = b'\xff' * (self.itab * BLK - BMAP * BLK - (self.nblocks + 7) // 8)
         for n, (mode, nl, uid, gid, size, addr, mtime) in self.inodes.items():
             d = struct.pack('<4H', mode, nl, uid, gid) + u32(size) + u32(mtime)
             d += b''.join(map(u32, (addr + [0] * 12)[:12]))

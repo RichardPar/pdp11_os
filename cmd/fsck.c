@@ -573,7 +573,7 @@ int main(int argc, char **argv)
 	itab = sb[4];
 	data = sb[5];
 	if (sb[0] != MAGIC || sb[3] != 1 || sb[2] < 8 || sb[2] > 65528L ||
-	    itab != 1 + ((nblocks + 4095) >> 12) || data != itab + sb[2] / 8 || data >= nblocks ||
+	    itab < 1 + ((nblocks + 4095) >> 12) || data != itab + sb[2] / 8 || data >= nblocks ||
 	    (nblocks + base) * 512 > (u32)lseek(fd, 0L, 2))
 		fatal("no filesystem, or its first block is damaged; cannot repair");
 	ninodes = (unsigned)sb[2];
