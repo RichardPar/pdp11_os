@@ -100,11 +100,13 @@ static void logout(int i)
 int main(void)
 {
 	static char *ck[] = { "fsck", "-p", "/dev/root", NULL };
+	static char *rs[] = { "resizefs", "-p", "/dev/root", NULL };
 	static char *rc[] = { "sh", "/etc/rc", NULL };
 	int fd, i, p;
 
 	umask(022);
 	run("/bin/fsck", ck);	/* first: needs only init and itself running */
+	run("/bin/resizefs", rs);	/* a new MSCP disk grows to fit its drive, once */
 	recover("/etc/passwd");
 	recover("/etc/shadow");
 	close(open("/etc/utmp", O_WRONLY | O_CREAT | O_TRUNC, 0644));

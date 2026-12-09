@@ -11,7 +11,7 @@ failure. Commands marked *(root)* refuse other users or need root's files.
 | [Text](#text) | `echo grep sort uniq head tail cut tr wc expr test [` |
 | [Processes and the system](#processes-and-the-system) | `ps kill nice nohup sleep date sysinfo mem who whoami id env sync halt` |
 | [Users and logins](#users-and-logins) | `user passwd su edit login getty init` |
-| [Disks](#disks) | `mount umount df mkfs fsck` |
+| [Disks](#disks) | `mount umount df mkfs fsck resizefs` |
 | [Network hardware](#network-hardware) | `modload modunload lsmod ether` |
 | [TCP/IP](#tcpip) | `netd telnetd httpd ifconfig ping host ntpdate nc` |
 | [DECnet](#decnet) | `dnetd nmld ncp loop dndir dntype dncopy dndel dnrename sethost ctermd fald` |
@@ -385,6 +385,18 @@ Make an empty filesystem on a pack. It refuses a pack that already has one
 unless given `-f`, which erases it. On an MSCP disk (`/dev/ra0`-`/dev/ra7`) it
 fills the whole drive as one filesystem, whatever its size; a write-protected or
 empty drive is refused ("write protected", "drive not ready").
+
+### resizefs
+`resizefs [-p] device` *(root)*
+Grow a filesystem to fill its disk. It works only on a new filesystem made with
+room to grow: the MSCP image, or `mkfs` on `/dev/ra0`-`/dev/ra7`, which keep a
+reserve in the bitmap (enough for 8 GB) and 49152 inodes. Others, and a
+filesystem that already fills its disk, are left alone. The disk must be
+unused: an unmounted pack, or the root at boot, when only `init` and
+`resizefs` run. `init` runs `resizefs -p /dev/root` at every boot, so the MSCP
+image grows to fit its drive the first time it starts (a Sabre 850 is twice an
+RA81); `-p` says nothing unless it grows something. Nothing moves, so it takes
+a second. It cannot shrink a filesystem or add inodes.
 
 ### fsck
 `fsck [-y | -p] device` *(root)*

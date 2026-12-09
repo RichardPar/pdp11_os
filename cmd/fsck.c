@@ -34,6 +34,31 @@ static struct dirent db[32], cb[32];
 
 #define PROB (nprob++, printf)
 
+/* What is known of each inode, in 4 bits: the type, and for a directory whether
+ * it was reached; a reached one then has DONE, one not yet reached CHILD, which
+ * never go together, so they share a bit.  Half a byte an inode lets a
+ * filesystem have as many as the kernel allows. */
+static unsigned stget(unsigned i)
+{
+	unsigned n = st[i >> 1] >> (i & 1 ? 4 : 0) & 15, v = n & (TYPE | REACHED);
+	if (n & 8)
+		v |= n & REACHED ? DONE : CHILD;
+	return v;
+}
+
+static void stput(unsigned i, unsigned v)
+{
+	unsigned n = v & TYPE;
+	if (v & REACHED)
+		n |= REACHED | (v & DONE ? 8 : 0);
+	else if (v & CHILD)
+		n |= 8;
+	if (i & 1)
+		st[i >> 1] = (st[i >> 1] & 15) | n << 4;
+	else
+		st[i >> 1] = (st[i >> 1] & 0360) | n;
+}
+
 static void fatal(const char *s)
 {
 	printf("%s: %s\n", dev, s);
@@ -74,7 +99,7 @@ static void clear(unsigned ino)
 		return;
 	memset(geti(ino), 0, sizeof ib[0]);
 	puti();
-	st[ino] = 0;
+	stput(ino, 0);
 }
 
 /* ---- 1: inodes ---- */
@@ -88,7 +113,7 @@ static void inodes(void)
 	nfiles = 0;
 	for (i = 1; i < ninodes; i++) {
 		d = geti(i);
-		st[i] = 0;
+		stput(i, 0);
 		if (!d->mode)
 			continue;
 		t = d->mode >> 12;
@@ -98,15 +123,15 @@ static void inodes(void)
 			continue;
 		}
 		nfiles++;
-		st[i] = t == S_IFREG >> 12 ? T_REG : t == S_IFDIR >> 12 ? T_DIR : T_CHR;
-		if (st[i] == T_CHR)
+		stput(i, t == S_IFREG >> 12 ? T_REG : t == S_IFDIR >> 12 ? T_DIR : T_CHR);
+		if (stget(i) == T_CHR)
 			continue;
 		if (d->size > MAXSIZE) {
 			PROB("inode %u: impossible size\n", i);
 			d->size = MAXSIZE;
 			puti();
 		}
-		if (st[i] != T_DIR)
+		if (stget(i) != T_DIR)
 			continue;
 		if (d->size & 15) {
 			PROB("directory %u: odd size\n", i);
@@ -118,10 +143,10 @@ static void inodes(void)
 				fatal("the root directory is gone; cannot repair");
 			PROB("directory %u: no contents, cleared\n", i);
 			clear(i);
-			st[i] = 0;
+			stput(i, 0);
 		}
 	}
-	if (st[1] != T_DIR)
+	if (stget(1) != T_DIR)
 		fatal("the root directory is gone; cannot repair");
 }
 
@@ -186,7 +211,7 @@ static void blocks(void)
 	for (lo = 0; lo < nblocks; lo += SLICE) {
 		memset(work, 0, WORK);
 		for (i = 1; i < ninodes; i++) {
-			if ((st[i] & TYPE) != T_REG && (st[i] & TYPE) != T_DIR)
+			if ((stget(i) & TYPE) != T_REG && (stget(i) & TYPE) != T_DIR)
 				continue;
 			d = geti(i);
 			for (k = ch = 0; k < 11; k++)
@@ -305,17 +330,17 @@ static int visit(unsigned dir, struct dirent *e, int first)
 			why = "bad name";
 	if (!i || !strcmp(name, ".") || !strcmp(name, ".."))
 		why = "bad name";
-	else if (e->d_ino >= ninodes || !st[e->d_ino])
+	else if (e->d_ino >= ninodes || !stget(e->d_ino))
 		why = "no such file";
-	else if ((st[e->d_ino] & TYPE) == T_DIR && st[e->d_ino] & REACHED)
+	else if ((stget(e->d_ino) & TYPE) == T_DIR && stget(e->d_ino) & REACHED)
 		why = "second name for a directory";
 	if (why) {
 		PROB("directory %u: entry \"%s\" removed: %s\n", dir, name, why);
 		memset(e, 0, sizeof *e);
 		return 1;
 	}
-	if ((st[e->d_ino] & TYPE) == T_DIR) {
-		st[e->d_ino] |= REACHED;
+	if ((stget(e->d_ino) & TYPE) == T_DIR) {
+		stput(e->d_ino, stget(e->d_ino) | REACHED);
 		fixdot(e->d_ino, dir);
 	}
 	return 0;
@@ -327,8 +352,8 @@ static void traverse(void)
 	int again;
 	do
 		for (i = 1, again = 0; i < ninodes; i++)
-			if ((st[i] & (TYPE | REACHED | DONE)) == (T_DIR | REACHED)) {
-				st[i] |= DONE;
+			if ((stget(i) & (TYPE | REACHED | DONE)) == (T_DIR | REACHED)) {
+				stput(i, stget(i) | DONE);
 				scan(i, visit);
 				again = 1;
 			}
@@ -337,8 +362,8 @@ static void traverse(void)
 
 static int child(unsigned dir, struct dirent *e, int first)
 {
-	if (!first && e->d_ino < ninodes && e->d_ino != dir && (st[e->d_ino] & (TYPE | REACHED)) == T_DIR)
-		st[e->d_ino] |= CHILD;
+	if (!first && e->d_ino < ninodes && e->d_ino != dir && (stget(e->d_ino) & (TYPE | REACHED)) == T_DIR)
+		stput(e->d_ino, stget(e->d_ino) | CHILD);
 	return 0;
 }
 
@@ -413,13 +438,13 @@ static int lost(unsigned ino)
 	unsigned n = ino;
 	u32 b;
 
-	PROB("%s %u has no name, put in /lost+found\n", (st[ino] & TYPE) == T_DIR ? "directory" : "file", ino);
+	PROB("%s %u has no name, put in /lost+found\n", (stget(ino) & TYPE) == T_DIR ? "directory" : "file", ino);
 	if (!fix)
 		return 0;
 	lf = 0;
 	scan(1, findlf);
 	if (!lf) {
-		for (n = 2; n < ninodes && (st[n] || geti(n)->mode); n++)
+		for (n = 2; n < ninodes && (stget(n) || geti(n)->mode); n++)
 			;
 		if (n == ninodes || !(b = balloc()))
 			goto full;
@@ -437,14 +462,14 @@ static int lost(unsigned ino)
 		d->mtime = time(0);
 		d->addr[0] = b;
 		puti();
-		st[n] = T_DIR | REACHED | DONE;
+		stput(n, T_DIR | REACHED | DONE);
 		if (!addentry(1, n, "lost+found"))
 			goto full;
 		geti(1)->nlink++;
 		puti();
 		lf = n;
 	}
-	if ((st[lf] & TYPE) != T_DIR)
+	if ((stget(lf) & TYPE) != T_DIR)
 		goto full;
 	*p = 0;
 	for (n = ino; n; n /= 10)
@@ -461,27 +486,27 @@ static void dirs(void)
 {
 	unsigned i, pick;
 
-	st[1] |= REACHED;
+	stput(1, stget(1) | REACHED);
 	fixdot(1, 1);
 	traverse();
 	for (;;) {			/* the top of each lost tree */
 		for (i = 1; i < ninodes; i++)
-			st[i] &= ~CHILD;
+			stput(i, stget(i) & ~CHILD);
 		for (i = 1; i < ninodes; i++)
-			if ((st[i] & (TYPE | REACHED)) == T_DIR)
+			if ((stget(i) & (TYPE | REACHED)) == T_DIR)
 				scan(i, child);
 		for (i = 1, pick = 0; i < ninodes; i++)
-			if ((st[i] & (TYPE | REACHED)) == T_DIR) {
+			if ((stget(i) & (TYPE | REACHED)) == T_DIR) {
 				if (!pick)
 					pick = i;
-				if (!(st[i] & CHILD)) {
+				if (!(stget(i) & CHILD)) {
 					pick = i;
 					break;
 				}
 			}
 		if (!pick)
 			return;
-		st[pick] |= REACHED;
+		stput(pick, stget(pick) | REACHED);
 		if (lost(pick))
 			fixdot(pick, lf);
 		traverse();
@@ -508,14 +533,14 @@ static void links(void)
 	for (l0 = 0; l0 < ninodes; l0 += LSLICE) {
 		memset(work, 0, WORK);
 		for (i = 1; i < ninodes; i++)
-			if ((st[i] & TYPE) == T_DIR)
+			if ((stget(i) & TYPE) == T_DIR)
 				scan(i, count);
 		for (i = l0 ? l0 : 1; i < ninodes && i - l0 < LSLICE; i++) {
-			if (!st[i])
+			if (!stget(i))
 				continue;
 			c = ((u16 *)work)[i - l0];
 			d = geti(i);
-			if (!c && (st[i] & TYPE) != T_DIR) {
+			if (!c && (stget(i) & TYPE) != T_DIR) {
 				if (!d->nlink || !d->size) {
 					PROB("inode %u: deleted or empty, freed\n", i);
 					clear(i);
@@ -573,7 +598,7 @@ int main(int argc, char **argv)
 	itab = sb[4];
 	data = sb[5];
 	if (sb[0] != MAGIC || sb[3] != 1 || sb[2] < 8 || sb[2] > 65528L ||
-	    itab != 1 + ((nblocks + 4095) >> 12) || data != itab + sb[2] / 8 || data >= nblocks ||
+	    itab < 1 + ((nblocks + 4095) >> 12) || data != itab + sb[2] / 8 || data >= nblocks ||
 	    (nblocks + base) * 512 > (u32)lseek(fd, 0L, 2))
 		fatal("no filesystem, or its first block is damaged; cannot repair");
 	ninodes = (unsigned)sb[2];
@@ -586,7 +611,7 @@ int main(int argc, char **argv)
 	}
 	work = (u8 *)(((unsigned)end + 1) & ~1);
 	st = work + WORK;
-	if (ninodes > 30000 || brk(st + ninodes) < 0)
+	if (brk(st + (ninodes >> 1) + 1) < 0)
 		fatal("not enough memory");
 
 	for (round = 0; ; round++) {

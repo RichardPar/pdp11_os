@@ -3,6 +3,8 @@
 #include <libc.h>
 #define MAGIC 0x50444631L
 #define NINODES 2048		/* at most; a small disk gets one for every 4 blocks */
+#define RA_INODES 49152		/* an MSCP disk: more, and room to grow, see resizefs */
+#define RESERVE 4096		/* bitmap blocks kept for it: 2^24 blocks, 8 GB */
 
 static char b[512];
 static int fd, base;
@@ -18,7 +20,9 @@ static void put(long blk)
 
 int main(int argc, char **argv)
 {
-	long n, i, itab, data, ninodes, *l = (long *)b;
+	long n, i, blk, itab, data, ninodes, *l = (long *)b;
+	struct stat s;
+	int ra;
 	unsigned *w = (unsigned *)b;
 	int force = argc == 3 && !strcmp(argv[1], "-f");
 	struct dirent *de = (struct dirent *)b;
@@ -42,8 +46,10 @@ int main(int argc, char **argv)
 		fdprintf(2, "mkfs: already has a filesystem; -f to erase it\n");
 		return 1;
 	}
-	ninodes = n / 4 < NINODES ? n / 4 & ~7L : NINODES;
-	itab = 1 + (n + 4095) / 4096;
+	ra = fstat(fd, &s) == 0 && S_ISCHR(s.st_mode) && s.st_rdev >> 8 == 3 &&
+	     (s.st_rdev & 0377) >= 22 && (s.st_rdev & 0377) < 30;
+	ninodes = n / 4 < (ra ? RA_INODES : NINODES) ? n / 4 & ~7L : ra ? RA_INODES : NINODES;
+	itab = 1 + (ra ? RESERVE : (n + 4095) / 4096);
 	data = itab + ninodes / 8;
 	memset(b, 0, 512);
 	for (i = itab + 1; i < data; i++)
@@ -58,11 +64,14 @@ int main(int argc, char **argv)
 	strcpy(de[0].d_name, ".");
 	strcpy(de[1].d_name, "..");
 	put(data);
-	for (i = 0; i < (itab - 1) * 4096; i++) {
-		if (i <= data || i >= n)
-			b[(int)(i & 4095) >> 3] |= 1 << ((int)i & 7);
-		if ((i & 4095) == 4095)
-			put(1 + i / 4096);
+	for (blk = 0; blk < itab - 1; blk++) {	/* blocks that do not exist count as used */
+		if (blk * 4096 >= n)
+			memset(b, 0377, 512);
+		else
+			for (i = blk * 4096; i < blk * 4096 + 4096; i++)
+				if (i <= data || i >= n)
+					b[(int)(i & 4095) >> 3] |= 1 << ((int)i & 7);
+		put(1 + blk);
 	}
 	l[0] = MAGIC;
 	l[1] = n;
