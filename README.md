@@ -5,7 +5,8 @@
 # pdp11_os
 
 A Unix-style multi-user operating system for a PDP-11/70 with 4 MB, written
-from scratch. It boots from an RP06 and takes logins on the console, on 8 DZ11
+from scratch. It boots from an RP06, an RL01/RL02 or an MSCP disk (UDA50, UD33)
+and takes logins on the console, on 8 DZ11
 serial lines and on up to 3 extra KL11s. It has TCP/IP (with telnet logins and a
 small web server) and DECnet Phase IV on a DEUNA/DELUA or DEQNA/DELQA Ethernet
 card. Its X programs, a desktop among them, draw on another machine's screen
@@ -42,8 +43,8 @@ All of this was run in simh, with the same kernel build throughout. Only the
 | 11/83 | Q-bus  | yes       | yes       |           |           |      |     |      |          |      |
 | 11/93 | Q-bus  | yes       | yes       |           |           |      |     |      |          |      |
 
-- "MSCP boot" is a UDA50 with an RA81 in simh; the 11/70 and 11/73 also mounted
-  RA81 and RA92 packs. A real UDA50, UD33 or Sabre 850 has never been tried.
+- "MSCP boot" is an RA81 behind a UDA50 in simh (an RQDX3 on the 11/73).
+  The 11/70 and 11/73 also mounted RA81 and RA92 packs. A real UDA50, UD33 or Sabre 850 has never been tried.
 - "RP06 boot" and "RL02 boot" only mean it reached the login prompt. The 11/70
   and 11/73 also ran the whole test suite, and the 11/84 the main test and the
   extra RP drives.
@@ -180,7 +181,7 @@ Log in on the console as `root`, then:
 
     sysinfo                         # CPU, FP11, memory, disks found, network
     mkfs /dev/rp1                   # once: a filesystem on the second RP06
-    mount /dev/rp1 /mnt; df         # also /dev/rl0, /dev/rk0 ...
+    mount /dev/rp1 /mnt; df         # also /dev/rl0, /dev/rk0, /dev/ra0 ...
     umount /mnt                     # before quitting simh
     modload /lib/xu.mod && netd && telnetd
     ifconfig                        # 10.0.2.15 on simh's NAT
@@ -262,20 +263,22 @@ The system also fits an RL01: `make run-rl01`, `make fresh-rl01` (ERASES it) and
 ### Booting from an MSCP disk
 
 `make run-ra` boots the whole system from an MSCP disk, `run/raroot.img`: the
-size of an RA81 (435 MB, a sparse file), with a UDA50 as simh's `rq`. `make
+size of an RA81 (456 MB, a sparse file), with a UDA50 as simh's `rq`. `make
 fresh-ra` (ERASES it) and `make upgrade-ra` work like their RP06 counterparts.
 The boot block starts the controller, brings the unit online and reads the
 loader, as DEC's boot ROMs do; the console ROM must give it the unit in r0.
 The kernel and the loader find the unit's size from the controller, so any size
-of drive works: an RA92 (1.4 GB) was formatted, written to and checked in simh. One
+of drive works: an RA92 (1.5 GB) was formatted, written to and checked in simh. One
 drive is one filesystem, there are no partitions, and a file is at most 8 MB.
 The image is sized for an RA81, but the first time it boots on a bigger drive,
 `init` runs `resizefs`, which grows the filesystem to the whole drive (see the
 [command reference](docs/commands.md#resizefs)); only a filesystem made on an
-MSCP disk can grow. A drive that is write protected, empty or missing is refused with a message.
+MSCP disk can grow. A drive that is write protected, empty or missing is refused with a message
+("write protected", "drive not ready"). Up to 8 disks can be mounted at once,
+whatever their kind. The driver does one transfer at a time, like the others.
 This is meant for the Emulex UD33 with CDC Sabre 850 drives of a PDP-11/70,
-but it has run only against simh's model of a UDA50 (and a KDA50-style Q-bus
-unit on the 11/73), never on the real thing.
+but it has run only against simh's model of a UDA50 (and, on the 11/73, of an
+RQDX3, the Q-bus controller), never on the real thing.
 
 ## TU58 cartridges
 
@@ -611,10 +614,10 @@ know that simulator is using another image.
 
 | Path | Contents |
 |---|---|
-| `boot/` | RP06 and RL boot blocks, second-stage loader |
+| `boot/` | RP06, RL and MSCP boot blocks, second-stage loader |
 | `sys/machine/low.s` | vectors, MMU start-up, traps, context switch |
 | `sys/kern/` | processes, memory, system calls, buffer cache, filesystem |
-| `sys/dev/` | KL11 (console), DZ11/DZV11, RH70 or RH11/RP, RL11/RLV12, RK11, device discovery, terminal line discipline and pseudo-terminals |
+| `sys/dev/` | KL11 (console), DZ11/DZV11, RH70 or RH11/RP, RL11/RLV12, RK11, MSCP (`ra.c`), device discovery, terminal line discipline and pseudo-terminals |
 | `sys/mod/` | loadable modules: DEUNA/DELUA (`xu`) and DEQNA/DELQA (`xq`) Ethernet |
 | `sys/kern/sock.c` | sockets, passed to a server process: `netd` for TCP/IP, `dnetd` for DECnet |
 | `sys/kern/rfs.c` | remote mounts: inode operations passed to a server process, `/lib/dnmount` for a DECnet node's files |

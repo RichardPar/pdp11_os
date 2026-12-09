@@ -112,7 +112,8 @@ struct machinfo {	/* what the kernel found at boot: sysinfo */
 	u8 cpu;		/* M_* */
 	u8 fpu;		/* an FP11 */
 	u16 sysid;	/* the system ID register, if any */
-	u8 model;	/* 70, 73, 84, 93, 94: the 11/xx, or 0 if not known */
+	u8 model;	/* 44, 53, 70, 73, 83, 84, 93, 94: the 11/xx, or 0 if not known */
+	u8 board;	/* a J-11 board: 1 KDJ11-A, 2 KDJ11-B, 4 KDJ11-D, 5 KDJ11-E; else 0 */
 	u16 mem;	/* KB */
 	u16 ktext, kdata;	/* kernel, bytes */
 	u16 dev;	/* D_* */
@@ -123,6 +124,7 @@ struct machinfo {	/* what the kernel found at boot: sysinfo */
 #define M_1170 1	/* system ID and memory system error registers */
 #define M_J11 2		/* a maintenance register only: a J-11 board */
 #define M_OTHER 3
+#define M_1144 4	/* a maintenance register with no board type, and 0177754 */
 #define D_CACHE 1	/* cache control register */
 #define D_UBMAP 2	/* UNIBUS map */
 #define D_RP 4		/* RH70 and RP disks */

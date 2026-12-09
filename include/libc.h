@@ -49,6 +49,7 @@ void rdclose(struct rd *);
 int copyfd(int from, int to);
 char *timestr(long);			/* UTC, no newline */
 char *ttyline(unsigned minor, char *buf);	/* terminal name in /dev */
+char *cpuname(const struct machinfo *m, char *b);	/* "PDP-11/83"; "PDP-11" if not known */
 int fsbase(int fd);		/* block of a disk's file system: 256, 0 for a tape */
 char *diskname(unsigned minor, char *buf);	/* rl0-3, rk0-7, rp0-7, tu0-1 */
 int putline(int fd, const char *);	/* adds \n; -1 unless all written */

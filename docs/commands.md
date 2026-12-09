@@ -254,8 +254,11 @@ at each boot; set it with `date` or [`ntpdate`](#ntpdate).
 
 ### sysinfo
 `sysinfo`
-The CPU, the floating-point unit if fitted, memory, the disks and terminals
-found at boot, the network module, the time and the uptime.
+The CPU model (11/44, 11/53, 11/70, 11/73, 11/73B, 11/83, 11/84, 11/93 or 11/94,
+worked out at boot from the registers the machine has), the J-11 board and
+whether the bus is Unibus or Q-bus, the floating-point unit if fitted, memory,
+the disks and terminals found at boot, the network module, the time and the
+uptime. The same model name is on the web status page and in `xdesk`.
 
 ### mem
 `mem`
@@ -333,7 +336,7 @@ not run by hand.
 
 ![mkfs, mount, df and fsck](images/disks.png)
 
-Devices: `/dev/rp0`-`/dev/rp7` (RP04/05/06; `rp0` only if it is not the root), `/dev/rl0`-`/dev/rl3`
+Up to 8 disks can be mounted at once. Devices: `/dev/rp0`-`/dev/rp7` (RP04/05/06; `rp0` only if it is not the root), `/dev/rl0`-`/dev/rl3`
 (RL01/02), `/dev/rk0`-`/dev/rk7` (RK05), `/dev/ra0`-`/dev/ra7` (MSCP disks:
 UDA50, UD33, RQDX3 and the like). `/dev/root` is the disk the system booted
 from.
@@ -379,7 +382,9 @@ Size, used and free space, in KB, of the root and each mounted disk.
 ### mkfs
 `mkfs [-f] device` *(root)*
 Make an empty filesystem on a pack. It refuses a pack that already has one
-unless given `-f`, which erases it.
+unless given `-f`, which erases it. On an MSCP disk (`/dev/ra0`-`/dev/ra7`) it
+fills the whole drive as one filesystem, whatever its size; a write-protected or
+empty drive is refused ("write protected", "drive not ready").
 
 ### resizefs
 `resizefs [-p] device` *(root)*

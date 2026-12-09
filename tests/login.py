@@ -77,13 +77,14 @@ if rlroot and not rl01 and '--rlboot3' not in sys.argv and '--upgrade' not in sy
 if '--rp' in sys.argv:        # more RP06 drives on the RH70: two packs, an empty drive
     ini = ini.replace('boot rp0', f'set rp1 rp06\nattach -n rp1 {tmp}/rp1.dsk\nset rp2 rp06\nattach -n rp2 {tmp}/rp2.dsk\nset rp3 rp04\nboot rp0')
 if '--ra' in sys.argv:        # MSCP drives: an RA81, an RA92 (bigger than a Sabre 850), a locked RD54, an empty unit
-    ini = ini.replace('boot rp0', f'set rq enabled\nset rq0 ra81\nattach -n rq0 {tmp}/ra0.dsk\nset rq1 ra92\nattach -n rq1 {tmp}/ra1.dsk\nset rq2 rd54\nattach -n rq2 {tmp}/ra2.dsk\nset rq2 locked\nset rq3 ra81\nboot rp0')
+    ini = ini.replace('boot rp0', f'set rq enabled\nset rq {"rqdx3" if "--q22" in sys.argv else "uda50"}\nset rq0 ra81\nattach -n rq0 {tmp}/ra0.dsk\nset rq1 ra92\nattach -n rq1 {tmp}/ra1.dsk\nset rq2 rd54\nattach -n rq2 {tmp}/ra2.dsk\nset rq2 locked\nset rq3 ra81\nboot rp0')
 if '--tcp' in sys.argv:       # it times retransmission; simh's idling stalls the clock
     ini = ini.replace('set cpu idle', 'set cpu noidle')
 if '--grow' in sys.argv:      # the RA81-sized image on an RA92: init's resizefs grows it
     ini = ini.replace('set rq0 ra81', 'set rq0 ra92')
-if '--q22' in sys.argv:       # a Q-bus machine: no Unibus map, no size register
+if '--q22' in sys.argv:       # a Q-bus machine: no Unibus map, no size register, an RQDX3
     ini = ini.replace('set cpu 11/70', 'set cpu 11/73')
+    ini = ini.replace('set rq uda50', 'set rq rqdx3')
 if '--rh11' in sys.argv:      # an 11/84: Unibus, its RP06 behind an RH11
     ini = ini.replace('set cpu 11/70', 'set cpu 11/84')
 open(f'{tmp}/boot.ini', 'w').write(ini)
@@ -94,7 +95,7 @@ def card(s):
     """On the Q-bus the Ethernet card, and so its driver, are others."""
     if s is None or '--q22' not in sys.argv:
         return s
-    for a, b in (('xu.mod', 'xq.mod'), ('xu:', 'xq:'), ('driver xu', 'driver xq'), ('DELUA', 'DELQA'), ('PDP-11/70', 'J-11')):
+    for a, b in (('xu.mod', 'xq.mod'), ('xu:', 'xq:'), ('driver xu', 'driver xq'), ('DELUA', 'DELQA'), ('PDP-11/70', 'PDP-11/73')):
         s = s.replace(a, b)
     return s
 
