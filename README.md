@@ -27,29 +27,33 @@ without split I/D, or limited to 18-bit addresses, cannot run it.
 
 ## Tested combinations
 
-All in simh, with one kernel build. Only the PDP-11/70 configuration has also
-run on PDP2011; none of this has been tried on DEC hardware.
+All of this was run in simh, with the same kernel build throughout. Only the
+11/70 setup has also run on PDP2011. None of it has been tried on DEC hardware.
+"yes" means it was tested; a blank means it was not.
 
-| Model | Bus | Boot RP06 | Boot RL02 | Boot RL01 | RK05 | DZ lines | KL11 lines | Ethernet | TU58 |
-|---|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
-| 11/70 | Unibus | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | 🟡 |
-| 11/44 | Unibus | ✅ | ✅ | 🟡 | 🟡 | 🟡 | 🟡 | 🟡 | 🟡 |
-| 11/84 | Unibus | ✅ | ✅ | 🟡 | 🟡 | ✅ | 🟡 | 🟡 | 🟡 |
-| 11/94 | Unibus | ✅ | ✅ | 🟡 | 🟡 | 🟡 | 🟡 | 🟡 | 🟡 |
-| 11/53 | Q-bus | ✅ | ✅ | 🟡 | 🟡 | 🟡 | 🟡 | 🟡 | 🟡 |
-| 11/73 | Q-bus | ✅ | ✅ | 🟡 | 🟡 | ✅ | 🟡 | ✅ | 🟡 |
-| 11/83 | Q-bus | ✅ | ✅ | 🟡 | 🟡 | 🟡 | 🟡 | 🟡 | 🟡 |
-| 11/93 | Q-bus | ✅ | ✅ | 🟡 | 🟡 | 🟡 | 🟡 | 🟡 | 🟡 |
+| Model | Bus    | RP06 boot | RL02 boot | RL01 boot | RK05 | DZ  | KL11 | Ethernet | TU58 |
+|-------|--------|-----------|-----------|-----------|------|-----|------|----------|------|
+| 11/70 | Unibus | yes       | yes       | yes       | yes  | yes | yes  | DELUA    |      |
+| 11/44 | Unibus | yes       | yes       |           |      |     |      |          |      |
+| 11/84 | Unibus | yes       | yes       |           |      | yes |      |          |      |
+| 11/94 | Unibus | yes       | yes       |           |      |     |      |          |      |
+| 11/53 | Q-bus  | yes       | yes       |           |      |     |      |          |      |
+| 11/73 | Q-bus  | yes       | yes       |           |      | yes |      | DELQA    |      |
+| 11/83 | Q-bus  | yes       | yes       |           |      |     |      |          |      |
+| 11/93 | Q-bus  | yes       | yes       |           |      |     |      |          |      |
 
-✅ tested  🟡 should work, not tested
-
-- A real 11/44 has an RH11 disk controller, but simh gives it the 11/70's kind;
-  the RH11 code is tested on the 11/84.
-- The Ethernet card is a DEUNA/DELUA (`xu.mod`) on Unibus and a DEQNA/DELQA
-  (`xq.mod`) on Q-bus.
-- On Q-bus, RP06 needs a controller like the 11/70's RH70, the DZ lines are two
-  DZV11s, and an RK05 is used only with 256 KB or less.
-- Models without split I/D, and the 18-bit 11/45, are not supported.
+- "RP06 boot" and "RL02 boot" only mean it reached the login prompt. The 11/70
+  and 11/73 also ran the whole test suite, and the 11/84 the main test and the
+  extra RP drives.
+- A real 11/44 has an RH11 disk controller. simh gives it the 11/70's kind, so
+  the RH11 code was tested on the 11/84.
+- Ethernet: a DEUNA/DELUA (`xu.mod`) on Unibus, a DEQNA/DELQA (`xq.mod`) on
+  Q-bus. The column names the card that was tested. Both ran TCP/IP, telnet,
+  the web server and DECnet in the tests. The 11/73's card was also set to a
+  DEQNA and pinged.
+- On Q-bus, RP06 needs a controller like the 11/70's RH70, DZ is two DZV11s,
+  and an RK05 works only with 256 KB or less.
+- It will not run on machines without split I/D, or on the 18-bit 11/45.
 
 Every command and its options are in the **[command reference](docs/commands.md)**.
 
