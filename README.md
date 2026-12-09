@@ -5,7 +5,8 @@
 # pdp11_os
 
 A Unix-style multi-user operating system for a PDP-11/70 with 4 MB, written
-from scratch. It boots from an RP06 and takes logins on the console, on 8 DZ11
+from scratch. It boots from an RP06, an RL01/RL02 or an MSCP disk (UDA50, UD33)
+and takes logins on the console, on 8 DZ11
 serial lines and on up to 3 extra KL11s. It has TCP/IP (with telnet logins and a
 small web server) and DECnet Phase IV on a DEUNA/DELUA or DEQNA/DELQA Ethernet
 card. Its X programs, a desktop among them, draw on another machine's screen
@@ -182,7 +183,7 @@ Log in on the console as `root`, then:
 
     sysinfo                         # CPU, FP11, memory, disks found, network
     mkfs /dev/rp1                   # once: a filesystem on the second RP06
-    mount /dev/rp1 /mnt; df         # also /dev/rl0, /dev/rk0 ...
+    mount /dev/rp1 /mnt; df         # also /dev/rl0, /dev/rk0, /dev/ra0 ...
     umount /mnt                     # before quitting simh
     modload /lib/xu.mod && netd && telnetd
     ifconfig                        # 10.0.2.15 on simh's NAT
@@ -271,7 +272,9 @@ loader, as DEC's boot ROMs do; the console ROM must give it the unit in r0.
 The kernel and the loader find the unit's size from the controller, so any size
 of drive works: an RA92 (1.4 GB) was formatted, written to and checked in simh. One
 drive is one filesystem, there are no partitions, and a file is at most 8 MB.
-A drive that is write protected, empty or missing is refused with a message.
+A drive that is write protected, empty or missing is refused with a message
+("write protected", "drive not ready"). Up to 8 disks can be mounted at once,
+whatever their kind. The driver does one transfer at a time, like the others.
 This is meant for the Emulex UD33 with CDC Sabre 850 drives of a PDP-11/70,
 but it has run only against simh's model of a UDA50 (and a KDA50-style Q-bus
 unit on the 11/73), never on the real thing.
@@ -610,10 +613,10 @@ know that simulator is using another image.
 
 | Path | Contents |
 |---|---|
-| `boot/` | RP06 and RL boot blocks, second-stage loader |
+| `boot/` | RP06, RL and MSCP boot blocks, second-stage loader |
 | `sys/machine/low.s` | vectors, MMU start-up, traps, context switch |
 | `sys/kern/` | processes, memory, system calls, buffer cache, filesystem |
-| `sys/dev/` | KL11 (console), DZ11/DZV11, RH70 or RH11/RP, RL11/RLV12, RK11, device discovery, terminal line discipline and pseudo-terminals |
+| `sys/dev/` | KL11 (console), DZ11/DZV11, RH70 or RH11/RP, RL11/RLV12, RK11, MSCP (`ra.c`), device discovery, terminal line discipline and pseudo-terminals |
 | `sys/mod/` | loadable modules: DEUNA/DELUA (`xu`) and DEQNA/DELQA (`xq`) Ethernet |
 | `sys/kern/sock.c` | sockets, passed to a server process: `netd` for TCP/IP, `dnetd` for DECnet |
 | `sys/kern/rfs.c` | remote mounts: inode operations passed to a server process, `/lib/dnmount` for a DECnet node's files |
