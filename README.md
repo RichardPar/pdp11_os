@@ -4,27 +4,34 @@
 
 # pdp11_os
 
-A Unix-style multi-user operating system for a PDP-11/70 with 4 MB, written
-from scratch. It boots from an RP06, an RL01/RL02 or an MSCP disk (UDA50, UD33)
-and takes logins on the console, on 8 DZ11
-serial lines and on up to 3 extra KL11s. It has TCP/IP (with telnet logins and a
-small web server) and DECnet Phase IV on a DEUNA/DELUA or DEQNA/DELQA Ethernet
-card. Its X programs, a desktop among them, draw on another machine's screen
-over DECnet.
+A Unix-style multi-user operating system for the PDP-11, written from scratch.
+It began as a system for a PDP-11/70 on an FPGA (PDP2011). The same kernel now
+also runs on the other CPU models in simh: the 11/44, 11/53, 11/73, 11/83,
+11/84, 11/93 and 11/94, Unibus or Q-bus. At boot it finds out which machine it
+is on and what is fitted. It needs split I/D and 22-bit addressing, so not the
+11/45 or anything smaller.
+
+- **Disks:** it boots from an RP04/05/06 (RH70 or RH11), an RL01/RL02, or an
+  MSCP disk (a UDA50, UD33, KDA50 or RQDX3); RK05 and TU58 are there too.
+- **Terminals:** the console, 8 DZ11 lines (or two DZV11s on Q-bus) and up to 3
+  extra KL11s.
+- **Network:** TCP/IP with telnet logins and a small web server, and DECnet
+  Phase IV, on a DEUNA/DELUA (Unibus) or DEQNA/DELQA (Q-bus) Ethernet card.
+- **X programs:** a desktop among them, drawing on another machine's screen
+  over DECnet.
+
+**Real hardware is not available to the author.** Only the 11/70 setup has run
+on anything but simh, on the PDP2011 FPGA. Every other model, bus and
+controller here was tried in simh alone, and may behave differently on real
+machines; reports from real ones are welcome.
 
 **It's just for fun.**
 
 This project is an AI-assisted creation.
 
-It is written for the PDP-11/70, and tested in simh and on
-PDP2011, the FPGA PDP-11. The same kernel also runs on the Q-bus J-11 machines
-(11/53, 11/73, 11/83, 11/93): it finds out at boot that there is no Unibus map.
-That has been tried only in simh, never on real hardware. There it uses RLV12
-disks (or an RH70-compatible controller for RP disks) and DZV11 serial lines;
-its Ethernet card there is a DEQNA or DELQA, and an
-RK05 is used only with 256 KB or less. It also boots in simh on the other
-Unibus machines with 22-bit addressing, the 11/44, 11/84 and 11/94. Models
-without split I/D, or limited to 18-bit addresses, cannot run it.
+The [table of tested combinations](#tested-combinations) says what ran where.
+On Q-bus the disks are RLV12 (or an RH70-compatible controller for RP) and
+MSCP, the serial lines DZV11, and an RK05 is used only with 256 KB or less.
 
 ## Tested combinations
 
