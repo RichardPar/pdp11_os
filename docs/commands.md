@@ -106,11 +106,11 @@ its contents. Several arguments are each headed with their name.
 Copy the files, or standard input, to standard output.
 
 ### cp, mv
-`cp from to`, `cp from... directory`
-`mv from to`, `mv from... directory`
+`cp [-v] from to`, `cp [-v] from... directory`
+`mv [-v] from to`, `mv [-v] from... directory`
 Copy or move files (not directories). The target is replaced. With several
 sources the last argument must be a directory. `mv` renames within a disk and
-copies and removes across disks.
+copies and removes across disks. `-v` prints `from -> to` for each file done.
 
 ### ln
 `ln existing new`
@@ -378,6 +378,22 @@ simulator.
 ### df
 `df`
 Size, used and free space, in KB, of the root and each mounted disk.
+
+### dd
+`dd [if=file] [of=file] [bs=n] [count=n] [skip=n] [seek=n] [conv=notrunc]`
+Copy a file, a disk (`/dev/rl0`, `/dev/ra0` and so on, in whole 512-byte
+blocks) or standard input to another, in blocks of `bs` bytes (default 512, at
+most 30720). A number may end in `b` (512), `k` (1024) or `m` (1048576).
+`skip` and `seek` count blocks of `bs` on the input and the output, `count`
+limits the blocks copied. The output file is emptied first unless `seek` or
+`conv=notrunc` is given. The totals go to the error output. A file offset is a
+signed 32-bit number, so `skip` and `seek` stop at 2 GB. For example
+`dd if=/dev/zero of=/tmp/big bs=1k count=100`.
+
+The devices `/dev/null` (reads end at once, writes are discarded), `/dev/zero`
+(reads give zero bytes) and `/dev/urandom` (reads give pseudo-random bytes, from
+a generator stirred with the clock: good for test data, **not secure**; writes to
+both are discarded) are in `/dev`.
 
 ### mkfs
 `mkfs [-f] device` *(root)*

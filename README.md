@@ -282,7 +282,12 @@ The image is sized for an RA81, but the first time it boots on a bigger drive,
 [command reference](docs/commands.md#resizefs)); only a filesystem made on an
 MSCP disk can grow. A drive that is write protected, empty or missing is refused with a message
 ("write protected", "drive not ready"). Up to 8 disks can be mounted at once,
-whatever their kind. The driver does one transfer at a time, like the others.
+whatever their kind. The driver keeps up to 4 commands in flight, within the credits
+the controller grants, and the interrupt handler starts the next ones itself. A
+`read` or `write` of whole blocks on `/dev/ra0`-`/dev/ra7` (from a block boundary,
+an even address, up to 30 KB) is one command for the whole request, direct to or
+from the program's memory; in simh a 2 MB read took a tenth of the time of
+512-byte reads. Filesystem I/O still goes a block at a time through the cache.
 This is meant for the Emulex UD33 with CDC Sabre 850 drives of a PDP-11/70,
 but it has run only against simh's model of a UDA50 (and, on the 11/73, of an
 RQDX3, the Q-bus controller), never on the real thing.

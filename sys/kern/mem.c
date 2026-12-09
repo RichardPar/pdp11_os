@@ -285,3 +285,37 @@ void meminfo(struct minfo *m)
 	m->free = memavail() >> 4;
 	m->largest = big >> 4;
 }
+
+/**
+ * @brief Read /dev/zero (minor 1) and /dev/urandom (minor 2); minor 0, /dev/null, is empty.
+ *
+ * urandom is a xorshift generator stirred with the clock on every read: it is
+ * not secure, only unpredictable enough for test data and nonces.
+ */
+int devmem(u16 minor, u32 pa, u16 n)
+{
+	static u32 rnd = 2463534242UL;
+	u8 buf[32];
+	u16 i, c, done = 0;
+	if (minor == 1) {
+		pzero(pa, n);
+		return n;
+	}
+	if (minor != 2)
+		return 0;
+	rnd ^= (u32)tickhi << 16 | ticks;
+	if (!rnd)
+		rnd = 2463534242UL;
+	while (done < n) {
+		c = n - done > sizeof buf ? sizeof buf : n - done;
+		for (i = 0; i < c; i++) {
+			rnd ^= rnd << 13;
+			rnd ^= rnd >> 17;
+			rnd ^= rnd << 5;
+			buf[i] = (u8)(rnd >> 8);
+		}
+		pcopy(pa + done, kpa(buf), c);
+		done += c;
+	}
+	return n;
+}
