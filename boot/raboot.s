@@ -51,13 +51,59 @@ go:	mov	$07004, (r2)+
 	tst	(r1)			/* wake the controller */
 1:	tst	*$07206
 	bmi	1b
-	mov	*$07016, r2
+	mov	*$07016, r4		/* status */
+	mov	r4, r2
 	bic	$0177740, r2		/* status, without the subcode */
 	bne	2f
 	rts	pc
-2:	halt
-	br	2b
+/* failed: print "?DU", the end packet's opcode and status, and the unit,
+ * all in octal, and halt: 0211 is the reply to ONLINE, 0241 to READ */
+2:	mov	$msg, r2
+3:	movb	(r2)+, r3
+	beq	4f
+	jsr	pc, putc
+	br	3b
+4:	mov	*$07014, r2
+	jsr	pc, oct
+	mov	$040, r3
+	jsr	pc, putc
+	mov	r4, r2
+	jsr	pc, oct
+	mov	$040, r3
+	jsr	pc, putc
+	mov	r0, r2
+	jsr	pc, oct
+	mov	$015, r3		/* so that the last digit is out before the halt */
+	jsr	pc, putc
+	mov	$012, r3
+	jsr	pc, putc
+5:	halt
+	br	5b
 
+oct:	clr	r3			/* r2 as six octal digits */
+	asl	r2
+	rol	r3
+	add	$060, r3
+	jsr	pc, putc
+	mov	$5, r1
+1:	clr	r3
+	mov	$3, r5
+2:	asl	r2
+	rol	r3
+	dec	r5
+	bne	2b
+	add	$060, r3
+	jsr	pc, putc
+	sob	r1, 1b
+	rts	pc
+
+putc:	tstb	*$0177564
+	bpl	putc
+	movb	r3, *$0177566
+	rts	pc
+
+msg:	.asciz	"\r\n?DU "
+	.even
 it:	.word	0100000, 07204, 0, 1	/* one entry each way, no interrupts; area; go */
 	.org	0776
 	.word	0
