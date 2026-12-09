@@ -254,8 +254,9 @@ at each boot; set it with `date` or [`ntpdate`](#ntpdate).
 
 ### sysinfo
 `sysinfo`
-The CPU model (11/44, 11/53, 11/70, 11/73, 11/73B, 11/83, 11/84, 11/93 or 11/94,
-worked out at boot from the registers the machine has), the J-11 board and
+The CPU model (11/44, 11/53, 11/70, 11/73, 11/84, 11/93 or 11/94, worked out at
+boot from the registers the machine has; a Q-bus KDJ11-B is an 11/83 or an
+11/73B and nothing tells those apart, so it is shown only as "PDP-11"), the J-11 board and
 whether the bus is Unibus or Q-bus, the floating-point unit if fitted, memory,
 the disks and terminals found at boot, the network module, the time and the
 uptime. The same model name is on the web status page and in `xdesk`.

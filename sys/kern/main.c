@@ -31,15 +31,16 @@ static void survey(u16 top)
 		mach.model = 70;
 	} else if (probe((u16 *)0177750)) {
 		/* The maintenance register: bit 9 is set on a Unibus machine, bits 7:4 name
-		 * the board: KDJ11-A is the 11/73, KDJ11-B the 11/83 (Q-bus), 11/84 (Unibus)
-		 * and 11/73B, KDJ11-D the 11/53, KDJ11-E the 11/93 and 11/94.  The 11/73B has
-		 * no cache, and its hit/miss register reads 0. */
+		 * the board: KDJ11-A is the 11/73, KDJ11-B the 11/84 (Unibus) and, on Q-bus,
+		 * the 11/83 or the 11/73B, KDJ11-D the 11/53, KDJ11-E the 11/93 and 11/94.
+		 * Nothing in the registers tells an 11/83 from an 11/73B, so the model of a
+		 * Q-bus KDJ11-B is left unknown (0) rather than guessed. */
 		u16 m = *(volatile u16 *)0177750, t = m >> 4 & 15, u = m & 01000;
 		mach.cpu = t ? M_J11 : probe((u16 *)0177754) ? M_1144 : M_OTHER;
 		mach.board = t;
 		switch (t) {
 		case 1: mach.model = 73; break;
-		case 2: mach.model = u ? 84 : probe((u16 *)0177752) && !*(volatile u16 *)0177752 ? 73 : 83; break;
+		case 2: mach.model = u ? 84 : 0; break;
 		case 4: mach.model = 53; break;
 		case 5: mach.model = u ? 94 : 93; break;
 		default: mach.model = mach.cpu == M_1144 ? 44 : 0;
@@ -77,7 +78,9 @@ void kmain(u16 tclicks, u16 dev)
 	printf("mem %lu KB\n", (u32)top >> 4);
 	survey(top);
 	if (mach.model)
-		printf("cpu 11/%d%s\n", mach.model, mach.model == 73 && mach.board == 2 ? "B" : "");
+		printf("cpu 11/%d\n", mach.model);
+	else if (mach.board == 2)
+		printf("cpu KDJ11-B\n");	/* an 11/83 or an 11/73B: not told apart */
 	if (!QBUS)
 		*(volatile u16 *)0172516 |= 040;	/* Unibus map on */
 	binit();
