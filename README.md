@@ -42,8 +42,8 @@ All of this was run in simh, with the same kernel build throughout. Only the
 | 11/83 | Q-bus  | yes       | yes       |           |           |      |     |      |          |      |
 | 11/93 | Q-bus  | yes       | yes       |           |           |      |     |      |          |      |
 
-- "MSCP boot" is a UDA50 with an RA81 in simh; the 11/70 and 11/73 also mounted
-  RA81 and RA92 packs. A real UDA50, UD33 or Sabre 850 has never been tried.
+- "MSCP boot" is an RA81 behind a UDA50 in simh (an RQDX3 on the 11/73).
+  The 11/70 and 11/73 also mounted RA81 and RA92 packs. A real UDA50, UD33 or Sabre 850 has never been tried.
 - "RP06 boot" and "RL02 boot" only mean it reached the login prompt. The 11/70
   and 11/73 also ran the whole test suite, and the 11/84 the main test and the
   extra RP drives.
@@ -264,17 +264,17 @@ The system also fits an RL01: `make run-rl01`, `make fresh-rl01` (ERASES it) and
 ### Booting from an MSCP disk
 
 `make run-ra` boots the whole system from an MSCP disk, `run/raroot.img`: the
-size of an RA81 (435 MB, a sparse file), with a UDA50 as simh's `rq`. `make
+size of an RA81 (456 MB, a sparse file), with a UDA50 as simh's `rq`. `make
 fresh-ra` (ERASES it) and `make upgrade-ra` work like their RP06 counterparts.
 The boot block starts the controller, brings the unit online and reads the
 loader, as DEC's boot ROMs do; the console ROM must give it the unit in r0.
 The kernel and the loader find the unit's size from the controller, so any size
-of drive works: an RA92 (1.4 GB) was formatted, written to and checked in simh. One
+of drive works: an RA92 (1.5 GB) was formatted, written to and checked in simh. One
 drive is one filesystem, there are no partitions, and a file is at most 8 MB.
 A drive that is write protected, empty or missing is refused with a message.
 This is meant for the Emulex UD33 with CDC Sabre 850 drives of a PDP-11/70,
-but it has run only against simh's model of a UDA50 (and a KDA50-style Q-bus
-unit on the 11/73), never on the real thing.
+but it has run only against simh's model of a UDA50 (and, on the 11/73, of an
+RQDX3, the Q-bus controller), never on the real thing.
 
 ## TU58 cartridges
 
