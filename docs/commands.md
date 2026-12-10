@@ -106,11 +106,11 @@ its contents. Several arguments are each headed with their name.
 Copy the files, or standard input, to standard output.
 
 ### cp, mv
-`cp from to`, `cp from... directory`
-`mv from to`, `mv from... directory`
+`cp [-v] from to`, `cp [-v] from... directory`
+`mv [-v] from to`, `mv [-v] from... directory`
 Copy or move files (not directories). The target is replaced. With several
 sources the last argument must be a directory. `mv` renames within a disk and
-copies and removes across disks.
+copies and removes across disks. `-v` prints `from -> to` for each file done.
 
 ### ln
 `ln existing new`
@@ -254,8 +254,9 @@ at each boot; set it with `date` or [`ntpdate`](#ntpdate).
 
 ### sysinfo
 `sysinfo`
-The CPU model (11/44, 11/53, 11/70, 11/73, 11/73B, 11/83, 11/84, 11/93 or 11/94,
-worked out at boot from the registers the machine has), the J-11 board and
+The CPU model (11/44, 11/53, 11/70, 11/73, 11/84, 11/93 or 11/94, worked out at
+boot from the registers the machine has; a Q-bus KDJ11-B is an 11/83 or an
+11/73B and nothing tells those apart, so it is shown only as "PDP-11"), the J-11 board and
 whether the bus is Unibus or Q-bus, the floating-point unit if fitted, memory,
 the disks and terminals found at boot, the network module, the time and the
 uptime. The same model name is on the web status page and in `xdesk`.
@@ -378,6 +379,22 @@ simulator.
 ### df
 `df`
 Size, used and free space, in KB, of the root and each mounted disk.
+
+### dd
+`dd [if=file] [of=file] [bs=n] [count=n] [skip=n] [seek=n] [conv=notrunc]`
+Copy a file, a disk (`/dev/rl0`, `/dev/ra0` and so on, in whole 512-byte
+blocks) or standard input to another, in blocks of `bs` bytes (default 512, at
+most 30720). A number may end in `b` (512), `k` (1024) or `m` (1048576).
+`skip` and `seek` count blocks of `bs` on the input and the output, `count`
+limits the blocks copied. The output file is emptied first unless `seek` or
+`conv=notrunc` is given. The totals go to the error output. A file offset is a
+signed 32-bit number, so `skip` and `seek` stop at 2 GB. For example
+`dd if=/dev/zero of=/tmp/big bs=1k count=100`.
+
+The devices `/dev/null` (reads end at once, writes are discarded), `/dev/zero`
+(reads give zero bytes) and `/dev/urandom` (reads give pseudo-random bytes, from
+a generator stirred with the clock: good for test data, **not secure**; writes to
+both are discarded) are in `/dev`.
 
 ### mkfs
 `mkfs [-f] device` *(root)*
