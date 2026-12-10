@@ -307,6 +307,17 @@ static void typed(int type, struct str *s, int err, const char *msg)
 }
 
 /* ---- files ---- */
+/* A RSTS/E file name's device and [project,programmer] are not used here */
+static const char *unixname(const char *n)
+{
+	const char *c = strchr(n, ':'), *b;
+	if (c && c - n <= 4 && n[0] != '/')
+		n = c + 1;
+	if (*n == '[' && (b = strchr(n, ']')))
+		n = b + 1;
+	return n;
+}
+
 static void shut(int c)
 {
 	free(chan[c].rec);
@@ -327,6 +338,75 @@ static int channel(int c)
 }
 
 /* ---- functions ---- */
+/* ERT$: the texts of BASIC-PLUS's error numbers */
+static const char *const ertext[] = {
+	"", "Bad directory for device", "Illegal file name", "Account or device in use",
+	"No room for user on device", "Can't find file or account", "Not a valid device",
+	"I/O channel already open", "Device not available", "I/O channel not open",
+	"Protection violation", "End of file on device", "Fatal system I/O failure",
+	"User data error on device", "Device not ready", "Device hung or write locked",
+	"Keyboard wait exhausted", "Name or account now exists", "Too many open files on unit",
+	"Illegal SYS() usage", "Disk block is interlocked", "Pack IDs don't match",
+	"Disk pack is not mounted", "Disk pack is locked out", "Illegal cluster size",
+	"Disk pack is private", "Disk pack needs 'cleaning'", "Fatal disk pack mount error",
+	"I/O to detached keyboard", "Programmable ^C trap", "Corrupted file structure",
+	"Device not file-structured", "Illegal byte count for I/O", "No buffer space available",
+	"Odd address trap", "Reserved instruction trap", "Memory management violation",
+	"SP stack overflow", "Disk error during swap", "Memory parity (or ECC) failure",
+	"Magtape select error", "Magtape record length error", "Non-res run-time system",
+	"Virtual buffer too large", "Virtual array not on disk", "Matrix or array too big",
+	"Virtual array not yet created", "Illegal I/O channel", "Line too long",
+	"Floating point error or overflow", "Data format error", "Integer error", "Illegal number",
+	"Illegal argument in LOG", "Imaginary square roots", "Subscript out of range",
+	"Can't invert matrix", "Out of data", "ON statement out of range",
+	"Not enough data in record", "Integer overflow, FOR loop", "Division by 0",
+	"No run-time system", "FIELD overflows buffer",
+};
+
+/* the date and time (UTC) as DATE$(0%) and TIME$(0%) give them */
+static struct str *clocktext(int date)
+{
+	long t = ktime(), d = t / 86400L, secs = t % 86400L, z = d + 719468L, era = z / 146097L;
+	long doe = z - era * 146097L, yoe = (doe - doe / 1460 + doe / 36524L - doe / 146096L) / 365;
+	long doy = doe - (365 * yoe + yoe / 4 - yoe / 100), mp = (5 * doy + 2) / 153;
+	long day = doy - (153 * mp + 2) / 5 + 1, m = mp < 10 ? mp + 3 : mp - 9, y = yoe + era * 400 + (m <= 2);
+	char b[16];
+	if (date)
+		sprintf(b, "%2d-%.3s-%02d", (int)day, "JANFEBMARAPRMAYJUNJULAUGSEPOCTNOVDEC" + (m - 1) * 3, (int)(y % 100));
+	else
+		sprintf(b, "%2d:%02d %cM", (int)(secs / 3600 % 12 ? secs / 3600 % 12 : 12), (int)(secs / 60 % 60),
+			secs < 43200L ? 'A' : 'P');
+	return mkstr(b, strlen(b));
+}
+
+/* EDIT$'s string: m's bits say what to take out or change */
+static struct str *edit(struct str *s, int m)
+{
+	struct str *r = mkstr(0, s->len);
+	unsigned i, k = 0;
+	for (i = 0; i < s->len; i++) {
+		int c = (unsigned char)s->s[i], w = c == ' ' || c == '\t';
+		if (m & 1)
+			c &= 127;
+		if (((m & 2) && w) || ((m & 4) && (c == '\r' || c == '\n' || c == '\f' || c == 27 || c == 127 || !c)) ||
+		    ((m & 8) && !k && w) || ((m & 16) && w && k && r->s[k - 1] == ' '))
+			continue;
+		if ((m & 16) && w)
+			c = ' ';
+		if ((m & 32) && c >= 'a' && c <= 'z')
+			c -= 32;
+		if (m & 64)
+			c = c == '[' ? '(' : c == ']' ? ')' : c;
+		r->s[k++] = c;
+	}
+	if (m & 128)
+		while (k && (r->s[k - 1] == ' ' || r->s[k - 1] == '\t'))
+			k--;
+	r->len = k;
+	r->s[k] = 0;
+	return r;
+}
+
 static void function(int f, int nargs)
 {
 	struct value *a = &stack[sp - nargs];
@@ -347,6 +427,7 @@ static void function(int f, int nargs)
 	case F_LOG10: n = n_log10(n); break;
 	case F_RND: n = n_rnd(); break;
 	case F_PI: n_parse("3.14159265", &n); break;
+	case F_TAN: n = n_div(n_sin(n), n_cos(n)); break;
 	case F_DET: n = matdet; break;
 	case F_NUM: pushint(matrows); return;
 	case F_NUM2: pushint(matcols); return;
@@ -387,9 +468,10 @@ static void function(int f, int nargs)
 	case F_LEN: i = s->len; sp--; free(s); pushint(i); return;
 	case F_ASCII: i = s->len ? (unsigned char)s->s[0] : 0; sp--; free(s); pushint(i); return;
 	case F_STR:
+	case F_NUM1S:
 	case F_NUM1:
 		sp--;
-		if (f == F_STR)
+		if (f != F_NUM1)
 			pushstr(numtext(n));
 		else {		/* NUM$: as PRINT writes it */
 			char b[24];
@@ -423,12 +505,16 @@ static void function(int f, int nargs)
 	case F_LEFT:
 	case F_RIGHT:
 	case F_MID:
+	case F_SEG:
 		len = s->len;
 		if (f == F_LEFT) {
 			from = 1;
 			len = a[1].u.i;
 		} else if (f == F_RIGHT) {
 			from = a[1].u.i;
+		} else if (f == F_SEG) {
+			from = a[1].u.i;
+			len = a[2].u.i - from + 1;
 		} else {
 			from = a[1].u.i;
 			if (nargs > 2)
@@ -446,6 +532,59 @@ static void function(int f, int nargs)
 		sp -= nargs;
 		free(s);
 		pushstr(r);
+		return;
+	case F_EDIT:
+		r = edit(s, a[1].u.i);
+		sp -= 2;
+		free(s);
+		pushstr(r);
+		return;
+	case F_TIMES:
+	case F_DATES:
+		sp--;
+		pushstr(clocktext(f == F_DATES));
+		return;
+	case F_TIME:
+		i = a->u.i;
+		sp--;
+		pushnum(n_long(i == 0 ? ktime() % 86400L : 0));
+		return;
+	case F_ERT:
+		i = a->u.i;
+		sp--;
+		{
+			const char *t = i > 0 && i < (int)(sizeof ertext / sizeof *ertext) ? ertext[i] : "";
+			pushstr(mkstr(t, strlen(t)));
+		}
+		return;
+	case F_RAD: {
+		static const char r50[] = " ABCDEFGHIJKLMNOPQRSTUVWXYZ$.%0123456789";
+		unsigned u = a->u.i;
+		char b[3];
+		sp--;
+		b[0] = r50[u / 1600 % 40], b[1] = r50[u / 40 % 40], b[2] = r50[u % 40];
+		pushstr(mkstr(b, 3));
+		return;
+	}
+	case F_SWAP:
+		i = a->u.i;
+		sp--;
+		pushint((short)((unsigned)i << 8 | ((unsigned)i >> 8 & 255)));
+		return;
+	case F_POS:
+	case F_CCPOS:
+		i = a->u.i;
+		sp--;
+		pushint(i ? chan[channel(i)].column : column);
+		return;
+	case F_SYS:		/* no system calls here: all return nothing */
+		sp--;
+		free(s);
+		pushstr(mkstr("", 0));
+		return;
+	case F_BUFSIZ:
+		sp--;
+		pushint(512);
 		return;
 	case F_INSTR: {
 		struct str *in = a[1].u.s, *what = a[2].u.s;
@@ -987,6 +1126,7 @@ static void execute(void)
 			struct str *name;
 			i = channel(popint());
 			name = stack[sp - 1].u.s;
+			memmove(name->s, unixname(name->s), strlen(unixname(name->s)) + 1);
 			shut(i);
 			if (writing == 2) {
 				if (!(chan[i].f = fopen(name->s, "r+")) && access(name->s, F_OK))
@@ -1007,6 +1147,69 @@ static void execute(void)
 			break;
 		}
 		case OP_CLOSE: shut(channel(popint())); break;
+		case OP_KILL: {
+			struct str *name = pop()->u.s;
+			i = unlink(unixname(name->s));
+			free(name);
+			if (i < 0)
+				fail(5, "Can't find file or account");
+			break;
+		}
+		case OP_NAME: {
+			struct str *to = pop()->u.s, *from = pop()->u.s;
+			i = rename(unixname(from->s), unixname(to->s));
+			free(to);
+			free(from);
+			if (i < 0)
+				fail(5, "Can't find file or account");
+			break;
+		}
+		case OP_CHAIN: {
+			char *av[3];
+			struct str *name = pop()->u.s;
+			for (i = 1; i <= CHANNELS; i++)
+				if (chan[i].f)
+					fclose(chan[i].f);
+			flush();
+			av[0] = "basic", av[1] = name->s, av[2] = 0;
+			execv("/bin/basic", av);
+			fail(5, "Can't find file or account");
+		}
+		case OP_SLEEP:
+			for (i = popint(); i > 0 && !interrupted; i--)
+				sleep(1);
+			break;
+		case OP_CHANGE: {
+			struct var *av = &vars[word()];
+			struct str *cs;
+			unsigned u;
+			if (!av->a)
+				dim(av, 10, 0);
+			if (av->d2)
+				fail(55, "Subscript out of range");
+			if (!byte()) {		/* string to array */
+				cs = pop()->u.s;
+				if (cs->len > av->d1)
+					fail(55, "Subscript out of range");
+				for (u = 0; u <= cs->len; u++) {
+					int c = u ? (unsigned char)cs->s[u - 1] : (int)cs->len;
+					if (av->type == T_INT)
+						av->a[u].i = c;
+					else
+						av->a[u].n = n_long(c);
+				}
+				free(cs);
+			} else {
+				u = av->type == T_INT ? av->a[0].i : n_fix(av->a[0].n);
+				if (u > av->d1)
+					fail(55, "Subscript out of range");
+				cs = mkstr(0, u);
+				while (u--)
+					cs->s[u] = av->type == T_INT ? av->a[u + 1].i : n_fix(av->a[u + 1].n);
+				pushstr(cs);
+			}
+			break;
+		}
 		case OP_RANDOMIZE: n_seed(ktime() ^ (unsigned long)getpid() << 16); break;
 		case OP_ONERROR:
 			onerror = word();

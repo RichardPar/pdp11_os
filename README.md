@@ -699,7 +699,7 @@ There are games too: `snake`, `g2048`, `life`, `blackjack`, `hangman` and `wump`
 `cc` compiles old (K&R) C on the machine itself; see
 [docs/commands.md](docs/commands.md#compiling-c).
 
-`basic` is a BASIC in the style of DEC's BASIC-PLUS; see
+`basic` is a BASIC in the style of DEC's BASIC-PLUS, meant to run RSTS/E programs; see
 [docs/commands.md](docs/commands.md#basic). Examples are in `/lib/basic`.
 
 ## GCC patch

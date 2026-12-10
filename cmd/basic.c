@@ -129,6 +129,26 @@ static int readline(FILE *f, char *b)
 	return 1;
 }
 
+/* A line ending in & goes on in the next one, which has no number */
+static void joinlines(FILE *f, char *b)
+{
+	char c[MAXTEXT], *p;
+	int n;
+	for (;;) {
+		n = strlen(b);
+		while (n && (b[n - 1] == ' ' || b[n - 1] == '\t'))
+			b[--n] = 0;
+		if (!n || b[n - 1] != '&' || !readline(f, c))
+			return;
+		b[n - 1] = 0;
+		for (p = c; *p == ' ' || *p == '\t'; p++)
+			;
+		if (n + strlen(p) >= MAXTEXT)
+			fail(2, "Line too long");
+		strcat(b, p);
+	}
+}
+
 static void setname(const char *name)
 {
 	const char *base = strrchr(name, '/');
@@ -150,6 +170,7 @@ static void load(const char *name)
 		fail(5, "Can't find file or account");
 	clear();
 	while (readline(f, b)) {
+		joinlines(f, b);
 		if (isdigit(b[0]))
 			enter(b);
 		else if (b[0] && b[0] != '#') {
@@ -242,11 +263,11 @@ static int obey(const char *s)
 		return 0;
 	}
 	errline = 0;
-	if (command(s, "RUN", &arg)) {
+	if (command(s, "RUN", &arg) || command(s, "RUNNH", &arg)) {
 		if (*arg)
 			load(arg);
 		run();
-	} else if (command(s, "LIST", &arg)) {
+	} else if (command(s, "LIST", &arg) || command(s, "LISTNH", &arg)) {
 		range(arg, &from, &to);
 		for (i = from; i < to; i++)
 			printf("%u %s\n", prog[i].num, prog[i].text);
@@ -255,7 +276,7 @@ static int obey(const char *s)
 			fail(1, "Syntax error");
 		range(arg, &from, &to);
 		delete(from, to - from);
-	} else if (command(s, "NEW", &arg)) {
+	} else if (command(s, "NEW", &arg) || command(s, "SCRATCH", &arg)) {
 		clear();
 		setname(*arg ? arg : "NONAME");
 	} else if (command(s, "OLD", &arg))

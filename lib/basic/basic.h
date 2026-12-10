@@ -90,6 +90,7 @@ enum {
 	OP_OPEN /* mode: 0 input, 1 output, 2 records */, OP_CLOSE, OP_RANDOMIZE,
 	OP_ONERROR /* pc */, OP_RESUME /* pc, 0 to retry */,
 	OP_CALLFN /* fn */, OP_FNRET, OP_FUNC /* which, nargs */,
+	OP_KILL, OP_NAME, OP_SLEEP, OP_CHAIN, OP_CHANGE /* array, 0: string to array */,
 };
 
 /* built-in functions: compile.c's table is in this order */
@@ -98,6 +99,8 @@ enum {
 	F_LOG10, F_RND, F_LEN, F_LEFT, F_RIGHT, F_MID, F_INSTR, F_CHR, F_ASCII,
 	F_STR, F_VAL, F_SPACE, F_STRING, F_NUM1, F_PI, F_ERR, F_ERL,
 	F_CVTIS, F_CVTSI, F_CVTFS, F_CVTSF, F_DET, F_NUM, F_NUM2,
+	F_SEG, F_TAN, F_EDIT, F_TIMES, F_DATES, F_TIME, F_ERT, F_RAD, F_SWAP, F_POS,
+	F_CCPOS, F_SYS, F_BUFSIZ, F_NUM1S,
 };
 
 enum {

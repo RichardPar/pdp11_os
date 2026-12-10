@@ -88,7 +88,11 @@ $O/liblwip.a: $(LWIPOBJ)
 $O/cmd/netd: $O/cmd/netd.o $O/lib/crt/crt0.o $O/liblwip.a $O/libc.a
 	$(LD) -z -Ttext 0 -e _start -s -o $@ $O/lib/crt/crt0.o $< $O/liblwip.a $O/libc.a $(LIBGCC)
 # basic: its arithmetic is libgcc's (tools/libgcc), or an FP11's
-BASOBJ := $(patsubst %,$O/lib/basic/%.o,compile run num mat using fp11)
+BASOBJ := $(patsubst %,$O/lib/basic/%.o,compile run num mat using fp11 decf)
+# decf.o: the F half of libgcc's decfp.c; the D half would cost 5 KB of the 64 KB of code
+$O/lib/basic/decf.o: tools/libgcc/decfp.c config.mk | check-cross
+	@mkdir -p $(@D)
+	$(CC) $(COMMON) -DDECFP_F_ONLY -c -o $@ $<
 $O/cmd/basic.o $O/lib/basic/compile.o $O/lib/basic/run.o $O/lib/basic/num.o $O/lib/basic/mat.o $O/lib/basic/using.o: lib/basic/basic.h lib/basic/num.h
 $O/cmd/basic: $O/cmd/basic.o $(BASOBJ) $O/lib/crt/crt0.o $O/libc.a
 	$(LD) -z -Ttext 0 -e _start -s -o $@ $O/lib/crt/crt0.o $< $(BASOBJ) $O/libc.a $(LIBGCC)
