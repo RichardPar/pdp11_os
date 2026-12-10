@@ -8,8 +8,7 @@ char *cpuname(const struct machinfo *m, char *b)
 		b[6] = '/';
 		b[7] = '0' + m->model / 10;
 		b[8] = '0' + m->model % 10;
-		b[9] = m->model == 73 && m->board == 2 ? 'B' : 0;
-		b[10] = 0;
+		b[9] = 0;
 	}
 	return b;
 }
