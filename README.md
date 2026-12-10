@@ -693,14 +693,27 @@ know that simulator is using another image.
 
 ## BASIC
 
-There are games too: `snake`, `g2048`, `life`, `blackjack`, `hangman` and `wump`
-(see [docs/commands.md](docs/commands.md#games)).
+`basic` is a BASIC in the style of DEC's BASIC-PLUS, the BASIC of RSTS/E, meant to run RSTS/E
+programs as they are listed. Type `basic` for the `Ready` prompt (a line with a number is kept in
+the program, any other line runs at once), or `basic file` to run a program, or start a program
+that begins `#!/bin/basic` as a command.
 
-`cc` compiles old (K&R) C on the machine itself; see
+- Statements: `LET PRINT` (`PRINT USING`) `INPUT LINPUT IF FOR WHILE UNTIL GOTO GOSUB ON DIM READ DATA
+  DEF` (one line or `FNEND`), `OPEN CLOSE` (sequential and record files, `FIELD GET PUT`), `MAT`,
+  `ON ERROR RESUME`, `CHAIN KILL NAME SLEEP CHANGE`, and the statement modifiers
+  (`PRINT I IF I > 2 FOR I = 1 TO 9`). `GO TO`, `&` continuation, `REMARK`, `><` and the other
+  BASIC-PLUS spellings are accepted.
+- Functions: the usual numeric and string ones, `SEG$ EDIT$ DATE$ TIME$ ERT$ RAD$ SWAP%`, and others.
+- Numbers are 32-bit (about 7 digits), on the FP11 if there is one and in software otherwise, with the
+  same results. Names ending `%` are 16-bit integers.
+- Not there: virtual arrays, real `SYS` calls, 64-bit numbers.
+- `/lib/basic` holds examples and games (`hamurabi lander bagels nim trek`), and `check.bas` and
+  `plus.bas`, which test the interpreter.
+
+See [docs/commands.md](docs/commands.md#basic) for the whole language, and
+[docs/commands.md](docs/commands.md#games) for the games written in C (`snake`, `g2048`, `life`,
+`blackjack`, `hangman`, `wump`). `cc` compiles old (K&R) C on the machine itself; see
 [docs/commands.md](docs/commands.md#compiling-c).
-
-`basic` is a BASIC in the style of DEC's BASIC-PLUS, meant to run RSTS/E programs; see
-[docs/commands.md](docs/commands.md#basic). Examples are in `/lib/basic`.
 
 ## GCC patch
 

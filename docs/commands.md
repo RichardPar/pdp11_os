@@ -10,17 +10,20 @@ failure. Commands marked *(root)* refuse other users or need root's files.
 | [Files and directories](#files-and-directories) | `ls cat cp mv ln rm mkdir rmdir chmod chown pwd find more` |
 | [Text](#text) | `echo grep sort uniq head tail cut tr wc expr test [` |
 | [Processes and the system](#processes-and-the-system) | `ps kill nice nohup sleep date sysinfo mem who whoami id env sync halt` |
-| [Users and logins](#users-and-logins) | `user passwd su edit login getty init` |
-| [Disks](#disks) | `mount umount df mkfs fsck resizefs` |
+| [Users and logins](#users-and-logins) | `user passwd su edit config login getty init` |
+| [Disks](#disks) | `mount umount df dd mkfs fsck resizefs tu58d` |
 | [Network hardware](#network-hardware) | `modload modunload lsmod ether` |
 | [TCP/IP](#tcpip) | `netd telnetd httpd ifconfig ping host ntpdate nc` |
 | [DECnet](#decnet) | `dnetd nmld ncp loop dndir dntype dncopy dndel dnrename sethost ctermd fald` |
 | [X programs](#x-programs) | `xclock xdesk xedit xfilemanager xfract xterm xviewer` |
+| [BASIC](#basic) | `basic`, and the BASIC programs in `/lib/basic` |
+| [Compiling C](#compiling-c) | `cc`, with its assembler and linker |
+| [Games](#games) | `snake g2048 life blackjack hangman wump` |
 | [Test programs](#test-programs) | `stress cctest serseq` |
 
-Alphabetically: [`[`](#test), [`cat`](#cat), [`cctest`](#test-programs),
-[`chmod`](#chmod), [`chown`](#chown), [`cp`](#cp-mv), [`cut`](#cut),
-[`date`](#date), [`df`](#df), [`dncopy`](#dncopy), [`dndel`](#dndel), [`dndir`](#dndir), [`dnetd`](#dnetd),
+Alphabetically: [`[`](#test), [`basic`](#basic), [`cat`](#cat), [`cctest`](#test-programs),
+[`chmod`](#chmod), [`chown`](#chown), [`config`](#config), [`cp`](#cp-mv), [`cut`](#cut),
+[`date`](#date), [`dd`](#dd), [`df`](#df), [`dncopy`](#dncopy), [`dndel`](#dndel), [`dndir`](#dndir), [`dnetd`](#dnetd),
 [`ctermd`](#ctermd), [`dnrename`](#dnrename), [`fald`](#fald), [`nmld`](#nmld), [`dntype`](#dntype), [`echo`](#echo),
 [`edit`](#edit), [`env`](#env), [`ether`](#ether), [`expr`](#expr),
 [`find`](#find), [`fsck`](#fsck), [`getty`](#init-getty-login),
@@ -33,12 +36,13 @@ Alphabetically: [`[`](#test), [`cat`](#cat), [`cctest`](#test-programs),
 [`modunload`](#modload-modunload-lsmod), [`more`](#more),
 [`mount`](#mount), [`mv`](#cp-mv), [`nc`](#nc), [`ncp`](#ncp),
 [`netd`](#netd), [`nice`](#nice), [`nohup`](#nohup), [`ntpdate`](#ntpdate), [`passwd`](#passwd), [`ping`](#ping),
-[`ps`](#ps), [`pwd`](#pwd), [`rm`](#rm), [`rmdir`](#mkdir-rmdir),
+[`ps`](#ps), [`pwd`](#pwd), [`resizefs`](#resizefs), [`rm`](#rm), [`rmdir`](#mkdir-rmdir),
 [`serseq`](#test-programs), [`sethost`](#sethost), [`sh`](#the-shell), [`sleep`](#sleep), [`sort`](#sort),
 [`stress`](#test-programs), [`su`](#su), [`sync`](#sync),
 [`sysinfo`](#sysinfo), [`tail`](#head-tail), [`telnetd`](#telnetd), [`httpd`](#httpd),
-[`test`](#test), [`tr`](#tr), [`umount`](#umount), [`uniq`](#uniq),
-[`user`](#user), [`wc`](#wc), [`who`](#who), [`whoami`](#whoami-id).
+[`test`](#test), [`tr`](#tr), [`tu58d`](#tu58d), [`umount`](#umount), [`uniq`](#uniq),
+[`user`](#user), [`wc`](#wc), [`who`](#who), [`whoami`](#whoami-id), and the
+X programs and [games](#games).
 
 ---
 
@@ -448,6 +452,23 @@ not be mounted. `/dev/root` can be checked while running but is repaired only
 at boot, by `init`. Lost files go to `/lost+found`. Status 0 no problems left,
 1 problems left, 2 could not check.
 
+### tu58d
+`tu58d [-n] [-b baud] [-l line] [-t] [-f image0 [image1]]` *(root)*
+Serve the TU58 cartridges `/dev/tu0` and `/dev/tu1` (512 blocks of 512 bytes each). It reads the
+kernel's transfer requests from `/dev/tuctl` and carries them out on a TU58 drive over a serial
+line, in RSP, the drive's own protocol; the line is `/dev/ttyS3` unless `-l` names another. With
+`-f` it keeps the cartridges in image files instead. Take the line out of `/etc/ttys` first (or
+let [`config`](#config) do it and start `tu58d` from `/etc/rc`): nothing starts it for you and
+nothing restarts it if it dies. It goes into the background unless `-n`; `-t` traces the packets.
+
+`-b` (default 38400) does **not** set the speed of the line: that is set by the drive's switch and
+the interface's jumpers (the KL11 has no speed register and the kernel does not program a DZ11's).
+It only says how long `tu58d` waits for the drive. A real drive needs a KL11/DL11 line, since a
+DZ11 stops at 19200 baud; simh's KL11 receives only about 60 characters a second, so under simh use
+a DZ11 line: `tu58d -l /dev/tty7`. `mkfs`, `mount`, `umount`, `fsck` and `df` work on `/dev/tu0` and
+`/dev/tu1`; all 512 blocks can be read as they are on the tape, so a cartridge from another system
+can be copied with `cp /dev/tu0 image`, and a filesystem made here starts at block 0.
+
 ## Network hardware
 
 ### modload, modunload, lsmod
@@ -778,6 +799,24 @@ section for what is missing). `/lib/basic/plus.bas` checks the BASIC-PLUS words 
 forms. With a file, it runs it and exits; without, it takes
 commands at `Ready`. A line with a number is added to the program (a number
 alone deletes that line); any other line runs at once.
+
+A short session (what you type follows the `Ready` lines; a line with a number is kept, any
+other line runs at once):
+
+    $ basic
+    Ready
+    10 FOR I% = 1% TO 5%
+    20 PRINT I%, I%*I% IF I% <> 3%
+    30 NEXT I%
+    RUN
+     1             1
+     2             4
+     4             16
+     5             25
+    Ready
+    SAVE squares
+
+A program may also be a file started as a command, or run with `basic file`.
 
 It uses the FP11 if the kernel found one and software otherwise, with the same
 results; `-s` forces software. Examples are in `/lib/basic`:
