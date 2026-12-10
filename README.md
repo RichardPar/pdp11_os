@@ -144,6 +144,12 @@ They share a small X library of their own, `lib/xlib`; there is no Xlib.
 | ![httpd's welcome page](docs/images/web-welcome.png) | ![httpd's status page](docs/images/web-status.png) |
 | `httpd`'s welcome page, served by the PDP-11 | `/status`, made for each request |
 
+| ![config: TCP/IP](docs/images/config-tcpip.png) | ![config: DECnet](docs/images/config-decnet.png) |
+|---|---|
+| `config`: the Ethernet driver, dhcp or a static address, and the network programs | `config`: DECnet's address and name, and `dnetd` |
+| ![config: serial lines](docs/images/config-serial.png) | |
+| `config`: a login, nothing or the TU58 on each serial line | |
+
 ![DECnet](docs/images/decnet.png)
 
 DECnet: `ncp`, a loop test, and files listed, read and copied on a cppdecnet
@@ -207,6 +213,17 @@ Initial accounts are in `etc/initial-passwords`: `root`/`root`, `guest`/`guest`.
 Change them with `passwd`. As root, `halt` shuts down cleanly; then type `quit`
 (or press Ctrl-E first) at the simh prompt. The simulator path is `SIMH` in
 `config.mk`; override it in `config.local.mk`.
+
+## Setting up the machine with `config`
+
+`config` (root) is a full-screen editor for the three things most machines need set:
+TCP/IP (the Ethernet driver, dhcp or a static address, and whether `netd`, `telnetd` and
+`httpd` start), DECnet (`dnetd`, this node's address and name) and the serial lines (a
+login, nothing, or the TU58 on each). Tab changes page, Enter changes a setting, `s`
+saves, `q` quits. It edits `/etc/net`, `/etc/decnet`, `/etc/ttys` and a marked block of
+`/etc/rc` in place, so comments and lines you wrote yourself are kept, and you can still
+edit the files by hand. Changes take effect at the next boot. See the
+[command reference](docs/commands.md#config).
 
 ## Serial lines
 
@@ -298,7 +315,7 @@ RQDX3, the Q-bus controller), never on the real thing.
 bytes each, on a serial line, by default `ttyS3`. `tu58d` talks to the drive in RSP, the
 TU58's serial protocol, and the kernel gets its blocks from it through `/dev/tuctl`. `mkfs`,
 `mount`, `umount`, `fsck` and `df` work on them as on any disk. Take `ttyS3` out of
-`/etc/ttys` (or `init` starts a `getty` on it) and put `tu58d &` in `/etc/rc` (or let `config` do both); nothing starts it
+`/etc/ttys` (or `init` starts a `getty` on it) and put `tu58d &` in `/etc/rc` (or let [`config`](#setting-up-the-machine-with-config) do both); nothing starts it
 for you and nothing restarts it if it dies:
 
     # tu58d -b 38400

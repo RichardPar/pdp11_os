@@ -4,7 +4,7 @@ the console, and draw what the terminal showed as PNG files in docs/images.
 
     python3 tools/screenshots.py [simh] [scene...]
 
-simh defaults to SIMH from config.mk.  Scenes: boot system shell edit network
+simh defaults to SIMH from config.mk.  Scenes: boot system shell edit config network
 web disks text decnet mount sethost x (default all).  decnet, mount, sethost
 and x need cppdecnet's decnetd and dnfal (CPPDECNET, as for tests/login.py
 --decnet); they are skipped without them.  The web scene photographs httpd's
@@ -84,7 +84,7 @@ class Screen:
                 self.r = self.rows - 1
 
     def escape(self, e):
-        if not e.startswith('['):
+        if not e.startswith('[') or '?' in e:
             return
         cmd, args = e[-1], [int(x) if x else 0 for x in e[1:-1].split(';')] if len(e) > 2 else []
         if cmd in 'Hf':
@@ -300,6 +300,27 @@ def nat_session(simh, tmp, disk, scenes):
             draw([''.join(l).rstrip() for l in scr.lines], 'console — edit, the full-screen editor',
                  os.path.join(OUT, 'edit.png'), fullscreen=True, cursor=(scr.r, scr.c))
             con.send('\x18')
+            con.expect(rb'# $')
+        if 'config' in scenes:
+            con.read()
+            s = len(con.log)
+            con.send('config\r')
+            for name, keys, title in (
+                    ('config-tcpip.png', '\r\x1b[B\r', 'TCP/IP: a card, dhcp, the services'),
+                    ('config-decnet.png', '\t\r\x1b[B\r63.152\r\x1b[B\rpdpos\r', 'DECnet: the node and dnetd'),
+                    ('config-serial.png', '\t' + '\x1b[B' * 11 + '\r\r', 'serial lines: a login or the TU58')):
+                time.sleep(2)
+                con.send(keys)
+                time.sleep(2)
+                con.read()
+                scr = Screen(scroll=False)
+                scr.feed(con.log[s:])
+                if os.environ.get('DBG'): print(name, repr(con.log[s:][-1500:]))
+                draw([''.join(l).rstrip() for l in scr.lines], 'console — config, ' + title,
+                     os.path.join(OUT, name), fullscreen=True, cursor=None)
+            con.send('q')
+            time.sleep(1)
+            con.send('q')
             con.expect(rb'# $')
         if 'network' in scenes:
             s = con.mark()
@@ -531,7 +552,7 @@ chost TEST --file {sys.executable} --argument {os.path.join(ROOT, 'tests', 'cter
 def main():
     simh = simh_path()
     scenes = [a for a in sys.argv[1:] if os.path.sep not in a] or \
-        ['boot', 'system', 'shell', 'edit', 'network', 'web', 'disks', 'text', 'decnet', 'mount', 'sethost', 'x']
+        ['boot', 'system', 'shell', 'edit', 'config', 'network', 'web', 'disks', 'text', 'decnet', 'mount', 'sethost', 'x']
     os.makedirs(OUT, exist_ok=True)
     tmp = tempfile.mkdtemp(prefix='pdp11shots-')
     try:
