@@ -466,6 +466,38 @@ def main():
     con.cmd('dd if=/dev/urandom bs=2k count=1 | tr -d "\\000" | wc', r'\d+ +\d+ +(19\d\d|20[0-4]\d) *\r*\n')   # random bytes
     con.cmd('dd if=/dev/urandom of=/tmp/r1 bs=64 count=1; dd if=/dev/urandom of=/tmp/r2 bs=64 count=1; cat /tmp/r1 /tmp/r2 | sort | uniq -d | wc', r'\n *0 +0 +0 ')   # two reads differ
     con.cmd('dd if=/dev/zero of=/tmp/z4 bs=100 count=3 seek=2; ls -l /tmp/z4', r'3\+0 records out(?s:.*) 500 ')
+    # config: dhcp, DECnet name, the TU58 on ttyS3 and no login on tty7
+    con.send('config\r')
+    con.expect(rb'config - TCP/IP')
+    def keys(*ks):
+        for k in ks:
+            con.send(k)
+            time.sleep(0.15)
+    DN, UP, TAB, ENT = '\x1b[B', '\x1b[A', '\t', '\r'
+    keys(ENT)                                          # the Ethernet driver: none -> xu
+    keys(DN, ENT)                                      # address mode: static -> dhcp
+    keys(DN, DN, DN, DN, DN, ENT, DN, ENT)             # netd on, telnetd on
+    keys(TAB)
+    con.expect(rb'config - DECnet')
+    keys(ENT, DN, ENT)                                 # dnetd on; edit the address
+    keys('\x7f' * 12, '63.152', ENT)
+    keys(DN, ENT, '\x7f' * 12, 'pdpos', ENT)          # and the name
+    keys(TAB)                                          # serial lines
+    con.expect(rb'config - Serial lines')
+    keys(*([DN] * 8), ENT)                             # tty7: getty -> off
+    keys(DN, DN, DN, ENT, ENT)                         # ttyS3 is 3 rows on: getty -> off -> tu58
+    keys('s')
+    con.expect(rb'saved; the changes take effect', 20)
+    keys('q')
+    con.expect(rb'# $', 20)
+    con.cmd('cat /etc/net', r'^# (?s:.*)dhcp\r*\n$')
+    con.cmd('cat /etc/decnet', r'63\.152 PDPOS\r*\n$')
+    con.cmd('cat /etc/ttys', r'(?s)^(?:#[^\n]*\n)*console\r*\ntty0\r*\n(?s:.*)#tty7\r*\n(?s:.*)#ttyS3\r*\n$')
+    con.cmd('cat /etc/rc', r'(?s)^# Run by init(?:.*)--- config.*modload /lib/xu\.mod && netd && telnetd && dnetd\r*\ntu58d -l /dev/ttyS3 -b 38400\r*\n# --- end config')
+    con.send('config\r')                               # reads its own files back
+    con.expect(rb'config - TCP/IP')
+    keys('q')
+    con.expect(rb'# $', 20)
     con.cmd('ls /home; grep alice /etc/passwd /etc/shadow; ls /etc', r'^guest\r*\n(?![^$]*alice)(?![^$]*\.(new|old))')
     if rlroot and not rl01 and '--rlboot3' not in sys.argv:    # the RP06 in unit 0 is a pack like any other
         con.cmd('mkfs /dev/rp0', r'rp0: 340414 blocks', 120)

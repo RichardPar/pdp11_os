@@ -298,7 +298,7 @@ RQDX3, the Q-bus controller), never on the real thing.
 bytes each, on a serial line, by default `ttyS3`. `tu58d` talks to the drive in RSP, the
 TU58's serial protocol, and the kernel gets its blocks from it through `/dev/tuctl`. `mkfs`,
 `mount`, `umount`, `fsck` and `df` work on them as on any disk. Take `ttyS3` out of
-`/etc/ttys` (or `init` starts a `getty` on it) and put `tu58d &` in `/etc/rc`; nothing starts it
+`/etc/ttys` (or `init` starts a `getty` on it) and put `tu58d &` in `/etc/rc` (or let `config` do both); nothing starts it
 for you and nothing restarts it if it dies:
 
     # tu58d -b 38400

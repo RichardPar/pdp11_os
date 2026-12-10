@@ -1,0 +1,675 @@
+/* config - a full-screen editor for the machine's setup: TCP/IP (/etc/net and the
+ * network programs started from /etc/rc), DECnet (/etc/decnet and dnetd), and what
+ * is attached to each serial line (a login, or the TU58 drive: /etc/ttys and tu58d).
+ *
+ * Up/down pick a setting, Enter or space changes it, Tab or left/right change page,
+ * s saves, q quits.  Root only.  The lines config makes in /etc/rc sit between two
+ * marker comments; other lines of /etc/rc are kept as they are.  A line that holds
+ * only commands config knows (modload of xu or xq, netd, telnetd, httpd, dnetd, tu58d
+ * with -l and -b) is taken over by it.  Changes take effect at the next boot. */
+#include <game.h>
+#include <ctype.h>
+
+enum { E_ETH, E_MODE, E_IP, E_MASK, E_GW, E_DNS, E_NETD, E_TELNETD, E_HTTPD,
+       E_DNETD, E_DNADDR, E_DNNAME,
+       E_CON, E_TTY0, E_TTY7 = E_TTY0 + 7, E_S1, E_S3 = E_S1 + 2, E_BAUD, NR };
+#define NPORT 12
+enum { V_NONE, V_IP, V_IPOPT, V_DNADDR, V_DNNAME, V_BAUD };
+#define BEGIN "# --- config: written by config, edit with it ---"
+#define END "# --- end config ---"
+
+static const char *const pname[NPORT] = {"console", "tty0", "tty1", "tty2", "tty3", "tty4",
+	"tty5", "tty6", "tty7", "ttyS1", "ttyS2", "ttyS3"};
+
+struct row {
+	const char *label, *choices, *help;
+	char v[24];
+	char page, check;
+};
+static struct row r[NR];
+static char tu58line[16] = "ttyS3";
+static char out[2048];
+static int nout, dirty, page, sel;
+static const char *const pagename[3] = {"TCP/IP", "DECnet", "Serial lines"};
+static const int plo[3] = {E_ETH, E_DNETD, E_CON}, phi[3] = {E_HTTPD, E_DNNAME, E_BAUD};
+
+static void def(int i, const char *label, const char *choices, const char *v, int pg, int chk,
+		const char *help)
+{
+	r[i].label = label, r[i].choices = choices, r[i].page = pg, r[i].check = chk;
+	r[i].help = help;
+	strcpy(r[i].v, v);
+}
+
+static void ap(const char *fmt, ...)
+{
+	va_list a;
+	va_start(a, fmt);
+	if (nout < (int)sizeof out)
+		nout += vsnprintf(out + nout, sizeof out - nout, fmt, a);
+	va_end(a);
+}
+
+static int readfile(const char *path, char *buf, int max)
+{
+	int fd, n = 0, k;
+	buf[0] = 0;
+	if ((fd = open(path, O_RDONLY)) < 0)
+		return -1;
+	while (n < max - 1 && (k = read(fd, buf + n, max - 1 - n)) > 0)
+		n += k;
+	close(fd);
+	buf[n] = 0;
+	return n;
+}
+
+static int writefile(const char *path)
+{
+	char t[40];
+	int fd, ok;
+	strcpy(t, path);
+	strcat(t, ".new");
+	if ((fd = open(t, O_WRONLY | O_CREAT | O_TRUNC, 0644)) < 0)
+		return -1;
+	ok = write(fd, out, nout) == nout;
+	if (close(fd) < 0 || !ok || rename(t, path) < 0) {
+		unlink(t);
+		return -1;
+	}
+	return 0;
+}
+
+/* The next line of buf from *p, without its newline; 0 at the end. */
+static char *nextline(char **p)
+{
+	char *s = *p, *e;
+	if (!*s)
+		return 0;
+	if ((e = strchr(s, '\n')) != NULL)
+		*e++ = 0;
+	else
+		e = s + strlen(s);
+	*p = e;
+	return s;
+}
+static char *trim(char *s)
+{
+	char *e;
+	while (*s == ' ' || *s == '\t')
+		s++;
+	e = s + strlen(s);
+	while (e > s && (e[-1] == ' ' || e[-1] == '\t' || e[-1] == '\r'))
+		*--e = 0;
+	return s;
+}
+static void setv(int i, const char *s)
+{
+	strncpy(r[i].v, s, sizeof r[i].v - 1);
+	r[i].v[sizeof r[i].v - 1] = 0;
+}
+
+static int portidx(const char *name)
+{
+	int i;
+	for (i = 0; i < NPORT; i++)
+		if (!strcmp(name, pname[i]))
+			return i;
+	return -1;
+}
+
+/* ---- reading the setup ---- */
+
+static void load_net(void)
+{
+	static char b[512];
+	char *p = b, *l, *a[4];
+	int n = 0;
+	readfile("/etc/net", b, sizeof b);
+	while ((l = nextline(&p)) != NULL && n < 4) {
+		l = trim(l);
+		if (*l && *l != '#')
+			a[n++] = l;
+	}
+	if (n && !strcmp(a[0], "dhcp"))
+		setv(E_MODE, "dhcp");
+	else
+		setv(E_MODE, "static");
+	if (n && strcmp(a[0], "dhcp"))
+		setv(E_IP, a[0]);
+	setv(E_MASK, n > 1 ? a[1] : "");
+	setv(E_GW, n > 2 ? a[2] : "");
+	setv(E_DNS, n > 3 ? a[3] : "");
+	if (!n)
+		setv(E_IP, "10.0.2.15"), setv(E_MASK, "255.255.255.0"), setv(E_GW, "10.0.2.2"),
+		setv(E_DNS, "10.0.2.3");
+}
+
+static void load_decnet(void)
+{
+	static char b[512];
+	char *p = b, *l, *sp;
+	readfile("/etc/decnet", b, sizeof b);
+	while ((l = nextline(&p)) != NULL) {
+		l = trim(l);
+		if (!*l || *l == '#')
+			continue;
+		if ((sp = strpbrk(l, " \t")) != NULL) {
+			*sp++ = 0;
+			setv(E_DNNAME, trim(sp));
+		}
+		setv(E_DNADDR, l);
+		break;
+	}
+}
+
+/* Is every command of this /etc/rc line one that config writes?  Apply it if so. */
+static int rcline(char *line, int apply)
+{
+	char c[160], *seg, *s, *w;
+	int known = 1, any = 0;
+	strncpy(c, line, sizeof c - 1);
+	c[sizeof c - 1] = 0;
+	for (s = c; *s; s++)
+		if (*s == '&' || *s == ';')
+			*s = 0;
+	for (seg = c; seg < c + strlen(line) && seg < c + sizeof c; seg += strlen(seg) + 1) {
+		seg = trim(seg);
+		if (!*seg)
+			continue;
+		any = 1;
+		if (!strcmp(seg, "modload /lib/xu.mod")) {
+			if (apply) setv(E_ETH, "xu");
+		} else if (!strcmp(seg, "modload /lib/xq.mod")) {
+			if (apply) setv(E_ETH, "xq");
+		} else if (!strcmp(seg, "netd")) {
+			if (apply) setv(E_NETD, "on");
+		} else if (!strcmp(seg, "telnetd")) {
+			if (apply) setv(E_TELNETD, "on");
+		} else if (!strcmp(seg, "httpd")) {
+			if (apply) setv(E_HTTPD, "on");
+		} else if (!strcmp(seg, "dnetd")) {
+			if (apply) setv(E_DNETD, "on");
+		} else if (!strncmp(seg, "tu58d", 5) && (seg[5] == ' ' || !seg[5])) {
+			char *tok, *sv, tmp[80];
+			int ok = 1;
+			strncpy(tmp, seg + 5, sizeof tmp - 1);
+			tmp[sizeof tmp - 1] = 0;
+			for (tok = strtok_r(tmp, " \t", &sv); tok; tok = strtok_r(NULL, " \t", &sv)) {
+				if (!strcmp(tok, "-l") || !strcmp(tok, "-b")) {
+					char o = tok[1];
+					if (!(w = strtok_r(NULL, " \t", &sv))) { ok = 0; break; }
+					if (apply && o == 'l' && !strncmp(w, "/dev/", 5))
+						strncpy(tu58line, w + 5, sizeof tu58line - 1);
+					else if (o == 'l' && strncmp(w, "/dev/", 5))
+						ok = 0;
+					else if (apply && o == 'b')
+						setv(E_BAUD, w);
+				} else
+					ok = 0;
+			}
+			if (!ok) known = 0;
+			else if (apply && portidx(tu58line) >= 0) setv(E_CON + portidx(tu58line), "tu58");
+		} else
+			known = 0;
+	}
+	return any && known;
+}
+
+static void load_rc(void)
+{
+	static char b[2048];
+	char *p = b, *l, t[200];
+	readfile("/etc/rc", b, sizeof b);
+	while ((l = nextline(&p)) != NULL) {
+		strncpy(t, l, sizeof t - 1);
+		t[sizeof t - 1] = 0;
+		if (trim(t)[0] != '#' && rcline(l, 0))
+			rcline(l, 1);
+	}
+}
+
+static void load_ttys(void)
+{
+	static char b[1024];
+	char *p = b, *l, *name;
+	int i;
+	readfile("/etc/ttys", b, sizeof b);
+	for (i = 0; i < NPORT; i++)
+		setv(E_CON + i, "off");
+	while ((l = nextline(&p)) != NULL) {
+		name = trim(l);
+		i = portidx(*name == '#' ? trim(name + 1) : name);
+		if (i >= 0 && *name != '#')
+			setv(E_CON + i, "getty");
+	}
+	setv(E_CON, "getty");
+}
+
+static void load(void)
+{
+	int i;
+	def(E_ETH, "Ethernet driver", "xu|xq|none", "none", 0, 0,
+	    "xu: DELUA/DEUNA on a Unibus; xq: DEQNA/DELQA on a Q-bus; none: no network card");
+	def(E_MODE, "Address mode", "static|dhcp", "static", 0, 0, "dhcp asks the network; static uses the lines below");
+	def(E_IP, "Address", 0, "", 0, V_IP, "this machine's IP address, such as 192.168.1.20");
+	def(E_MASK, "Netmask", 0, "", 0, V_IP, "such as 255.255.255.0");
+	def(E_GW, "Gateway", 0, "", 0, V_IP, "the router, such as 192.168.1.1");
+	def(E_DNS, "Name server", 0, "", 0, V_IPOPT, "optional");
+	def(E_NETD, "netd", "on|off", "off", 0, 0, "the TCP/IP stack; the others need it");
+	def(E_TELNETD, "telnetd", "on|off", "off", 0, 0, "logins over the network");
+	def(E_HTTPD, "httpd", "on|off", "off", 0, 0, "the web server");
+	def(E_DNETD, "dnetd", "on|off", "off", 1, 0, "DECnet; needs an Ethernet driver");
+	def(E_DNADDR, "Address", 0, "", 1, V_DNADDR, "area.node: area 1-63, node 1-1023, as 63.152");
+	def(E_DNNAME, "Node name", 0, "", 1, V_DNNAME, "1-6 letters and digits, with a letter, as PDPOS");
+	for (i = 0; i < NPORT; i++)
+		def(E_CON + i, pname[i], i ? "getty|off|tu58" : "getty", "off", 2, 0,
+		    "getty: a login on this line; off: nothing; tu58: the TU58 drive (tu58d)");
+	def(E_BAUD, "TU58 timeout speed", 0, "38400", 2, V_BAUD,
+	    "tu58d -b: baud used for its waits; the line's own speed is set by the hardware");
+	load_net();
+	load_decnet();
+	load_rc();
+	load_ttys();
+}
+
+/* ---- checking and writing ---- */
+
+static int ipok(const char *s)
+{
+	int i, v, d;
+	for (i = 0; i < 4; i++) {
+		if (!isdigit((unsigned char)*s))
+			return 0;
+		for (v = d = 0; isdigit((unsigned char)*s); s++, d++)
+			v = v * 10 + *s - '0', v = v > 999 ? 999 : v;
+		if (v > 255 || d > 3 || (i < 3 && *s++ != '.'))
+			return 0;
+	}
+	return !*s;
+}
+static int dnok(const char *s)
+{
+	long a = 0, n = 0;
+	if (!isdigit((unsigned char)*s))
+		return 0;
+	for (; isdigit((unsigned char)*s); s++)
+		a = a * 10 + *s - '0', a = a > 999 ? 999 : a;
+	if (*s++ != '.' || !isdigit((unsigned char)*s))
+		return 0;
+	for (; isdigit((unsigned char)*s); s++)
+		n = n * 10 + *s - '0', n = n > 9999 ? 9999 : n;
+	return !*s && a >= 1 && a <= 63 && n >= 1 && n <= 1023;
+}
+static int nameok(const char *s)
+{
+	int i, al = 0;
+	for (i = 0; s[i]; i++) {
+		if (!isalnum((unsigned char)s[i]))
+			return 0;
+		al |= isalpha((unsigned char)s[i]);
+	}
+	return i >= 1 && i <= 6 && al;
+}
+static int valid(int i)
+{
+	const char *v = r[i].v;
+	switch (r[i].check) {
+	case V_IP: return ipok(v);
+	case V_IPOPT: return !*v || ipok(v);
+	case V_DNADDR: return !*v || dnok(v);
+	case V_DNNAME: return !*v || nameok(v);
+	case V_BAUD: return atol(v) >= 300 && atol(v) <= 38400;
+	}
+	return 1;
+}
+static const char *on(int i) { return !strcmp(r[i].v, "on") ? "" : 0; }
+
+/* Why this setup cannot be saved, or 0. */
+static const char *problem(int *where)
+{
+	int i, tu = 0, dhcp = !strcmp(r[E_MODE].v, "dhcp");
+	for (i = 0; i < NR; i++) {
+		*where = i;
+		if (i >= E_IP && i <= E_GW && dhcp)
+			continue;
+		if (!valid(i))
+			return "that setting is not valid; see the line at the bottom";
+	}
+	*where = E_ETH;
+	if (!strcmp(r[E_ETH].v, "none") && (on(E_NETD) || on(E_TELNETD) || on(E_HTTPD) || on(E_DNETD)))
+		return "netd, telnetd, httpd and dnetd need an Ethernet driver";
+	*where = E_NETD;
+	if ((on(E_TELNETD) || on(E_HTTPD)) && !on(E_NETD))
+		return "telnetd and httpd need netd";
+	*where = E_DNADDR;
+	if (on(E_DNETD) && (!*r[E_DNADDR].v || !*r[E_DNNAME].v))
+		return "dnetd needs a DECnet address and a node name";
+	for (i = 0; i < NPORT; i++)
+		tu += !strcmp(r[E_CON + i].v, "tu58");
+	*where = E_CON;
+	if (tu > 1)
+		return "only one line can have the TU58";
+	return 0;
+}
+
+/* The files are edited where they stand: each is read again just before it is written,
+ * so what a person has put in them since config started, comments and all, stays.
+ * Only the lines config manages are replaced. */
+
+/* Replace the data lines (not blank, not #) of a file in turn by vals; more lines than
+ * values are dropped, more values are added at the end. */
+static int edit_data(const char *path, const char *const *vals, int nv, const char *header)
+{
+	static char b[2048];
+	char *p = b, *l, *t;
+	int k = 0;
+	nout = 0;
+	if (readfile(path, b, sizeof b) <= 0)
+		ap("%s", header);
+	while ((l = nextline(&p)) != NULL) {
+		t = trim(l);
+		if (!*t || *t == '#')
+			ap("%s\n", l);
+		else if (k < nv)
+			ap("%s\n", vals[k++]);
+	}
+	while (k < nv)
+		ap("%s\n", vals[k++]);
+	return writefile(path);
+}
+
+/* /etc/ttys: a port's line becomes its name, or #name; other lines stay. */
+static int edit_ttys(void)
+{
+	static char b[1024];
+	char *p = b, *l, *t;
+	int i, done[NPORT];
+	nout = 0;
+	memset(done, 0, sizeof done);
+	if (readfile("/etc/ttys", b, sizeof b) <= 0)
+		ap("# One line for each line init starts a login on; a # keeps a line out.\n");
+	while ((l = nextline(&p)) != NULL) {
+		t = trim(l);
+		i = portidx(*t == '#' ? trim(t + 1) : t);
+		if (i < 0)
+			ap("%s\n", l);
+		else if (!done[i]) {
+			done[i] = 1;
+			ap("%s%s\n", strcmp(r[E_CON + i].v, "getty") ? "#" : "", pname[i]);
+		}
+	}
+	for (i = 0; i < NPORT; i++)
+		if (!done[i])
+			ap("%s%s\n", strcmp(r[E_CON + i].v, "getty") ? "#" : "", pname[i]);
+	return writefile("/etc/ttys");
+}
+
+/* The block of /etc/rc that config owns. */
+static void rcblock(void)
+{
+	char chain[160];
+	int i, tu = -1, first = 1;
+	static const int svc[4] = {E_NETD, E_TELNETD, E_HTTPD, E_DNETD};
+	static const char *const sn[4] = {"netd", "telnetd", "httpd", "dnetd"};
+	ap("%s\n", BEGIN);
+	chain[0] = 0;
+	if (strcmp(r[E_ETH].v, "none"))
+		snprintf(chain, sizeof chain, "modload /lib/%s.mod", r[E_ETH].v), first = 0;
+	for (i = 0; i < 4; i++)
+		if (on(svc[i])) {
+			strcat(chain, first ? "" : " && ");
+			strcat(chain, sn[i]);
+			first = 0;
+		}
+	if (chain[0])
+		ap("%s\n", chain);
+	for (i = 0; i < NPORT; i++)
+		if (!strcmp(r[E_CON + i].v, "tu58"))
+			tu = i;
+	if (tu >= 0)
+		ap("tu58d -l /dev/%s -b %s\n", pname[tu], r[E_BAUD].v);
+	ap("%s\n", END);
+}
+
+/* /etc/rc: the old block, or the first line made only of commands config writes, is
+ * replaced by the new block; the other lines stay where they are. */
+static int edit_rc(void)
+{
+	static char b[2048];
+	char *p = b, *l, *t, c[200];
+	int inblock = 0, wrote = 0;
+	nout = 0;
+	readfile("/etc/rc", b, sizeof b);
+	while ((l = nextline(&p)) != NULL) {
+		strncpy(c, l, sizeof c - 1);
+		c[sizeof c - 1] = 0;
+		t = trim(c);
+		if (!strcmp(t, BEGIN)) {
+			inblock = 1;
+			if (!wrote)
+				rcblock(), wrote = 1;
+		} else if (inblock) {
+			if (!strcmp(t, END))
+				inblock = 0;
+		} else if (*t != '#' && rcline(l, 0)) {
+			if (!wrote)
+				rcblock(), wrote = 1;
+		} else
+			ap("%s\n", l);
+	}
+	if (!wrote)
+		rcblock();
+	return writefile("/etc/rc");
+}
+
+static int save(void)
+{
+	const char *v[4];
+	char dn[40];
+	int i, n = 0;
+
+	if (!strcmp(r[E_MODE].v, "dhcp"))
+		v[n++] = "dhcp";
+	else {
+		v[n++] = r[E_IP].v, v[n++] = r[E_MASK].v, v[n++] = r[E_GW].v;
+		if (*r[E_DNS].v)
+			v[n++] = r[E_DNS].v;
+	}
+	if (edit_data("/etc/net", v, n, "# This machine: address (or \"dhcp\"), netmask, gateway, DNS server.\n") < 0)
+		return -1;
+	if (*r[E_DNADDR].v) {
+		for (i = 0; r[E_DNNAME].v[i]; i++)
+			r[E_DNNAME].v[i] = toupper((unsigned char)r[E_DNNAME].v[i]);
+		snprintf(dn, sizeof dn, "%s %s", r[E_DNADDR].v, r[E_DNNAME].v);
+		v[0] = dn;
+		if (edit_data("/etc/decnet", v, 1, "# This node's DECnet address and name, for dnetd: area.node NAME\n") < 0)
+			return -1;
+	}
+	if (edit_ttys() < 0)
+		return -1;
+	return edit_rc();
+}
+
+/* ---- the screen ---- */
+
+static void drawrow(int i)
+{
+	int row = i - plo[page] + 4;
+	AT(row, 1);
+	printf("%s %-20s %-10s\033[K", i == sel ? "\033[7m>" : " ", r[i].label,
+	       r[i].v[0] ? r[i].v : "-");
+	if (i == sel)
+		fputs("\033[0m", stdout);
+}
+static void status(const char *msg)
+{
+	AT(21, 1);
+	printf("\033[K%s", msg);
+	AT(22, 1);
+	printf("\033[K%s", r[sel].help);
+}
+static void drawpage(void)
+{
+	int i;
+	CLS();
+	printf("config - %s%s" NL, pagename[page], dirty ? " (changed)" : "");
+	for (i = 0; i < 3; i++)
+		printf("%s%s%s ", i == page ? "\033[1m[" : " ", pagename[i], i == page ? "]\033[0m" : " ");
+	for (i = plo[page]; i <= phi[page]; i++)
+		drawrow(i);
+	if (page == 2) {
+		AT(plo[page] + NPORT + 5, 1);
+		fputs(" Serial lines: init starts a login on the lines marked getty." NL
+		      " The TU58 line must not have one: tu58d serves it instead.", stdout);
+	}
+	AT(23, 1);
+	fputs("\033[2mup/down  enter or space change  tab page  s save  q quit\033[0m", stdout);
+}
+
+/* Edit a text setting on the bottom lines; 0 if cancelled. */
+static int edit(int i)
+{
+	char b[24];
+	int n, k;
+	strcpy(b, r[i].v);
+	n = strlen(b);
+	for (;;) {
+		AT(20, 1);
+		printf("\033[K%s: %s\033[7m \033[0m", r[i].label, b);
+		k = gm_key();
+		if (k == '\n')
+			break;
+		if (k == 033 || k == 3 || k < 0)
+			return 0;
+		if ((k == 127 || k == 8) && n)
+			b[--n] = 0;
+		else if (k >= ' ' && k < 127 && n < (int)sizeof b - 1)
+			b[n++] = k, b[n] = 0;
+	}
+	AT(20, 1);
+	printf("\033[K");
+	if (strcmp(b, r[i].v)) {
+		char old[24];
+		strcpy(old, r[i].v);
+		strcpy(r[i].v, b);
+		if (!valid(i)) {
+			strcpy(r[i].v, old);
+			status("not valid: " "kept the old value");
+			return 0;
+		}
+		return 1;
+	}
+	return 0;
+}
+
+static int cycle(int i)
+{
+	const char *c = r[i].choices, *p = c;
+	char cur[16];
+	int len = strlen(r[i].v);
+	while (*p) {
+		const char *e = strchr(p, '|');
+		int l = e ? e - p : (int)strlen(p);
+		if (l == len && !strncmp(p, r[i].v, l)) {
+			p = e ? e + 1 : c;
+			e = strchr(p, '|');
+			l = e ? e - p : (int)strlen(p);
+			memcpy(cur, p, l), cur[l] = 0;
+			setv(i, cur);
+			if (!strcmp(cur, "tu58")) {
+				int j;
+				for (j = 0; j < NPORT; j++)
+					if (E_CON + j != i && !strcmp(r[E_CON + j].v, "tu58"))
+						setv(E_CON + j, "getty");
+				drawpage();
+			}
+			return 1;
+		}
+		if (!e)
+			break;
+		p = e + 1;
+	}
+	{
+		const char *e = strchr(c, '|');
+		int l = e ? e - c : (int)strlen(c);
+		memcpy(cur, c, l), cur[l] = 0;
+		setv(i, cur);
+	}
+	return 1;
+}
+
+int main(void)
+{
+	int k, old, quit = 0;
+	const char *why;
+
+	if (getuid() != 0) {
+		fdprintf(2, "config: only root can change the setup\n");
+		return 1;
+	}
+	if (!gm_begin())
+		return 1;
+	load();
+	sel = plo[0];
+	drawpage();
+	status("");
+	for (;;) {
+		k = gm_key();
+		old = sel;
+		if (k < 0 || k == 3)
+			break;
+		if (k == K_UP && sel > plo[page])
+			sel--;
+		else if (k == K_DOWN && sel < phi[page])
+			sel++;
+		else if (k == '\t' || k == K_RIGHT || k == K_LEFT) {
+			page = (page + (k == K_LEFT ? 2 : 1)) % 3;
+			sel = plo[page];
+			drawpage();
+			status("");
+			continue;
+		} else if (k == '\n' || k == ' ') {
+			int ch = r[sel].choices ? cycle(sel) : edit(sel);
+			if (ch) {
+				dirty = 1;
+				drawrow(sel);
+				AT(2, 1);
+				printf("config - %s (changed)\033[K", pagename[page]);
+			}
+			status("");
+			quit = 0;
+			continue;
+		} else if (k == 's') {
+			if ((why = problem(&old)) != NULL) {
+				for (page = 0; old > phi[page]; page++)
+					;
+				sel = old;
+				drawpage();
+				status(why);
+			} else if (save() < 0) {
+				status("could not write the files (is the disk full or read-only?)");
+			} else {
+				dirty = 0;
+				drawpage();
+				status("saved; the changes take effect at the next boot");
+			}
+			continue;
+		} else if (k == 'q') {
+			if (dirty && !quit) {
+				quit = 1;
+				status("there are unsaved changes: q again to quit, s to save");
+				continue;
+			}
+			break;
+		}
+		quit = 0;
+		if (sel != old) {
+			drawrow(old);
+			drawrow(sel);
+			status("");
+		}
+	}
+	gm_end();
+	puts("");
+	return 0;
+}
