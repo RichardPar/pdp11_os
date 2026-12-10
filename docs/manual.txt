@@ -1208,7 +1208,7 @@ SYNOPSIS
        ncp show node NAME                      # one node, by name or address
        ncp show known links                    # logical links in use
        ncp show known circuits                 # the Ethernet circuit and its router
-       ncp define node 29.160 name NEWBIE      # (root) add to /etc/dnnodes
+       ncp define node 63.160 name NEWBIE      # (root) add to /etc/dnnodes
        ncp purge node NEWBIE                   # (root) remove from /etc/dnnodes
        ncp loop node NAME [count N] [length N] # as loop
 
@@ -3326,7 +3326,7 @@ DESCRIPTION
        /etc/httpd  Settings for httpd(8): port 80, root  /www,
                    user guest.
 
-       /etc/decnet This node's DECnet address and name: 29.152
+       /etc/decnet This node's DECnet address and name: 63.152
                    PDPOS.
 
        /etc/dnnodes
@@ -3494,7 +3494,7 @@ DESCRIPTION
        attached  to  this system. Logging out returns the user
        to the other node.  -f stays in the foreground. A  node
        that  does  not  know  this one by name can use its ad‐
-       dress: SET HOST 29.152.
+       dress: SET HOST 63.152.
 
 PDP-11 OS                        December 2026                       CTERMD(8)
 ───────────────────────────────────────────────────────────────
@@ -3792,7 +3792,7 @@ DESCRIPTION
        no name broadcast. A node learns a name  from  its  own
        node database, or by asking the node itself, as cppdec‐
        net  does  for  its neighbours with node @neighbours in
-       its configuration. VMS asks with TELL 29.152  SHOW  EX‐
+       its configuration. VMS asks with TELL 63.152  SHOW  EX‐
        ECUTOR,  TELL  PDPOS SHOW KNOWN NODES or SHOW NODE, and
        PathNoWorks with pnw-ncp tell. It answers READ NODE for
        the executor, for KNOWN, ACTIVE, ADJACENT and  SIGNIFI‐

@@ -1,5 +1,5 @@
 /* DECnet names and connections, after Linux's libdnet.  Node names come
- * from /etc/decnet (this node: "29.152 PDPOS") and /etc/dnnodes (one
+ * from /etc/decnet (this node: "63.152 PDPOS") and /etc/dnnodes (one
  * "area.node NAME" a line). */
 #include <libc.h>
 #include <ctype.h>
@@ -13,7 +13,7 @@ static char nname[8];
 static struct nodeent ne;
 static int lastreason;
 
-/* "29.152", or a number as 29848: the address, or 0. */
+/* "63.152", or a number as 29848: the address, or 0. */
 static u16 numeric(const char *s)
 {
 	char *e;

@@ -13,7 +13,7 @@
  *     sends back each message, for loop tests from other nodes
  *   nmld, started here, for NML (object 19): what this node is called
  *
- * /etc/decnet holds this node's address and name ("29.152 PDPOS").  The
+ * /etc/decnet holds this node's address and name ("63.152 PDPOS").  The
  * card takes the DECnet address AA-00-04-00-xx-xx; netd follows.
  *
  * dnetd [-f]: -f stays in the foreground. */
@@ -1622,7 +1622,7 @@ int main(int argc, char **argv)
 	int n, st;
 
 	if (readconf() < 0) {
-		say("/etc/decnet must give this node's address and name, as 29.152 PDPOS", 0);
+		say("/etc/decnet must give this node's address and name, as 63.152 PDPOS", 0);
 		return 1;
 	}
 	macof(mymac, me);
