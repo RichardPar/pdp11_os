@@ -249,7 +249,7 @@ static void load(void)
 {
 	int i;
 	def(E_ETH, "Ethernet driver", "xu|xq|none", "none", 0, 0,
-	    "xu: DELUA/DEUNA on a Unibus; xq: DEQNA/DELQA on a Q-bus; none: no network card");
+	    "xu: DELUA/DEUNA (Unibus); xq: DEQNA/DELQA (Q-bus); none: no network card");
 	def(E_MODE, "Address mode", "static|dhcp", "static", 0, 0, "dhcp asks the network; static uses the lines below");
 	def(E_IP, "Address", 0, "", 0, V_IP, "this machine's IP address, such as 192.168.1.20");
 	def(E_MASK, "Netmask", 0, "", 0, V_IP, "such as 255.255.255.0");
@@ -263,9 +263,9 @@ static void load(void)
 	def(E_DNNAME, "Node name", 0, "", 1, V_DNNAME, "1-6 letters and digits, with a letter, as PDPOS");
 	for (i = 0; i < NPORT; i++)
 		def(E_CON + i, pname[i], i ? "getty|off|tu58" : "getty", "off", 2, 0,
-		    "getty: a login on this line; off: nothing; tu58: the TU58 drive (tu58d)");
+		    "getty: a login here; off: nothing; tu58: the TU58 drive, served by tu58d");
 	def(E_BAUD, "TU58 timeout speed", 0, "38400", 2, V_BAUD,
-	    "tu58d -b: baud used for its waits; the line's own speed is set by the hardware");
+	    "tu58d -b: baud for its waits; the line's own speed is set by the hardware");
 	load_net();
 	load_decnet();
 	load_rc();
@@ -518,7 +518,7 @@ static void drawpage(void)
 	for (i = plo[page]; i <= phi[page]; i++)
 		drawrow(i);
 	if (page == 2) {
-		AT(plo[page] + NPORT + 5, 1);
+		AT(18, 1);
 		fputs(" Serial lines: init starts a login on the lines marked getty." NL
 		      " The TU58 line must not have one: tu58d serves it instead.", stdout);
 	}
@@ -633,7 +633,7 @@ int main(void)
 			if (ch) {
 				dirty = 1;
 				drawrow(sel);
-				AT(2, 1);
+				AT(1, 1);
 				printf("config - %s (changed)\033[K", pagename[page]);
 			}
 			status("");

@@ -346,6 +346,10 @@ writes (`modload /lib/xu.mod && netd && dnetd`, `tu58d ...`) is taken over by th
 Settings that cannot work together (a service with no Ethernet driver, `dnetd` without a
 name, two TU58 lines) are refused with the reason. Changes take effect at the next boot.
 
+![config, TCP/IP](images/config-tcpip.png)
+![config, DECnet](images/config-decnet.png)
+![config, serial lines](images/config-serial.png)
+
 ### init, getty, login
 `/etc/init` is process 1. It runs `/etc/rc` at boot, starts `/etc/getty` on
 each line in `/etc/ttys` whose hardware is fitted, and starts it again when
