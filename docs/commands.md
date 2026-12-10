@@ -325,6 +325,27 @@ There is no undo.
 
 ![edit](images/edit.png)
 
+### config
+A full-screen editor for the machine's setup, root only. Three pages (Tab, or left and
+right, change page; up and down pick a setting; Enter or space change it; `s` saves,
+`q` quits):
+
+- **TCP/IP:** the Ethernet driver (`xu` for a Unibus DELUA/DEUNA, `xq` for a Q-bus
+  DEQNA/DELQA, or none), dhcp or a static address, netmask, gateway and name server
+  (`/etc/net`), and whether `netd`, `telnetd` and `httpd` start at boot.
+- **DECnet:** whether `dnetd` starts, and this node's `area.node` address and name
+  (`/etc/decnet`).
+- **Serial lines:** for each of `console`, `tty0`-`tty7` and `ttyS1`-`ttyS3`, `getty` (a
+  login, in `/etc/ttys`), `off`, or `tu58` (the TU58 drive: `tu58d -l /dev/ttyS3 -b 38400`
+  in `/etc/rc`). Only one line can have the TU58; the console always has a login.
+
+The files are edited where they stand, and each is read again just before it is written,
+so comments and lines you have added by hand are kept. `/etc/rc` gets a block between two
+`# --- config` marker lines, which `config` rewrites; a line holding only commands it
+writes (`modload /lib/xu.mod && netd && dnetd`, `tu58d ...`) is taken over by that block.
+Settings that cannot work together (a service with no Ethernet driver, `dnetd` without a
+name, two TU58 lines) are refused with the reason. Changes take effect at the next boot.
+
 ### init, getty, login
 `/etc/init` is process 1. It runs `/etc/rc` at boot, starts `/etc/getty` on
 each line in `/etc/ttys` whose hardware is fitted, and starts it again when
