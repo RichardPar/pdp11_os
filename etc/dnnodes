@@ -1,7 +1,3 @@
-# DECnet nodes by name: area.node NAME.  ncp define node and ncp purge node
-# change it; this node itself is in /etc/decnet.
-63.150 CPPNOD
-63.151 PNW
-63.157 VAXXY
-63.158 RAXDA
-63.159 EXAMPL
+# Optional local names: area.node NAME.  ncp define node and ncp purge node
+# change it.  Nodes are found on the Ethernet (ncp show known nodes); this
+# file only gives them names.  This node itself is in /etc/decnet.

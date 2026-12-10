@@ -28,6 +28,7 @@ struct dnreq {
  *   DSO_CONDATA, DSO_DISDATA: struct optdata_dn
  * Q_IFGET on a DECnet socket: struct dninfo.  Q_LINKS: struct dnlink[]. */
 #define Q_LINKS 20
+#define Q_NODES 21		/* the nodes heard: struct dnnode[], up to DN_MAXNODES */
 
 struct dninfo {
 	u16 addr, router;	/* this node; the designated router, 0 if none */
@@ -52,6 +53,16 @@ struct dnlink {
 #define DL_RUN 3
 #define DL_DI 4		/* disconnecting */
 
+/* A node on the Ethernet, known by its hello or by data it sent us.  router:
+ * 1 the designated one, 2 another router, 0 neither.  age is seconds since it
+ * was last heard, up to 255. */
+struct dnnode {
+	u16 node;
+	u8 router, age;
+};
+#define DN_MAXNODES 24
+
+int dnet_nodes(struct dnnode *, int max);	/* libc, for ncp */
 int dnet_info(struct dninfo *);		/* libc, for ncp */
 int dnet_links(struct dnlink *, int max);
 #endif

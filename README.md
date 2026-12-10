@@ -109,8 +109,8 @@ manager, on the PDP-11: your own desktop moves the windows.
     pnw-x11 serve --allow PDPOS                           # on the Linux machine
     modload /lib/xu.mod && dnetd && xdesk -d PNW::0 &     # on the PDP-11, as root
 
-Here `PNW` is the Linux machine's DECnet node, as named in `/etc/dnnodes`, with
-its `decnetd` on the same network as the PDP-11 (`make bridge` or `make lan`;
+Here `PNW` is the Linux machine's DECnet node, known to the router or
+named in `/etc/dnnodes`, with its `decnetd` on the same network as the PDP-11 (`make bridge` or `make lan`;
 simh's NAT carries only IP). Anyone `--allow` lets in can read that screen and
 keyboard.
 
@@ -450,7 +450,8 @@ point. Telnet sends passwords in clear.
 
 `dnetd` makes the system a DECnet Phase IV endnode on the Ethernet, beside
 TCP/IP on the same DELUA. Its address and name are in `/etc/decnet`
-(`63.152 PDPOS`), and other nodes' names are in `/etc/dnnodes`. Start it before
+(`63.152 PDPOS`: set your own, since only routers in the same area are used).
+Start it before
 `netd`, since it gives the card the DECnet address AA-00-04-00-98-74 and `netd`
 then uses it as well:
 
@@ -460,16 +461,36 @@ or take the `#` off the `dnetd` line in `/etc/rc`. It finds the designated
 router from its hellos and sends it everything, except to nodes it hears directly.
 
     ncp show executor             this node, its router, counters
-    ncp show known nodes          the node database
+    ncp show known nodes          the nodes on the network, and their names
     ncp show known links          logical links
     ncp show known circuits
-    ncp define node 63.160 name NEWBIE     (root)
+    ncp define node 63.160 name NEWBIE     (root) a local name, in /etc/dnnodes
     ncp purge node NEWBIE
     loop cppnod count 10 length 300        through the other node's MIRROR
     dndir cppnod::                          files on another node, by its FAL
     dntype cppnod::notes.txt
     dncopy 'cppnod::*.txt' /tmp             or: dncopy report.txt 'VAXXY"me pw"::[ME]'
     dndel cppnod::old.txt                   and dnrename
+
+`ncp show known nodes` needs no list of nodes. `dnetd` notes every node that
+says hello on the Ethernet, and `ncp` asks the designated router, over network
+management (object 19), which other nodes in the area it can reach; those not
+on the Ethernet show as `reachable through the router`. Names come from
+`/etc/dnnodes` if the node is there, then from the router, then from the node
+itself. A node that has only just started may take a minute to appear, and one
+that no one can name shows by number alone.
+
+    Node      Name
+    63.152    PDPOS    executor
+    63.150    CPPNOD   designated router, heard 8s ago
+    63.157    VAXXY    adjacent, heard 14s ago
+    63.151    PNW      reachable through the router
+
+Commands that take a node's name, as in `loop cppnod` or `dndir cppnod::`, look
+in `/etc/dnnodes` first and then ask the designated router, so the file can stay
+empty. A name that only the node itself knows is shown by `ncp` but cannot be
+used this way until it is defined (`ncp define node`); an address such as
+`63.150` always works.
 
 To be another node, change `/etc/decnet` to your own address and name; the
 card's address follows from it. `dnetd` has MIRROR (object 25) built in, so

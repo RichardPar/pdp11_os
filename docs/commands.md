@@ -552,15 +552,18 @@ input or on ^C).
 ## DECnet
 
 Start `dnetd` before `netd`, because it changes the card's address:
-`modload /lib/xu.mod && dnetd && netd`. Node names are in `/etc/decnet`
-(this node) and `/etc/dnnodes` (the others), one `area.node NAME` a line.
+`modload /lib/xu.mod && dnetd && netd`. `/etc/decnet` holds this node's address
+and name (only routers in the same area are used). `/etc/dnnodes` holds
+optional local names for other nodes, one `area.node NAME` a line, and starts
+empty. A command given a name looks in these files and then asks the designated
+router.
 
 ### dnetd
 `dnetd [-f]` *(root)*
 DECnet Phase IV, as an endnode. It gives the card the address
 AA-00-04-00-xx-xx for this node, finds the designated router from its hellos,
-runs the logical links for every program's DECnet sockets, and answers loop
-tests itself (MIRROR, object 25). It starts `nmld`. `-f` stays in the foreground.
+notes every node that says hello on the Ethernet, runs the logical links for
+every program's DECnet sockets, and answers loop tests itself (MIRROR, object 25). It starts `nmld`. `-f` stays in the foreground.
 
 ### nmld
 `nmld [-f]` *(root; dnetd starts it)*
@@ -576,7 +579,7 @@ function.
 
 ### ncp
     ncp show executor                       # this node, its router, counters
-    ncp show known nodes                    # the node database
+    ncp show known nodes                    # the nodes on the network, and their names
     ncp show node NAME                      # one node, by name or address
     ncp show known links                    # logical links in use
     ncp show known circuits                 # the Ethernet circuit and its router
@@ -586,6 +589,14 @@ function.
 Network control, after RSX's and VMS's NCP. `list` works for `show`, `set`
 for `define` and `clear` for `purge`. Words may be shortened to three
 letters: `ncp sho kno nod`.
+
+`show known nodes` lists this node (`executor`); the nodes on its Ethernet
+(`designated router`, `router` or `adjacent`, and how long since each was
+heard); the nodes in this area that the router says are active but are not on
+the Ethernet (`reachable through the router`, up to 64); and any in
+`/etc/dnnodes` not among those (`defined, not heard`). A name comes from
+`/etc/dnnodes`, then the router, then the node itself. A name only the node
+itself gives is shown here, but a command cannot use it until it is defined.
 
 ### loop
 `loop [node] NAME [count N] [length N]`
@@ -701,7 +712,7 @@ machine, [PathNoWorks](https://github.com/RichardPar/PathNoWorks)'s
 
     pnw-x11 serve --allow PDPOS        # on the machine with the screen
 
-The node must be in `/etc/dnnodes`. Anyone allowed in can read that screen
+The router must know the node's name, or it must be in `/etc/dnnodes`. Anyone allowed in can read that screen
 and keyboard, so allow only nodes you trust.
 
 ### xclock

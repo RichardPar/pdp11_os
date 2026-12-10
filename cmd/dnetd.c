@@ -113,8 +113,10 @@ static struct {
 	u8 have;		/* mac is a router's: kept after it goes quiet */
 } rt;				/* the designated router */
 
-#define NDIRECT 8
+#define NDIRECT 16
 static struct { u16 node; u32 heard; } direct[NDIRECT];
+/* Who says hello on this Ethernet, for ncp only: routing does not use it. */
+static struct { u16 node, timer; u32 heard; u8 router; } nbr[DN_MAXNODES];
 static struct { u16 len, from; u8 d[16 + SEGMAX]; } loopq[LOOPQ];
 static int nloop;
 static struct dninfo info;
@@ -241,6 +243,48 @@ static void heard(u16 node)
 	direct[i].heard = nowms;
 }
 
+/* An endnode's or a router's hello: both carry the node at 8. */
+static void neighbour(const u8 *p, u16 n)
+{
+	u8 router = (*p & 0x0f) == 0x0b;
+	u16 node, timer;
+	int i, old = 0;
+	if (n < (router ? 17 : 30) || p[1] != 2)
+		return;
+	node = get16(p + 8);
+	timer = get16(p + (router ? 15 : 28));
+	if (!node || node == me)
+		return;
+	for (i = 0; i < DN_MAXNODES; i++) {
+		if (nbr[i].node == node)
+			break;
+		if (nbr[i].heard < nbr[old].heard)
+			old = i;
+	}
+	if (i == DN_MAXNODES)
+		i = old;
+	nbr[i].node = node;
+	nbr[i].timer = timer ? timer : HELLO;
+	nbr[i].router = router ? 2 : 0;
+	nbr[i].heard = nowms;
+}
+
+/* Add to ncp's list, once. */
+static int listnode(struct dnnode *l, int n, u16 node, u8 router, u32 when)
+{
+	u32 age = (nowms - when) / 1000;
+	int i;
+	for (i = 0; i < n; i++)
+		if (l[i].node == node)
+			return n;
+	if (n == DN_MAXNODES)
+		return n;
+	l[n].node = node;
+	l[n].router = router;
+	l[n].age = age > 255 ? 255 : age;
+	return n + 1;
+}
+
 static void nspin(u16 from, u8 *p, u16 n);
 static void returned(u8 *p, u16 n);
 
@@ -312,7 +356,8 @@ static void ethinput(void)
 	while ((n = read(eth, frame, sizeof frame)) > 0) {
 		if (n < 17 || frame[12] != 0x60 || frame[13] != 0x03)
 			continue;	/* not the routing layer's */
-		if (memcmp(frame, mymac, 6) && memcmp(frame, allendnodes, 6))
+		if (memcmp(frame, mymac, 6) && memcmp(frame, allendnodes, 6) &&
+		    memcmp(frame, allrouters, 6))
 			continue;
 		info.rx++;
 		len = get16(frame + 14);
@@ -327,7 +372,10 @@ static void ethinput(void)
 			len -= k;
 		}
 		if (*p & 1) {		/* control */
-			if ((*p & 0x0f) == 0x0b)
+			if ((*p & 0x0f) == 0x0b || (*p & 0x0f) == 0x0d)
+				neighbour(p, len);
+			/* only what is sent to endnodes chooses our router */
+			if ((*p & 0x0f) == 0x0b && memcmp(frame, allrouters, 6))
 				routerhello(frame + 6, p, len);
 			continue;
 		}
@@ -1424,6 +1472,21 @@ static void request(int k)
 		fillinfo();
 		reply(k, 0, 0, &info, sizeof info);
 		return;
+	case Q_NODES: {
+		struct dnnode nl[DN_MAXNODES];
+		memset(nl, 0, sizeof nl);
+		n = 0;
+		if (rt.addr && nowms - rt.heard < 3L * rt.timer * 1000)
+			n = listnode(nl, n, rt.addr, 1, rt.heard);
+		for (i = 0; i < DN_MAXNODES; i++)
+			if (nbr[i].node && nowms - nbr[i].heard < 3L * nbr[i].timer * 1000)
+				n = listnode(nl, n, nbr[i].node, nbr[i].router, nbr[i].heard);
+		for (i = 0; i < NDIRECT; i++)
+			if (direct[i].node && nowms - direct[i].heard < 3L * HELLO * 1000)
+				n = listnode(nl, n, direct[i].node, 0, direct[i].heard);
+		reply(k, n, 0, nl, n * sizeof nl[0]);
+		return;
+	}
 	case Q_LINKS:			/* a: the first; up to 4 */
 		memset(dl, 0, sizeof dl);
 		for (i = n = 0; i < NS && n < 4; i++)
