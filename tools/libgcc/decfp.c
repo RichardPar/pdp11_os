@@ -160,6 +160,7 @@ s32 decf_fix(u32 a)		/* towards zero */
 	return FS(a) ? -(s32)m : (s32)m;
 }
 
+#ifndef DECFP_F_ONLY	/* basic uses only F: its copy leaves out the D half */
 /* ---- D ---- */
 #define DTOP ((u64)1 << 63)
 #define DMAX(s) ((u64)(s) << 63 | ~DTOP)
@@ -307,9 +308,10 @@ s32 decd_fix(u64 a)
 
 u64 decf_extend(u32 a) { return (u64)a << 32; }
 u32 decd_trunc(u64 a) { return DE(a) ? fpack(DS(a), DE(a), DM(a) >> 24) : 0; }
+#endif /* DECFP_F_ONLY */
 
 /* ---- the names GCC calls ---- */
-#ifndef DECFP_HOST
+#if !defined(DECFP_HOST) && !defined(DECFP_F_ONLY)
 typedef float SF __attribute__((mode(SF)));
 typedef float DF __attribute__((mode(DF)));
 typedef int CMP __attribute__((mode(__libgcc_cmp_return__)));

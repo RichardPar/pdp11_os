@@ -27,12 +27,13 @@ static void syntax(void) { fail(1, "Syntax error"); }
 
 static void lex(const char *s)
 {
-	int n = 0;
+	int n = 0, k;
 	num dummy;
+	static const char *const go[] = { "TO", "SUB", "BACK" }, *const goto_[] = { "GOTO", "GOSUB", "GOBACK" };
 
 	while (*s) {
 		struct tok *t = &tk[n];
-		const char *start = s;
+		const char *start = s, *lit = 0;
 		if (*s == ' ' || *s == '\t') {
 			s++;
 			continue;
@@ -58,8 +59,24 @@ static void lex(const char *s)
 			    (*s == '$' || *s == '%' || *s == 'F' || *s == 'f'))
 				s++;
 			/* a remark runs to the end of the line */
-			if (s - start == 3 && !strncasecmp(start, "REM", 3))
+			/* REM, or REMARK and the like at the start of a statement */
+			if (!strncasecmp(start, "REM", 3) && (s - start == 3 ||
+			    !n || (tk[n - 1].kind == K_OP && (tk[n - 1].p[0] == ':' || tk[n - 1].p[0] == '\\'))))
 				break;
+			/* BASIC-PLUS writes GO TO, GO SUB and GO BACK in two words */
+			if (s - start == 2 && !strncasecmp(start, "GO", 2)) {
+				const char *q = s;
+				while (*q == ' ' || *q == '\t')
+					q++;
+				for (k = 0; k < 3; k++) {
+					size_t l = strlen(go[k]);
+					if (!strncasecmp(q, go[k], l) && !isalnum(q[l])) {
+						lit = goto_[k];
+						s = q + l;
+						break;
+					}
+				}
+			}
 		} else if (*s == '"' || *s == '\'') {
 			char q = *s++;
 			t->kind = K_STR;
@@ -73,15 +90,20 @@ static void lex(const char *s)
 			continue;
 		} else {
 			t->kind = K_OP;
-			if ((*s == '<' && (s[1] == '=' || s[1] == '>')) || (*s == '>' && s[1] == '=') ||
-			    (*s == '*' && s[1] == '*'))
+			if ((*s == '<' && (s[1] == '=' || s[1] == '>')) || (*s == '>' && (s[1] == '=' || s[1] == '<')) ||
+			    (*s == '=' && (s[1] == '<' || s[1] == '>')) || (*s == '*' && s[1] == '*')) {
+				/* >< is <>, =< is <=, => is >= */
+				lit = s[0] == '>' && s[1] == '<' ? "<>" : s[0] == '=' && s[1] == '<' ? "<=" :
+				      s[0] == '=' && s[1] == '>' ? ">=" : 0;
 				s += 2;
-			else
+			} else
 				s++;
 		}
 		if (s - start > 255)
 			syntax();
 		t->len = s - start;
+		if (lit)
+			t->p = lit, t->len = strlen(lit);
 		n++;
 	}
 	tk[n].kind = K_EOL;
@@ -216,7 +238,8 @@ static const char *reserved[] = {
 	"WHILE", "UNTIL", "UNLESS", "GOTO", "GOSUB", "RETURN", "ON", "DIM", "READ",
 	"DATA", "RESTORE", "DEF", "STOP", "END", "RANDOMIZE", "RESUME", "OPEN",
 	"CLOSE", "AS", "FILE", "AND", "OR", "NOT", "XOR", "ERROR", "USING", "MAT",
-	"FNEND", "FNEXIT", "FIELD", "LSET", "RSET", "GET", "PUT",
+	"FNEND", "FNEXIT", "FIELD", "LSET", "RSET", "GET", "PUT", "LINPUT", "KILL", "NAME",
+	"SLEEP", "CHANGE", "EQV", "IMP", "EXTEND", "MARGIN", "COMMON", "MAP", "CHAIN",
 };
 static int isreserved(int i)
 {
@@ -241,7 +264,11 @@ static const struct { char name[8], args[4], type; } funcs[] = {
 	{ "PI", "", T_NUM }, { "ERR", "", T_INT }, { "ERL", "", T_INT },
 	{ "CVT%$", "i", T_STR }, { "CVT$%", "s", T_INT }, { "CVTF$", "n", T_STR },
 	{ "CVT$F", "s", T_NUM }, { "DET", "", T_NUM }, { "NUM", "", T_INT },
-	{ "NUM2", "", T_INT },
+	{ "NUM2", "", T_INT }, { "SEG$", "sii", T_STR }, { "TAN", "n", T_NUM },
+	{ "EDIT$", "si", T_STR }, { "TIME$", "i", T_STR }, { "DATE$", "i", T_STR },
+	{ "TIME", "i", T_NUM }, { "ERT$", "i", T_STR }, { "RAD$", "i", T_STR },
+	{ "SWAP%", "i", T_INT }, { "POS", "i", T_INT }, { "CCPOS", "i", T_INT },
+	{ "SYS", "s", T_STR }, { "BUFSIZ", "i", T_INT }, { "NUM1$", "n", T_STR },
 };
 
 /* ---- expressions: each returns the type it leaves on the stack ---- */
@@ -343,6 +370,14 @@ static int primary(void)
 	if (tk[ti].kind != K_ID || isreserved(ti))
 		syntax();
 	upper(name, &tk[ti++]);
+	if (is(ti, "(")) {	/* LEFT, MID and the others may leave out the $ */
+		static const char *const alias[][2] = { { "LEFT", "LEFT$" }, { "RIGHT", "RIGHT$" },
+			{ "MID", "MID$" }, { "SPACE", "SPACE$" }, { "CHR", "CHR$" }, { "STR", "STR$" },
+			{ "SEG", "SEG$" }, { "ASC", "ASCII" }, { "NUM1", "NUM1$" }, { "EDIT", "EDIT$" } };
+		for (k = 0; k < (int)(sizeof alias / sizeof *alias); k++)
+			if (!strcmp(name, alias[k][0]))
+				strcpy(name, alias[k][1]);
+	}
 
 	for (k = 0; k < (int)(sizeof funcs / sizeof *funcs); k++)
 		if (!strcmp(name, funcs[k].name)) {
@@ -518,17 +553,26 @@ static int conjunction(void)
 
 static int expr(void)
 {
-	int t = conjunction(), o;
+	int t = conjunction(), o, k;
 	for (;;) {
+		k = 0;
 		if (accept("OR"))
 			o = OP_OR;
 		else if (accept("XOR"))
 			o = OP_XOR;
+		else if (accept("EQV"))
+			o = OP_XOR, k = 1;
+		else if (accept("IMP"))
+			o = OP_AND, k = 2;
 		else
 			return t;
 		convert(number(t), T_INT);
 		convert(number(conjunction()), T_INT);
+		if (k == 2)
+			byte(OP_NOT);		/* a IMP b is NOT (a AND NOT b) */
 		byte(o);
+		if (k)
+			byte(OP_NOT);
 		t = T_INT;
 	}
 }
@@ -750,9 +794,9 @@ static void printstmt(void)
 		byte(OP_NOCHAN);
 }
 
-static void inputstmt(void)
+static void inputstmt(int linput)
 {
-	int line = accept("LINE"), chan = 0, i;
+	int line = accept("LINE") || linput, chan = 0, i;
 	const struct tok *prompt = 0;
 
 	if (accept("#")) {
@@ -827,6 +871,11 @@ static void onstmt(void)
 	int sub, n = 0, at;
 
 	if (accept("ERROR")) {
+		if (accept("GOBACK")) {		/* no caller to go back to: as GOTO 0 */
+			byte(OP_ONERROR);
+			word(0);
+			return;
+		}
 		expect("GOTO");
 		byte(OP_ONERROR);
 		if (tk[ti].kind == K_NUM && atol(tk[ti].p) != 0)
@@ -1106,7 +1155,9 @@ static void simple(void)
 	if (accept("PRINT") || accept("?"))
 		printstmt();
 	else if (accept("INPUT"))
-		inputstmt();
+		inputstmt(0);
+	else if (accept("LINPUT"))
+		inputstmt(1);
 	else if (accept("IF"))
 		ifstmt();
 	else if (accept("FOR"))
@@ -1207,7 +1258,7 @@ static void simple(void)
 	else if (accept("RANDOMIZE"))
 		byte(OP_RANDOMIZE);
 	else if (accept("OPEN")) {
-		int mode = 2;		/* no FOR: records */
+		int mode = 2, got = 0;	/* no FOR: records */
 		want(T_STR);
 		if (accept("FOR")) {
 			if (accept("OUTPUT"))
@@ -1221,13 +1272,64 @@ static void simple(void)
 		expect("FILE");
 		accept("#");
 		want(T_INT);
-		if (accept(",")) {
-			expect("RECORDSIZE");
-			want(T_INT);
-		} else
+		while (accept(",")) {
+			if (!got && accept("RECORDSIZE")) {
+				want(T_INT);
+				got = 1;
+			} else			/* ACCESS, MODE, ALLOW...: not used */
+				while (!endstmt() && !is(ti, ","))
+					ti++;
+		}
+		if (!got)
 			op(OP_INT, 0);
 		byte(OP_OPEN);
 		byte(mode);
+	} else if (accept("KILL")) {
+		want(T_STR);
+		byte(OP_KILL);
+	} else if (accept("NAME")) {
+		want(T_STR);
+		expect("AS");
+		want(T_STR);
+		byte(OP_NAME);
+	} else if (accept("SLEEP")) {
+		want(T_INT);
+		byte(OP_SLEEP);
+	} else if (accept("CHANGE")) {
+		/* CHANGE A$ TO X%: the characters into X%(1)..., their number into X%(0);
+		 * CHANGE X% TO A$ is the other way */
+		char name[16];
+		if (tk[ti].kind == K_ID && (upper(name, &tk[ti]), nametype(name)) != T_STR && is(ti + 1, "TO")) {
+			int v = variable(name, 1);
+			struct target g;
+			ti += 2;
+			g = target();
+			if (vars[g.var].type != T_STR)
+				fail(52, "Type mismatch");
+			op(OP_CHANGE, v);
+			byte(1);
+			store(g);
+		} else {
+			int v;
+			want(T_STR);
+			expect("TO");
+			if (tk[ti].kind != K_ID)
+				syntax();
+			upper(name, &tk[ti++]);
+			v = variable(name, 1);
+			if (vars[v].type == T_STR)
+				fail(52, "Type mismatch");
+			op(OP_CHANGE, v);
+			byte(0);
+		}
+	} else if (accept("CHAIN")) {
+		want(T_STR);
+		byte(OP_CHAIN);
+		while (!endstmt())		/* LINE n: starts at the top */
+			ti++;
+	} else if (accept("EXTEND") || accept("MARGIN") || accept("COMMON") || accept("MAP")) {
+		while (!endstmt())
+			ti++;
 	} else if (accept("CLOSE")) {
 		do {
 			accept("#");

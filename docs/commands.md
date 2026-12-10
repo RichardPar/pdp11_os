@@ -771,9 +771,11 @@ may open a pseudo-terminal.
 ### basic
 `basic [-s] [file]`
 
-A BASIC in the style of BASIC-PLUS, the BASIC of DEC's RSTS/E on the PDP-11.
-It is written for this system: it is not DEC's code and does not run every
-BASIC-PLUS program. With a file, it runs it and exits; without, it takes
+A BASIC in the style of BASIC-PLUS, the BASIC of DEC's RSTS/E on the PDP-11,
+meant to run RSTS/E programs as they are listed. It is written for this system: it
+is not DEC's code and does not run every BASIC-PLUS program (see the end of this
+section for what is missing). `/lib/basic/plus.bas` checks the BASIC-PLUS words and
+forms. With a file, it runs it and exits; without, it takes
 commands at `Ready`. A line with a number is added to the program (a number
 alone deletes that line); any other line runs at once.
 
@@ -788,7 +790,9 @@ Games for it, written for this system: `hamurabi` (rule a city for ten years),
 Klingons), for example `basic /lib/basic/lander.bas`.
 
 **Commands:** `RUN [file]`, `LIST [10-50]`, `DELETE 10-50`, `NEW`,
-`OLD file`, `SAVE [file]`, `REPLACE [file]`, `CONT`, `BYE`. `.bas` is added
+`OLD file`, `SAVE [file]`, `REPLACE [file]`, `CONT`, `BYE`; `RUNNH` and `LISTNH` (BASIC-PLUS
+prints a header before `RUN` and `LIST`; this does not, so they are the same) and `SCRATCH`
+(`NEW`). `.bas` is added
 to a file name with no dot. Ctrl-C stops a program.
 
 **Statements:** `LET`, `PRINT` (`,` `;` `TAB()`), `PRINT USING`, `INPUT`,
@@ -798,6 +802,19 @@ to a file name with no dot. Ctrl-C stops a program.
 `STOP`, `END`, `ON ERROR GOTO`/`RESUME`, `REM` and `!`. Statements on a line
 are separated by `\` or `:`, and may have the modifiers `IF`, `UNLESS`,
 `WHILE`, `UNTIL` and `FOR`: `PRINT I*I FOR I=1 TO 10`.
+
+**BASIC-PLUS forms:** `GO TO`, `GO SUB` and `GO BACK` in two words; `><` for `<>`,
+`=<` for `<=`, `=>` for `>=`; `EQV` and `IMP` as well as `AND`, `OR` and `XOR`; a line ending
+in `&` goes on in the next line of the file, which has no number; `REMARK` and any other word
+that begins with `REM` at the start of a statement is a remark; `ON ERROR GO BACK` (with no
+caller to go back to, it is `ON ERROR GOTO 0`). `LINPUT` is `INPUT LINE`.
+`KILL "name"`, `NAME "old" AS "new"`, `SLEEP n` and `CHAIN "file"` (the program in that file
+runs in place of this one; `LINE n` is ignored and no variables are passed, so `COMMON` does
+nothing). `CHANGE A$ TO X%` puts the characters of `A$` in `X%(1)`, `X%(2)`... and their
+number in `X%(0)`; `CHANGE X% TO A$` is the other way. `EXTEND`, `MARGIN`, `COMMON` and `MAP`
+are accepted and do nothing, as are the options of `OPEN` other than `RECORDSIZE` (`ACCESS`,
+`MODE`, `ALLOW`...). A file name may begin with a device (`DK1:`) and a `[project,programmer]`,
+which are dropped.
 
 **Functions of more than one line** run from `DEF FNA(X)` to `FNEND`; assign
 the result to the function's name, and `FNEXIT` returns early. An error inside
@@ -820,9 +837,16 @@ strings. `PUT` builds the record from the fielded variables' values.
 `-`; `!`, `\   \`, and `'LLL` `'RRR` `'CCC` `'E` for strings. Numbers show at
 most 6 significant digits; one too big for its field is marked `%`.
 
-**Functions:** `ABS INT FIX SGN SQR SIN COS ATN EXP LOG LOG10 RND PI`,
-`LEN LEFT$ RIGHT$ MID$ INSTR CHR$ ASCII STR$ NUM$ VAL SPACE$ STRING$`,
-`ERR ERL`.
+**Functions:** `ABS INT FIX SGN SQR SIN COS TAN ATN EXP LOG LOG10 RND PI`,
+`LEN LEFT$ RIGHT$ MID$ SEG$ INSTR CHR$ ASCII STR$ NUM$ NUM1$ VAL SPACE$ STRING$ EDIT$`,
+`ERR ERL ERT$ DATE$ TIME$ TIME RAD$ SWAP% POS CCPOS BUFSIZ SYS`. `LEFT`, `RIGHT`, `MID`,
+`SEG`, `SPACE`, `CHR`, `STR`, `NUM1`, `EDIT` and `ASC` may leave out the `$`.
+`EDIT$(a$, n)` applies the bits of `n` that BASIC-PLUS has (1 to 128: parity, spaces and
+tabs, control characters, leading and trailing spaces, runs of spaces, upper case, `[` `]`
+to `(` `)`); not 256. `DATE$(0%)` is `10-DEC-26` and `TIME$(0%)` `8:32 AM` (UTC); `TIME(0%)`
+is the seconds since midnight and `TIME(n)` for other `n` is 0. `ERT$(n)` gives the text of
+error `n` of BASIC-PLUS's list. `SYS` returns an empty string whatever it is asked, so
+programs that use it only to set the terminal go on; ones that need its answers do not work.
 
 **Numbers** are 32 bits, about 7 digits, printed to 6. Names ending `%` are
 16-bit integers (`7%/2%` is 3) and `$` strings.
@@ -830,8 +854,10 @@ most 6 significant digits; one too big for its field is marked `%`.
 **Scripts:** a program that begins `#!/bin/basic` and is executable runs as a
 command. (`SAVE` does not keep the `#!` line.)
 
-**Different from BASIC-PLUS:** it is a subset; there are no virtual arrays,
-`SYS` calls or `MAT` of strings beyond `READ`, `PRINT` and `INPUT`. A loop
+**Different from BASIC-PLUS:** it is a subset; there are no virtual arrays (`DIM #1%`),
+real `SYS` calls, `PEEK`, `IF END #n`, `MAT` of strings beyond `READ`, `PRINT` and `INPUT`,
+or 64-bit numbers (all floating point is the 32-bit F format), and words must be separated
+by spaces (`FORI%=1%` is not understood). A loop
 with `FOR ... TO` may have its `NEXT` anywhere, but one that runs no times
 needs the `NEXT` below the `FOR`.
 

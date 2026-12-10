@@ -233,6 +233,8 @@ def basic(con):
     """The BASIC interpreter, with the FP11 and with the software routines."""
     con.cmd('basic /lib/basic/check.bas', '^all checks passed', 120)
     con.cmd('basic -s /lib/basic/check.bas', '^all checks passed', 120)
+    con.cmd('basic /lib/basic/plus.bas', '^all checks passed', 120)      # the BASIC-PLUS words and forms
+    con.cmd('basic -s /lib/basic/plus.bas', '^all checks passed', 120)
     a = con.cmd('basic /lib/basic/values.bas', None, 120)
     b = con.cmd('basic -s /lib/basic/values.bas', None, 120)
     check('basic gives the same values in both arithmetics', len(a.split()) == 360 and a == b, (a[-300:], b[-300:]))
