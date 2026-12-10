@@ -407,9 +407,9 @@ def x_session(simh, tmp, disk):
     threading.Thread(target=relay, args=(a, b, ('127.0.0.1', rport)), daemon=True).start()
     threading.Thread(target=relay, args=(b, a, ('127.0.0.1', xuport)), daemon=True).start()
     conf, api = os.path.join(tmp, 'x.conf'), os.path.join(tmp, 'api.sock')
-    open(conf, 'w').write(f'''routing 29.150 --type l1router
-node 29.150 CPPNOD
-node 29.152 PDPOS
+    open(conf, 'w').write(f'''routing 63.150 --type l1router
+node 63.150 CPPNOD
+node 63.152 PDPOS
 circuit eth-0 Ethernet udp:{rport}:127.0.0.1:{b.getsockname()[1]} --t3 5
 api {api}
 ''')
@@ -473,12 +473,12 @@ def decnet_session(simh, tmp, disk, scenes):
     open(os.path.join(fal, 'README.TXT'), 'w').write(
         'Files on CPPNOD, a cppdecnet router, fetched over DECnet by a PDP-11/70\n'
         'running pdp11_os.  dncopy speaks DAP to the FAL, object 17.\n')
-    open(os.path.join(fal, 'NODES.TXT'), 'w').write('29.150 CPPNOD\n29.152 PDPOS\n')
+    open(os.path.join(fal, 'NODES.TXT'), 'w').write('63.150 CPPNOD\n29.152 PDPOS\n')
     open(os.path.join(fal, 'BOOT.SAV'), 'wb').write(bytes(i & 0xff for i in range(5000)))
     conf = os.path.join(tmp, 'router.conf')
-    open(conf, 'w').write(f'''routing 29.150 --type l1router
-node 29.150 CPPNOD
-node 29.152 PDPOS
+    open(conf, 'w').write(f'''routing 63.150 --type l1router
+node 63.150 CPPNOD
+node 63.152 PDPOS
 circuit eth-0 Ethernet udp:{rport}:127.0.0.1:{b.getsockname()[1]} --t3 5
 object --number 17 --name FAL --file {bin}/dnfal --argument {fal} --argument rw
 chost TEST --file {sys.executable} --argument {os.path.join(ROOT, 'tests', 'ctermhost.py')}

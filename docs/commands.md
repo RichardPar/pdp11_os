@@ -522,7 +522,7 @@ Network management (NML, object 19), read only: other nodes can ask this one
 what it is called. Phase IV has no name broadcast. A node learns a name from
 its own node database, or by asking the node itself, as cppdecnet does for its
 neighbours with `node @neighbours` in its configuration. VMS asks with
-`TELL 29.152 SHOW EXECUTOR`, `TELL PDPOS SHOW KNOWN NODES` or `SHOW NODE`, and
+`TELL 63.152 SHOW EXECUTOR`, `TELL PDPOS SHOW KNOWN NODES` or `SHOW NODE`, and
 PathNoWorks with `pnw-ncp tell`. It answers READ NODE for the executor, for
 KNOWN, ACTIVE, ADJACENT and SIGNIFICANT NODES, and for one node by address or
 name, from `/etc/decnet` and `/etc/dnnodes`. Anything else is an unrecognized
@@ -534,7 +534,7 @@ function.
     ncp show node NAME                      # one node, by name or address
     ncp show known links                    # logical links in use
     ncp show known circuits                 # the Ethernet circuit and its router
-    ncp define node 29.160 name NEWBIE      # (root) add to /etc/dnnodes
+    ncp define node 63.160 name NEWBIE      # (root) add to /etc/dnnodes
     ncp purge node NEWBIE                   # (root) remove from /etc/dnnodes
     ncp loop node NAME [count N] [length N] # as loop
 Network control, after RSX's and VMS's NCP. `list` works for `show`, `set`
@@ -616,7 +616,7 @@ from PathNoWorks, `sethost` from another pdp11_os. Start it after `dnetd`:
 and echo and line editing are done here, so it behaves as a terminal
 attached to this system. Logging out returns the user to the other node.
 `-f` stays in the foreground. A node that does not know this one by name
-can use its address: `SET HOST 29.152`.
+can use its address: `SET HOST 63.152`.
 
 ### fald
 `fald [-f] [-d tracefile] [-g guest]` *(root)*

@@ -433,7 +433,7 @@ point. Telnet sends passwords in clear.
 
 `dnetd` makes the system a DECnet Phase IV endnode on the Ethernet, beside
 TCP/IP on the same DELUA. Its address and name are in `/etc/decnet`
-(`29.152 PDPOS`), and other nodes' names are in `/etc/dnnodes`. Start it before
+(`63.152 PDPOS`), and other nodes' names are in `/etc/dnnodes`. Start it before
 `netd`, since it gives the card the DECnet address AA-00-04-00-98-74 and `netd`
 then uses it as well:
 
@@ -446,7 +446,7 @@ router from its hellos and sends it everything, except to nodes it hears directl
     ncp show known nodes          the node database
     ncp show known links          logical links
     ncp show known circuits
-    ncp define node 29.160 name NEWBIE     (root)
+    ncp define node 63.160 name NEWBIE     (root)
     ncp purge node NEWBIE
     loop cppnod count 10 length 300        through the other node's MIRROR
     dndir cppnod::                          files on another node, by its FAL
@@ -498,8 +498,8 @@ NFT tools through cppdecnet, copying text and binary files both ways.
 node (object 19), so `TELL PDPOS SHOW EXECUTOR` works. More importantly, it
 answers routers that ask their neighbours' names: cppdecnet with `node
 @neighbours` learns `PDPOS` without being told. Phase IV has no other way to
-spread a name. A node that does not ask still needs `29.152 PDPOS` in its own
-database (VMS: `NCP DEFINE NODE 29.152 NAME PDPOS`). The test router has
+spread a name. A node that does not ask still needs `63.152 PDPOS` in its own
+database (VMS: `NCP DEFINE NODE 63.152 NAME PDPOS`). The test router has
 only `@neighbours`, and must learn it.
 
 Phase IV only, as an endnode: no routing, and no Phase V.

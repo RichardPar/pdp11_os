@@ -1922,16 +1922,16 @@ def nml(con, api):
         r = subprocess.run([PNWNCP, '-s', api, *a], capture_output=True, text=True, timeout=60)
         return r.stdout + r.stderr
     for i in range(30):
-        out = ncp('show', 'node', '29.152')
+        out = ncp('show', 'node', '63.152')
         if 'PDPOS' in out:
             break
         time.sleep(2)
     check('nml: the router learned our name', 'PDPOS' in out, out)
-    out = ncp('tell', '29.152', 'show', 'executor')
-    check('nml: TELL 29.152 SHOW EXECUTOR', re.search(r'(?i)node = 29.152 \(PDPOS\)', out) and
+    out = ncp('tell', '63.152', 'show', 'executor')
+    check('nml: TELL 63.152 SHOW EXECUTOR', re.search(r'(?i)node = 63.152 \(PDPOS\)', out) and
           re.search(r'(?i)identification = pdp11_os', out), out)
     out = ncp('tell', 'pdpos', 'show', 'known', 'nodes')
-    check('nml: TELL PDPOS SHOW KNOWN NODES', re.search(r'29.152 \(PDPOS\)', out) and re.search(r'29.150 \(CPPNOD\)', out), out)
+    check('nml: TELL PDPOS SHOW KNOWN NODES', re.search(r'63.152 \(PDPOS\)', out) and re.search(r'63.150 \(CPPNOD\)', out), out)
     out = ncp('tell', 'pdpos', 'show', 'node', 'nosuch')
     check('nml: an unknown node', re.search(r'(?i)unrecognized component', out), out)
     out = ncp('tell', 'pdpos', 'show', 'known', 'circuits')
@@ -1987,8 +1987,8 @@ def dntest():
     threading.Thread(target=relay, args=(side, net, ('127.0.0.1', xuport)), daemon=True).start()
     nport = side.getsockname()[1]
     conf = f'{tmp}/router.conf'
-    open(conf, 'w').write(f'''routing 29.150 --type l1router
-node 29.150 CPPNOD
+    open(conf, 'w').write(f'''routing 63.150 --type l1router
+node 63.150 CPPNOD
 node @neighbours
 circuit eth-0 Ethernet udp:{rport}:127.0.0.1:{nport} --t3 5
 object --number 17 --name FAL --file {bin}/dnfal --argument {tmp}/fal --argument rw
@@ -2010,27 +2010,27 @@ api {tmp}/api.sock
         con.login('root', 'root')
         con.expect(rb'# $')
         con.cmd('modload /lib/xu.mod && dnetd && netd', '^$')
-        con.cmd('ifconfig | grep ether', r'ether aa:00:04:00:98:74')                 # netd follows
+        con.cmd('ifconfig | grep ether', r'ether aa:00:04:00:98:fc')                 # netd follows
         for i in range(20):
             out = con.cmd('ncp show executor')
-            if 'router = 29.150' in out:
+            if 'router = 63.150' in out:
                 break
             time.sleep(1)
-        check('the router is found', 'Designated router = 29.150 (CPPNOD), level 1' in out, out)
-        check('executor', 'Executor node = 29.152 (PDPOS)' in out and 'AA-00-04-00-98-74' in out, out)
+        check('the router is found', 'Designated router = 63.150 (CPPNOD), level 1' in out, out)
+        check('executor', 'Executor node = 63.152 (PDPOS)' in out and 'AA-00-04-00-98-FC' in out, out)
         con.cmd('loop cppnod', r'^Loop test to cppnod: 1 message of 40 bytes')
-        con.cmd('ncp loop node 29.150 count 10 length 300', r'10 messages of 300 bytes')
+        con.cmd('ncp loop node 63.150 count 10 length 300', r'10 messages of 300 bytes')
         con.cmd('loop cppnod length 1000', r'1 message of 1000 bytes')       # segmented both ways
-        con.cmd('loop 29.199', r'loop: 29.199: (node unreachable|timed out)', 90)
+        con.cmd('loop 63.199', r'loop: 63.199: (node unreachable|timed out)', 90)
         con.cmd('loop nosuch', r'loop: nosuch: unknown node')
         out = con.cmd('ncp show known nodes')
-        check('known nodes', re.search(r'29.150 +CPPNOD +designated router', out) and
-              re.search(r'29.152 +PDPOS +executor', out), out)
-        con.cmd('ncp define node 29.160 name testnd; ncp show node testnd; ncp purge node testnd; ncp show node testnd',
-                r'29.160 +TESTND(?s:.*)ncp: testnd: no such node')
+        check('known nodes', re.search(r'63.150 +CPPNOD +designated router', out) and
+              re.search(r'63.152 +PDPOS +executor', out), out)
+        con.cmd('ncp define node 63.160 name testnd; ncp show node testnd; ncp purge node testnd; ncp show node testnd',
+                r'63.160 +TESTND(?s:.*)ncp: testnd: no such node')
         con.cmd('ncp show known links', r'^Link +Remote')
         only = os.environ.get('DNONLY')     # one of these alone, when debugging
-        con.cmd('ncp show known circuits', r'ETH-0 +on +29.150 \(CPPNOD\)')
+        con.cmd('ncp show known circuits', r'ETH-0 +on +63.150 \(CPPNOD\)')
         if only in (None, 'nml'):
             nml(con, f'{tmp}/api.sock')
         if only in (None, 'dapfiles'):
@@ -2053,10 +2053,10 @@ api {tmp}/api.sock
         con.cmd(f'kill -9 {worker}')
         for i in range(30):
             out = con.cmd('ncp show executor')
-            if 'router = 29.150' in out:
+            if 'router = 63.150' in out:
                 break
             time.sleep(1)
-        check('dnetd is restarted and finds its router', 'Designated router = 29.150 (CPPNOD)' in out, out)
+        check('dnetd is restarted and finds its router', 'Designated router = 63.150 (CPPNOD)' in out, out)
         con.cmd('loop cppnod', r'^Loop test to cppnod: 1 message of 40 bytes')
     finally:
         router.terminate()
@@ -2065,7 +2065,7 @@ api {tmp}/api.sock
             shutil.copy(f'{tmp}/decnetd.log', os.environ['DNLOG'])
     # the other way: dnping, a node of its own, loops through our MIRROR
     time.sleep(1)
-    r = subprocess.run([f'{bin}/dnping', '-c', conf, '29.152', '5', '200'], capture_output=True, text=True,
+    r = subprocess.run([f'{bin}/dnping', '-c', conf, '63.152', '5', '200'], capture_output=True, text=True,
                        env=env, cwd=tmp, timeout=120)
     check('dnping loops through MIRROR', r.returncode == 0, r.stdout + r.stderr)
     con.cmd('ncp show known links', r'^Link')
