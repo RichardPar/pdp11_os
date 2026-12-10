@@ -458,6 +458,8 @@ def main():
     e.send('exit\r')
     e.expect(rb'login: ')
     con.cmd('user del -r alice', 'deleted alice and /home/alice')
+    con.cmd('ls /dev/null /dev/console', r'^/dev/null\r*\n/dev/console\r*\n$')   # files get no heading
+    con.cmd('ls /etc /home', r'(?s)^/etc:\r*\n.*\n/home:\r*\n')   # directories do
     con.cmd('dd if=/dev/zero of=/tmp/z bs=512 count=4; ls -l /tmp/z', r'4\+0 records out(?s:.*)2048 bytes copied(?s:.*) 2048 ')
     con.cmd('cat /tmp/z | tr -d "\\000" | wc', r'^ *0 +0 +0')                        # all zeros
     con.cmd('cp -v /tmp/z /tmp/z2; dd if=/tmp/z of=/tmp/z3 bs=512 skip=1 count=2; ls -l /tmp/z3', r'/tmp/z -> /tmp/z2(?s:.*)1024 bytes copied(?s:.*) 1024 ')
