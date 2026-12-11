@@ -19,6 +19,7 @@
 #include <sys/socket.h>
 #include <sys/dnreq.h>
 #include <netdnet/dn.h>
+#include <poll.h>
 
 static int is(const char *w, const char *full, int min)
 {
@@ -35,10 +36,93 @@ static char *addr(u16 a)
 	return b[i];
 }
 
+/* Names learned from network management, and the nodes the router told of. */
+#define NNAMES 64
+static struct { u16 node; u8 via; char name[7]; } known[NNAMES];
+static int nknown;
+
+static int slot(u16 a)
+{
+	int i;
+	for (i = 0; i < nknown; i++)
+		if (known[i].node == a)
+			return i;
+	if (nknown == NNAMES)
+		return -1;
+	memset(&known[i], 0, sizeof known[i]);
+	known[i].node = a;
+	return nknown++;
+}
+
+/* Ask a node's network management listener (object 19) a NICE read node,
+ * summary: of the executor (code 0) or the active nodes (-2).  The connect
+ * data is the NICE version, without which cppdecnet refuses.  Notes what is
+ * told in known[]. */
+static void nice_read(u16 a, int code)
+{
+	u8 req[5] = { 20, 0, code, 0, 0 };
+	struct optdata_dn od;
+	struct sockaddr_dn sa;
+	struct pollfd p;
+	u8 r[256];
+	int s, n, i, k, j;
+	u16 v;
+
+	if ((s = socket(AF_DECnet, SOCK_SEQPACKET, DNPROTO_NSP)) < 0)
+		return;
+	memset(&od, 0, sizeof od);
+	od.opt_optl = 3;
+	od.opt_data[0] = 4;
+	setsockopt(s, SOL_DECNET, DSO_CONDATA, &od, sizeof od);
+	memset(&sa, 0, sizeof sa);
+	sa.sdn_family = AF_DECnet;
+	sa.sdn_objnum = 19;
+	sa.sdn_add.a_len = 2;
+	sa.sdn_add.a_addr[0] = a;
+	sa.sdn_add.a_addr[1] = a >> 8;
+	p.fd = s;
+	p.events = POLLIN;
+	n = code ? 3 : 5;
+	if (!connect(s, (struct sockaddr *)&sa, sizeof sa) && write(s, req, n) == n)
+		while (poll(&p, 1, 5000) > 0 && (n = read(s, r, sizeof r)) >= 4) {
+			if (r[0] == 2)		/* more to come */
+				continue;
+			i = 4 + r[3];		/* past the status and its message */
+			if (r[0] != 1 || i + 3 > n)
+				break;		/* done, or refused */
+			v = r[i] | r[i + 1] << 8;
+			if (!(v >> 10))		/* VMS leaves out its own area */
+				v |= a & 0176000;
+			k = r[i + 2] & 0x7f;
+			if (k > 6 || i + 3 + k > n)
+				break;
+			if (v >> 10 == a >> 10 && (j = slot(v)) >= 0) {
+				if (k) {
+					memcpy(known[j].name, r + i + 3, k);
+					known[j].name[k] = 0;
+				}
+				if (code)
+					known[j].via = 1;
+			}
+			if (!code)
+				break;
+		}
+	close(s);
+}
+
+/* From /etc/dnnodes if it is there, then what has been learned, or else by
+ * asking the node. */
 static char *nodename(u16 a)
 {
 	struct nodeent *n = getnodebyaddr((char *)(u8[2]){ a, a >> 8 }, 2, AF_DECnet);
-	return n ? n->n_name : "";
+	int i;
+	if (n && !strchr(n->n_name, '.'))	/* not just its number */
+		return n->n_name;
+	for (i = 0; i < nknown; i++)
+		if (known[i].node == a && known[i].name[0])
+			return known[i].name;
+	nice_read(a, 0);
+	return (i = slot(a)) >= 0 ? known[i].name : "";
 }
 
 static void mac(const u8 *m)
@@ -77,33 +161,77 @@ static int executor(void)
 	return 0;
 }
 
+/* The nodes: this one and those on its Ethernet, which
+ * dnetd learns from the Ethernet, and then those named in /etc/dnnodes that
+ * have not been heard (a local alias file, not needed). */
+#define NSEEN (DN_MAXNODES + NNAMES)
+
 static int nodes(const char *only)
 {
 	char l[80], *n;
 	FILE *f;
 	struct dninfo d;
-	int shown = 0, i;
+	struct dnnode h[DN_MAXNODES];
+	u16 seen[NSEEN];
+	int shown = 0, i, k, nh = 0, ns = 0;
 	struct dn_naddr *a;
-	const char *files[2] = { "/etc/decnet", "/etc/dnnodes" };
 
 	if (dnet_info(&d) < 0)
 		d.addr = d.router = 0;
+	else if ((nh = dnet_nodes(h, DN_MAXNODES)) < 0)
+		nh = 0;
+	if (d.router)			/* who it can reach, and their names */
+		nice_read(d.router, -2);
 	printf("%-9s %-8s %s\n", "Node", "Name", "");
-	for (i = 0; i < 2; i++) {
-		if (!(f = fopen(files[i], "r")))
+	if (d.addr) {
+		seen[ns++] = d.addr;
+		if (!only || !strcasecmp(only, d.name) || !strcmp(only, addr(d.addr))) {
+			printf("%-9s %-8s %s\n", addr(d.addr), d.name, "executor");
+			shown++;
+		}
+	}
+	for (i = 0; i < nh; i++) {
+		seen[ns++] = h[i].node;
+		if (only && strcasecmp(only, nodename(h[i].node)) && strcmp(only, addr(h[i].node)))
 			continue;
+		printf("%-9s %-8s %s, heard %us ago\n", addr(h[i].node), nodename(h[i].node),
+		       h[i].router == 1 ? "designated router" : h[i].router ? "router" : "adjacent", h[i].age);
+		shown++;
+	}
+	/* those the router reaches that are not on this Ethernet */
+	for (i = 0; i < nknown; i++) {
+		u16 v = known[i].node;
+		char *nm;
+		if (!known[i].via)
+			continue;
+		for (k = 0; k < ns && seen[k] != v; k++)
+			;
+		if (k < ns)
+			continue;
+		if (ns < NSEEN)
+			seen[ns++] = v;
+		nm = nodename(v);
+		if (only && strcasecmp(only, nm) && strcmp(only, addr(v)))
+			continue;
+		printf("%-9s %-8s %s\n", addr(v), nm, "reachable through the router");
+		shown++;
+	}
+	if ((f = fopen("/etc/dnnodes", "r"))) {
 		while (fgets(l, sizeof l, f)) {
+			char *nm;
+			u16 v;
 			if (l[0] == '#' || !(n = strtok(l, " \t\n")) || !(a = dnet_addr(n)))
 				continue;
-			{
-				u16 v = a->a_addr[0] | a->a_addr[1] << 8;
-				char *nm = strtok(0, " \t\n");
-				if (!nm || (only && strcasecmp(only, nm) && strcmp(only, addr(v))))
-					continue;
-				printf("%-9s %-8s %s\n", addr(v), nm, v == d.addr ? "executor" :
-				       v == d.router ? "designated router" : "");
-				shown++;
-			}
+			v = a->a_addr[0] | a->a_addr[1] << 8;
+			nm = strtok(0, " \t\n");
+			if (!nm || (only && strcasecmp(only, nm) && strcmp(only, addr(v))))
+				continue;
+			for (k = 0; k < ns && seen[k] != v; k++)
+				;
+			if (k < ns)
+				continue;
+			printf("%-9s %-8s %s\n", addr(v), nm, "defined, not heard");
+			shown++;
 		}
 		fclose(f);
 	}

@@ -7,6 +7,7 @@
 #include <sys/socket.h>
 #include <sys/dnreq.h>
 #include <netdnet/dn.h>
+#include <poll.h>
 
 static struct dn_naddr na;
 static char nname[8];
@@ -67,10 +68,75 @@ static int lookup(const char *name, u16 addr)
 	return 0;
 }
 
+/* A name the files do not have: ask the designated router's network
+ * management listener (object 19) to read that node.  The address, or 0 if
+ * DECnet is not running, there is no router, or it does not know the name. */
+static u16 askrouter(const char *name)
+{
+	struct dninfo d;
+	struct optdata_dn od;
+	struct sockaddr_dn sa;
+	struct pollfd p;
+	u8 q[3 + 6], r[128];
+	int s, n, i, k, letters = 0;
+	u16 v = 0;
+
+	/* A node name, copied in upper case to the request.  No calls in this
+	 * loop: gcc 14 -mlra lost the string pointer across them. */
+	for (k = 0; name[k]; k++) {
+		u8 c = name[k];
+		if (k == 6)
+			return 0;
+		if (c >= 'a' && c <= 'z')
+			c -= 'a' - 'A';
+		if (c >= 'A' && c <= 'Z')
+			letters = 1;
+		else if (c < '0' || c > '9')
+			return 0;
+		q[3 + k] = c;
+	}
+	if (!letters || dnet_info(&d) < 0 || !d.router)
+		return 0;
+	if ((s = socket(AF_DECnet, SOCK_SEQPACKET, DNPROTO_NSP)) < 0)
+		return 0;
+	memset(&od, 0, sizeof od);
+	od.opt_optl = 3;
+	od.opt_data[0] = 4;		/* NICE version: cppdecnet insists */
+	setsockopt(s, SOL_DECNET, DSO_CONDATA, &od, sizeof od);
+	memset(&sa, 0, sizeof sa);
+	sa.sdn_family = AF_DECnet;
+	sa.sdn_objnum = 19;
+	sa.sdn_add.a_len = 2;
+	sa.sdn_add.a_addr[0] = d.router;
+	sa.sdn_add.a_addr[1] = d.router >> 8;
+	q[0] = 20;			/* read information */
+	q[1] = 0;			/* summary, of a node */
+	q[2] = k;			/* by name */
+	p.fd = s;
+	p.events = POLLIN;
+	if (!connect(s, (struct sockaddr *)&sa, sizeof sa) && write(s, q, 3 + k) == 3 + k)
+		while (poll(&p, 1, 5000) > 0 && (n = read(s, r, sizeof r)) >= 4) {
+			if (r[0] == 2)		/* more to come */
+				continue;
+			i = 4 + r[3];		/* past the status and its message */
+			if (r[0] != 1 || i + 3 + k > n || (r[i + 2] & 0x7f) != k ||
+			    strncasecmp((char *)r + i + 3, name, k))
+				break;
+			v = r[i] | r[i + 1] << 8;
+			if (!(v >> 10))		/* VMS leaves out its own area */
+				v |= d.router & 0176000;
+			memcpy(nname, q + 3, k);
+			nname[k] = 0;
+			break;
+		}
+	close(s);
+	return v;
+}
+
 struct dn_naddr *dnet_addr(const char *s)
 {
 	u16 a = numeric(s);
-	if (!a && !(a = lookup(s, 0)))
+	if (!a && !(a = lookup(s, 0)) && !(a = askrouter(s)))
 		return 0;
 	na.a_len = 2;
 	na.a_addr[0] = a;
@@ -107,6 +173,8 @@ static struct nodeent *entry(u16 a)
 struct nodeent *getnodebyname(const char *s)
 {
 	u16 a = lookup(s, 0);
+	if (!a)
+		a = askrouter(s);
 	return a ? entry(a) : 0;
 }
 
@@ -256,6 +324,22 @@ int dnet_info(struct dninfo *d)
 		*d = u.d;
 	close(fd);
 	return r < 0 ? -1 : 0;
+}
+
+int dnet_nodes(struct dnnode *l, int max)
+{
+	union { struct sockreq q; struct dnnode b[DN_MAXNODES]; } u;
+	int fd, r;
+	if ((fd = socket(AF_DECnet, SOCK_SEQPACKET, 0)) < 0)
+		return -1;
+	u.q.op = Q_NODES;
+	if ((r = sock(SOCK_ASK, fd, &u, 8, 0, sizeof u.b)) >= 0) {
+		if (r > max)
+			r = max;
+		memcpy(l, u.b, r * sizeof l[0]);
+	}
+	close(fd);
+	return r;
 }
 
 int dnet_links(struct dnlink *l, int max)
