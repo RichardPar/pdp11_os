@@ -56,36 +56,7 @@ static const u32 K[64] = {
 	0x19a4c116UL,0x1e376c08UL,0x2748774cUL,0x34b0bcb5UL,0x391c0cb3UL,0x4ed8aa4aUL,0x5b9cca4fUL,0x682e6ff3UL,
 	0x748f82eeUL,0x78a5636fUL,0x84c87814UL,0x8cc70208UL,0x90befffaUL,0xa4506cebUL,0xbef9a3f7UL,0xc67178f2UL,
 };
-#define R(x, n) ((x) >> (n) | (x) << (32 - (n)))
-
-static void block(u32 *h, const u8 *p)
-{
-	u32 w[16], s[8], t1, t2, x;
-	int i, j;
-	for (i = 0; i < 16; i++, p += 4)
-		w[i] = (u32)((u16)p[0] << 8 | p[1]) << 16 | ((u16)p[2] << 8 | p[3]);
-	for (i = 0; i < 8; i++)
-		s[i] = h[i];
-	for (i = 0; i < 64; i++) {
-		if (i >= 16) {
-			x = w[(i - 15) & 15];
-			t1 = R(x, 7) ^ R(x, 18) ^ x >> 3;
-			x = w[(i - 2) & 15];
-			t2 = R(x, 17) ^ R(x, 19) ^ x >> 10;
-			w[i & 15] += t1 + t2 + w[(i - 7) & 15];
-		}
-		x = s[4];
-		t1 = s[7] + (R(x, 6) ^ R(x, 11) ^ R(x, 25)) + ((x & s[5]) ^ (~x & s[6])) + K[i] + w[i & 15];
-		x = s[0];
-		t2 = (R(x, 2) ^ R(x, 13) ^ R(x, 22)) + ((x & s[1]) ^ (x & s[2]) ^ (s[1] & s[2]));
-		for (j = 7; j > 0; j--)
-			s[j] = s[j - 1];
-		s[4] += t1;
-		s[0] = t1 + t2;
-	}
-	for (i = 0; i < 8; i++)
-		h[i] += s[i];
-}
+void sha256block(u32 *h, const u8 *block, const u32 *K);	/* sha256.s */
 
 /* Single-block message: n <= 55. */
 static void sha(u8 *out, const u8 *m, int n)
@@ -101,7 +72,7 @@ static void sha(u8 *out, const u8 *m, int n)
 	b[n] = 0200;
 	b[62] = n >> 5;
 	b[63] = n << 3;
-	block(h, b);
+	sha256block(h, b, K);
 	for (i = 0; i < 8; i++) {
 		out[i * 4] = h[i] >> 24;
 		out[i * 4 + 1] = h[i] >> 16;
