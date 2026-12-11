@@ -33,6 +33,8 @@ needs no check.
 Stopping the machine any other way leaves them marked, and the next boot runs
 .I fsck
 on the root.
+To start the system again without the console, use
+.IR reboot (8).
 .SS "Booting from an RL pack"
 The system boots from an RL01 (5 MB) or RL02 (10 MB) pack as well, with no
 RP06 fitted.
@@ -41,4 +43,4 @@ be mounted.
 .SH FILES
 /etc/init, /etc/rc, /etc/ttys
 .SH "SEE ALSO"
-init(8), halt(8), fsck(8), rc(5)
+init(8), halt(8), reboot(8), fsck(8), rc(5)

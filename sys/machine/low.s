@@ -265,6 +265,30 @@ _cpuhalt:
 	halt
 	br	_cpuhalt
 
+/* void cpuboot(u16 click, u16 dev): move the 7 KB loader staged at click to
+ * 0140000, over the kernel's own memory, turn the MMU off, reset the bus and
+ * enter the loader with r0 = dev.  This code is low in kernel I space, which
+ * is mapped one to one and is not overwritten; no memory but the two windows
+ * is used once they are set.  Called at priority 7. */
+	.globl	_cpuboot
+_cpuboot:
+	mov	2(sp), r4
+	mov	4(sp), r5
+3:	tstb	*$0177564		/* let the console finish */
+	bpl	3b
+	mov	r4, *$0172360		/* kernel D page 0: the staged copy */
+	mov	$01400, *$0172362	/* page 1: 0140000 */
+	clr	r0
+	mov	$020000, r1
+	mov	$3584, r2
+1:	mov	(r0)+, (r1)+
+	sob	r2, 1b
+	clr	*$0177572
+	clr	*$0172516
+	reset				/* stop any device still at work */
+	mov	r5, r0
+	jmp	*$0140000
+
 /* void ufetch6(u16 *dst, u16 va): six words of the user's D space, read with
  * mfpd.  Only for addresses known to be mapped (the stack page), and only
  * while the previous mode is still the user's, which it is on entry to a

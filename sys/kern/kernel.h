@@ -141,6 +141,7 @@ void swtch(u16 *save, u16 sp, u16 kdsa6);
 void trapret(void);
 void cpuwait(void);
 void cpuhalt(void);
+void cpuboot(u16 click, u16 dev);	/* start the loader staged at click */
 /* mem.c */
 u32 kpa(const void *);
 void pcopy(u32 dst, u32 src, u32 n);

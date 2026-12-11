@@ -27,7 +27,7 @@ int nice(int inc);
 int waitnb(int *status);
 int modload(const char *), modunload(void), getmod(struct modinfo *);
 int getdf(int disk, struct dfree *);
-int halt(void);
+int halt(void), reboot(void);
 long ktime(void);			/* time() */
 int ssig(int, unsigned);
 int kpoll(struct pollfd *, unsigned n, long ms);	/* ms -1: for ever */
