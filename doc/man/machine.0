@@ -32,11 +32,11 @@ RK11 + RK05	17777400	vector 220, rk0 to rk7
 DEUNA/DELUA	17774510	vector 120, with the network module
 .TE
 .PP
-The line clock must run at the mains frequency of the machine, 50 or 60
-Hz; see
-.I LINE_HZ
-in
-.IR build (8).
+The line clock runs at the mains frequency of the machine, 50 or 60 Hz.
+The kernel takes it to be 60 Hz at boot;
+.IR dnetd (8)
+finds a 50 Hz one from a DECnet router's hellos (see
+.IR build (8)).
 Seconds, alarms and sleeps are counted in its interrupts.
 .SS "Memory layout"
 A user program has up to 64 KB of text (instruction space) and 56 KB of data,

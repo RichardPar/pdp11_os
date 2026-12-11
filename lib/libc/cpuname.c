@@ -1,6 +1,12 @@
 #include <libc.h>
 
 /* The name of the CPU, as the kernel identified it (b: at least 16 bytes). */
+int linehz(void)
+{
+	struct machinfo m;
+	return machinfo(&m) < 0 ? 60 : m.hz;
+}
+
 char *cpuname(const struct machinfo *m, char *b)
 {
 	strcpy(b, "PDP-11");

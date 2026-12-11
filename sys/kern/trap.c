@@ -12,7 +12,7 @@ static u8 slice;		/* ticks into the scheduling slice */
 void trap(struct frame *);
 
 /**
- * @brief The KW11-L line clock interrupt, HZ times a second.
+ * @brief The KW11-L line clock interrupt, mach.hz times a second.
  *
  * Drives timed polls, CPU accounting, the 100 ms scheduling slice, the
  * one-second housekeeping (now, alarms, DZ11 polling) and the pri bump for
@@ -32,7 +32,7 @@ void clock(struct frame *f)
 	}
 	if (cur && f->ps & 0140000)
 		cur->ticks++;
-	if (++slice >= HZ / 10) {	/* a tenth of a second each */
+	if ((slice += 10) >= mach.hz) {	/* a tenth of a second each */
 		slice = 0;
 		resched = 1;
 		/* Those kept waiting come back up, or one that pri 0
@@ -43,8 +43,8 @@ void clock(struct frame *f)
 		if (cur && f->ps & 0140000 && cur->pri < 3)
 			cur->pri++;	/* it used its whole slice */
 	}
-	/* counted apart: ticks wraps at a number HZ does not divide */
-	if (++subsec == HZ) {
+	/* counted apart: ticks wraps at a number hz does not divide */
+	if (++subsec >= mach.hz) {
 		subsec = 0;
 		now++;
 		uptime++;
