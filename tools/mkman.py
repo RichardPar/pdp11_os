@@ -13,7 +13,7 @@ DATE = sys.argv[2] if len(sys.argv) > 2 else ''
 
 # Commands that belong to the maintainer's section.
 ADMIN = set('''mount umount mkfs fsck init getty login netd telnetd httpd dnetd nmld ctermd
-fald modload modunload lsmod ether ifconfig halt user dnmount'''.split())
+fald modload modunload lsmod ether ifconfig halt reboot user dnmount'''.split())
 TITLES = {0: 'Introduction', 1: 'Commands', 2: 'System calls', 3: 'Library',
           4: 'Special files', 5: 'File formats', 6: 'Games', 8: 'System maintenance'}
 GAMES = set('blackjack g2048 hangman life snake wump'.split())
@@ -204,7 +204,7 @@ DESC = {
     'more': 'show a file a screen at a time', 'nc': 'connect to a TCP or UDP port',
     'ncp': 'DECnet network control', 'ntpdate': 'set the date from an NTP server',
     'passwd': 'change a password', 'ping': 'send ICMP echo requests',
-    'ps': 'show process status', 'pwd': 'print the working directory',
+    'reboot': 'stop the system and start it again', 'ps': 'show process status', 'pwd': 'print the working directory',
     'rm': 'remove files', 'sethost': 'log in to another DECnet node over CTERM',
     'sh': 'command interpreter', 'sleep': 'suspend execution for an interval',
     'sort': 'sort lines', 'su': 'become another user', 'sync': 'write the disk buffers',

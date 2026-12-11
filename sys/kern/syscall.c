@@ -959,9 +959,9 @@ static long s_getmod(u16 *a)
 	return err ? err : copyout(a[0], &m, sizeof m);
 }
 
-static long s_halt(u16 *a)
+/* Stop every process but this one and put the disks away. */
+static int stop(void)
 {
-	(void)a;
 	if (cur->euid)
 		return -EPERM;
 	if (halting)
@@ -975,10 +975,50 @@ static long s_halt(u16 *a)
 	rlwait();
 	rkwait();
 	tuwait();
+	return 0;
+}
+
+static void __attribute__((noreturn)) halted(void)
+{
 	spl(0340);
 	printf("\nsystem halted\n");
 	for (;;)
 		cpuhalt();
+}
+
+static long s_halt(u16 *a)
+{
+	int err = stop();
+	(void)a;
+	if (err)
+		return err;
+	halted();
+}
+
+/* Read the second-stage loader (blocks 1-14) off the boot disk again and
+ * start it, as the boot block did: no ROM is needed. */
+static long s_reboot(u16 *a)
+{
+	struct buf *b;
+	u16 click, i;
+	int err = stop();
+
+	(void)a;
+	if (err)
+		return err;
+	if (!(click = memalloc(14 * (BLK / 64))))
+		halted();
+	for (i = 0; i < 14; i++) {
+		b = bread(rootdev, (u32)(i + 1) - FSBASE);
+		if (badbuf(b))
+			halted();
+		pcopy(CPA(click) + (u32)i * BLK, CPA(b->click), BLK);
+		brelse(b);
+	}
+	printf("\nrebooting\n");
+	spl(0340);
+	cpuboot(click, rootdev);
+	halted();
 }
 
 static long (*const sysent[NSYSCALL])(u16 *) = {
@@ -991,7 +1031,7 @@ static long (*const sysent[NSYSCALL])(u16 *) = {
 	s_getmem, s_mount, s_umount, s_getmnt,
 	s_execve, s_getdf, s_modload, s_modunload, s_getmod,
 	s_kpoll, s_fcntl, s_sock, s_clock, s_machinfo, s_rfsmount, s_nice,
-	s_waitnb, s_sethz,
+	s_waitnb, s_sethz, s_reboot,
 };
 
 void syscall(struct frame *f)

@@ -9,7 +9,7 @@ failure. Commands marked *(root)* refuse other users or need root's files.
 | [The shell](#the-shell) | `sh` and its builtins |
 | [Files and directories](#files-and-directories) | `ls cat cp mv ln rm mkdir rmdir chmod chown pwd find more` |
 | [Text](#text) | `echo grep sort uniq head tail cut tr wc expr test [` |
-| [Processes and the system](#processes-and-the-system) | `ps kill nice nohup sleep date sysinfo mem who whoami id env sync halt` |
+| [Processes and the system](#processes-and-the-system) | `ps kill nice nohup sleep date sysinfo mem who whoami id env sync halt reboot` |
 | [Users and logins](#users-and-logins) | `user passwd su edit config login getty init` |
 | [Disks](#disks) | `mount umount df dd mkfs fsck resizefs tu58d` |
 | [Network hardware](#network-hardware) | `modload modunload lsmod ether` |
@@ -36,7 +36,7 @@ Alphabetically: [`[`](#test), [`basic`](#basic), [`cat`](#cat), [`cctest`](#test
 [`modunload`](#modload-modunload-lsmod), [`more`](#more),
 [`mount`](#mount), [`mv`](#cp-mv), [`nc`](#nc), [`ncp`](#ncp),
 [`netd`](#netd), [`nice`](#nice), [`nohup`](#nohup), [`ntpdate`](#ntpdate), [`passwd`](#passwd), [`ping`](#ping),
-[`ps`](#ps), [`pwd`](#pwd), [`resizefs`](#resizefs), [`rm`](#rm), [`rmdir`](#mkdir-rmdir),
+[`ps`](#ps), [`pwd`](#pwd), [`reboot`](#reboot), [`resizefs`](#resizefs), [`rm`](#rm), [`rmdir`](#mkdir-rmdir),
 [`serseq`](#test-programs), [`sethost`](#sethost), [`sh`](#the-shell), [`sleep`](#sleep), [`sort`](#sort),
 [`stress`](#test-programs), [`su`](#su), [`sync`](#sync),
 [`sysinfo`](#sysinfo), [`tail`](#head-tail), [`telnetd`](#telnetd), [`httpd`](#httpd),
@@ -290,6 +290,11 @@ Write delayed disk writes now. The system also does it every 30 seconds.
 `halt` *(root)*
 Stop every other process, flush and mark the disks clean, and halt the CPU.
 In simh, then type `quit`. Always halt before stopping the simulator.
+
+### reboot
+`reboot` *(root)*
+Shut down as `halt` does, then load the system again from the disk it booted
+from. No boot ROM or console command is needed.
 
 ## Users and logins
 

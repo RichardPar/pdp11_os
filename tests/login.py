@@ -519,6 +519,15 @@ def main():
         con.cmd('df | head -3', r'1470347')
         con.cmd('resizefs /dev/root', r'busy')
 
+    con.cmd('echo kept > /etc/rebooted', r'^$')
+    con.send('reboot\r')                              # loads itself again from the disk
+    out = con.expect(rb'(?s)rebooting.*?pdp11_os.*?(?=login: )', 120).group(0)
+    check('reboot comes back to login with the disks clean', b'fsck' not in out and b'stray' not in out,
+          out.decode(errors='replace'))
+    con.login('root', 'root')
+    con.expect(rb'# $')
+    con.cmd('cat /etc/rebooted; rm /etc/rebooted', r'^kept')
+
     con.send('halt\r')
     con.expect(rb'system halted')
     time.sleep(0.5)
