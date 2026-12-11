@@ -33,11 +33,12 @@ static u16 numeric(const char *s)
 /* Look through the files: by name, or by address if name is 0. */
 static int lookup(const char *name, u16 addr)
 {
-	static const char *const files[] = { "/etc/decnet", "/etc/dnnodes" };
+	/* dnauto: this node, when /etc/decnet says AUTO */
+	static const char *const files[] = { "/etc/decnet", "/etc/dnauto", "/etc/dnnodes" };
 	char l[64], *n, *e;
 	int f, i, k;
 	u16 a;
-	for (i = 0; i < 2; i++) {
+	for (i = 0; i < 3; i++) {
 		if ((f = open(files[i], O_RDONLY)) < 0)
 			continue;
 		while (fdgetline(f, l, sizeof l) >= 0) {

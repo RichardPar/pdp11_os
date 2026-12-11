@@ -558,6 +558,10 @@ optional local names for other nodes, one `area.node NAME` a line, and starts
 empty. A command given a name looks in these files and then asks the designated
 router.
 
+With `AUTO` for the address (`AUTO PDPOS`, or `AUTO`), `dnetd` gets it from a
+MOP load server (cppdecnet's MOP AUTOCONFIG), keeps it in `/etc/dnauto` and
+renews it while it runs.
+
 ### dnetd
 `dnetd [-f]` *(root)*
 DECnet Phase IV, as an endnode. It gives the card the address

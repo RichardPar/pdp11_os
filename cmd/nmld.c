@@ -8,7 +8,7 @@
  *
  * dnetd starts it.  It answers READ NODE (EXECUTOR, KNOWN, ACTIVE,
  * ADJACENT or SIGNIFICANT NODES, or one node by address or name) from
- * /etc/decnet and /etc/dnnodes, as ncp shows them; anything else is an
+ * /etc/decnet (or /etc/dnauto) and /etc/dnnodes, as ncp shows them; anything else is an
  * unrecognized function.  Nothing can be changed.  -f stays in the
  * foreground. */
 #include <libc.h>
@@ -81,20 +81,21 @@ static void node(u16 a, const char *name)
  * (by address, or by name when name is not 0).  How many were sent. */
 static int nodes(int all, u16 want, const char *name)
 {
-	static const char *const files[] = { "/etc/decnet", "/etc/dnnodes" };
+	static const char *const files[] = { "/etc/decnet", "/etc/dnauto", "/etc/dnnodes" };
 	char l[80], *s, *nm;
 	struct dn_naddr *a;
 	FILE *f;
 	int i, pass, sent = 0;
 	u16 v;
 	for (pass = 0; pass < 2; pass++)	/* the executor, then the rest */
-		for (i = 0; i < 2; i++) {
+		for (i = 0; i < 3; i++) {
 			if (!(f = fopen(files[i], "r")))
 				continue;
 			while (fgets(l, sizeof l, f)) {
 				if (l[0] == '#' || !(s = strtok(l, " \t\n")) || !(nm = strtok(0, " \t\n")))
 					continue;
-				if (!(a = dnet_addr(s)))
+				/* (not AUTO, which would be looked up as a name) */
+				if (!isdigit((unsigned char)*s) || !(a = dnet_addr(s)))
 					continue;
 				v = a->a_addr[0] | a->a_addr[1] << 8;
 				if ((v == di.addr) != !pass)
