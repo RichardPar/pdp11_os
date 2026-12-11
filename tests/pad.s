@@ -2,4 +2,4 @@
  * and the kernel well beyond 56 KB in all, text and data.  The text may not
  * pass 57344 bytes, so this cannot be more than the room the real kernel leaves. */
 	.text
-	.space	2048
+	.space	512

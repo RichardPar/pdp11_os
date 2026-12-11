@@ -1968,7 +1968,9 @@ def nml(con, api):
     out = ncp('tell', '63.152', 'show', 'executor')
     check('nml: TELL 63.152 SHOW EXECUTOR', re.search(r'(?i)node = 63.152 \(PDPOS\)', out) and
           re.search(r'(?i)identification = pdp11_os', out), out)
+    con.cmd('ncp define node 63.150 name cppnod', '^$')          # a local name, for it to list
     out = ncp('tell', 'pdpos', 'show', 'known', 'nodes')
+    con.cmd('ncp purge node cppnod', '^$')
     check('nml: TELL PDPOS SHOW KNOWN NODES', re.search(r'63.152 \(PDPOS\)', out) and re.search(r'63.150 \(CPPNOD\)', out), out)
     out = ncp('tell', 'pdpos', 'show', 'node', 'nosuch')
     check('nml: an unknown node', re.search(r'(?i)unrecognized component', out), out)
