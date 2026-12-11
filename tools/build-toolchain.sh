@@ -24,7 +24,8 @@ for p in "binutils binutils-$BINUTILS" "gcc/gcc-$GCC gcc-$GCC"; do
 	[ -d "../src/$2" ] || tar xf "$2.tar.xz" -C ../src
 done
 # GCC miscompiles long comparisons, 32-bit multiply, some right shifts and
-# long loads through their own destination.  A tree with an older version of
+# long loads through their own destination, and LRA can address a spill slot at
+# the wrong stack offset around a call.  A tree with an older version of
 # the patch is replaced.
 PATCH=$TOP/tools/patches/gcc-$GCC-pdp11-codegen.patch
 STAMP=$WORK/src/gcc-$GCC/.codegen-patched
