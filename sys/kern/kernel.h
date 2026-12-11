@@ -34,13 +34,14 @@
 #define FSBASE 256	/* disk block of filesystem block 0 */
 #define FSB(dev) (ISTU(dev) ? 0 : FSBASE)	/* a cartridge's is its first block: tapes
 					   from other systems are read as they are */
+/* The rate the KW11-L interrupts at, the mains frequency, is mach.hz: this at
+ * boot, and sethz() changes it (dnetd does, if a router's hellos say so). */
 #ifndef LINE_HZ
-#define LINE_HZ 60	/* mains frequency; the KW11-L interrupts at it */
+#define LINE_HZ 60
 #endif
 #if LINE_HZ != 50 && LINE_HZ != 60
 #error LINE_HZ must be 50 or 60
 #endif
-#define HZ LINE_HZ
 
 #define USTACK 0160000u	/* user stack page, 8 KB */
 #define USTKSZ 8192u

@@ -255,7 +255,8 @@ static long s_kpoll(u16 *a)
 		return -EFAULT;
 	if (ms > 1000000000L)
 		ms = 1000000000L;
-	left = ms < 0 ? ~0UL : ((u32)ms * 3 + 49) / 50;	/* ticks */
+	left = ms < 0 ? ~0UL : mach.hz == 50 ? ((u32)ms + 19) / 20 :
+		((u32)ms * 3 + 49) / 50;			/* ticks */
 	for (;;) {
 		s = spl(0340);
 		for (mask = cnt = i = 0; i < n; i++) {
@@ -307,7 +308,7 @@ static long s_clock(u16 *a)
 	spl(s);
 	if (a[0] > CLOCK_MONOTONIC)
 		return -EINVAL;
-	t.tv_nsec = (long)tk * (1000000000L / HZ);
+	t.tv_nsec = (long)tk * (mach.hz == 50 ? 20000000L : 16666666L);
 	return copyout(a[1], &t, sizeof t);
 }
 
@@ -653,6 +654,18 @@ static long s_stime(u16 *a)
 	return 0;
 }
 
+static long s_sethz(u16 *a)
+{
+	if (cur->euid)
+		return -EPERM;
+	if (a[0] != 50 && a[0] != 60)
+		return -EINVAL;
+	if (a[0] != mach.hz)
+		printf("\nclock: the line clock is %u Hz\n", a[0]);
+	mach.hz = a[0];
+	return 0;
+}
+
 static long s_getpid(u16 *a) { (void)a; return cur->pid; }
 static long s_getppid(u16 *a) { (void)a; return cur->ppid; }
 static long s_getuid(u16 *a) { (void)a; return cur->uid; }
@@ -978,7 +991,7 @@ static long (*const sysent[NSYSCALL])(u16 *) = {
 	s_getmem, s_mount, s_umount, s_getmnt,
 	s_execve, s_getdf, s_modload, s_modunload, s_getmod,
 	s_kpoll, s_fcntl, s_sock, s_clock, s_machinfo, s_rfsmount, s_nice,
-	s_waitnb,
+	s_waitnb, s_sethz,
 };
 
 void syscall(struct frame *f)

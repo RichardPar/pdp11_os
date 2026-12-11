@@ -18,6 +18,7 @@
 /* system calls of this system */
 int execv(const char *, char *const *);	/* passes environ */
 int stime(long);
+int sethz(int), linehz(void);				/* the line clock's rate: 50 or 60 */
 int gtty(int), stty(int, int);
 int getproc(int, struct pinfo *), getmem(struct minfo *), machinfo(struct machinfo *);
 int mount(const char *dev, const char *dir), umount(int unit), getmnt(int unit, struct mnt *);

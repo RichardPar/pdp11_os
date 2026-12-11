@@ -166,7 +166,7 @@ static void values(void)
 		b[0] = 0;
 		if (j < nproc) {
 			struct pinfo *p = &tab[j];
-			unsigned long s = p->ticks / 60;
+			unsigned long s = p->ticks / linehz();
 			if (!getpwuid(p->uid, &pw))
 				sprintf(pw.name, "%u", p->uid);
 			memcpy(name, p->comm, DIRSIZ), name[DIRSIZ] = 0;

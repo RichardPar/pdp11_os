@@ -55,7 +55,7 @@ static void survey(u16 top)
 		mach.kl += probe((u16 *)(0176470 + (i << 3)));
 	mach.nproc = NPROC;
 	mach.npty = NPTY;
-	mach.hz = HZ;
+	mach.hz = LINE_HZ;
 }
 
 /**

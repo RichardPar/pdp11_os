@@ -44,7 +44,10 @@ make run-rl01	root on an RL01
 .SS "Line frequency"
 The kernel counts seconds in line clock interrupts, so it must know the
 frequency of the clock: 60 Hz by default.
-For a 50 Hz machine build with
+On a DECnet with a router,
+.IR dnetd (8)
+times the router's hellos and corrects it, so one build does for both.
+A 50 Hz machine without one is built with
 .PP
 .nf
 	make LINE_HZ=50

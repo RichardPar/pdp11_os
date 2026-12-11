@@ -20,6 +20,9 @@
  * on the Ethernet gives it (MOP AUTOCONFIG, as cppdecnet has).  The answer is
  * kept in /etc/dnauto, in the same form, and renewed while dnetd runs.
  *
+ * The designated router's hellos also say how far apart they are, which tells
+ * whether the line clock is the 50 or 60 Hz the kernel takes it to be.
+ *
  * dnetd [-f]: -f stays in the foreground. */
 #include <libc.h>
 #include <ctype.h>
@@ -588,6 +591,36 @@ static void route(u16 node, const u8 *p, u16 n, int rqr)
 	ethsend(dst, h, 21 + n);
 }
 
+/* The line clock's rate, by a hello every timer seconds from the same router.
+ * Our milliseconds are ticks taken to be at the kernel's rate, so a wrong rate
+ * shows as a gap 6/5 or 5/6 of the right one.  Changed only when three gaps
+ * running say so: a lost, late or extra hello starts again. */
+static void timeclock(u16 router, u16 timer)
+{
+	static u16 from;
+	static u32 last;
+	static u8 votes;
+	struct machinfo m;
+	u32 t;
+	u16 hz = 0, same = router == from;
+	t = same && machinfo(&m) >= 0 ? (nowms - last) * m.hz / (timer * 100L) : 0;
+	from = router;
+	last = nowms;
+	if (t >= 480 && t <= 520)
+		hz = 50;
+	else if (t >= 576 && t <= 624)
+		hz = 60;
+	if (!hz || hz == m.hz) {
+		votes = 0;
+		return;
+	}
+	if (++votes < 3)
+		return;
+	votes = 0;
+	from = 0;		/* the gap under way has both rates in it */
+	sethz(hz);
+}
+
 static void routerhello(const u8 *src, u8 *p, u16 n)
 {
 	u16 addr, timer;
@@ -616,6 +649,7 @@ static void routerhello(const u8 *src, u8 *p, u16 n)
 	rt.prio = prio;
 	rt.timer = timer ? timer : HELLO;
 	rt.heard = nowms;
+	timeclock(addr, rt.timer);
 }
 
 static void ethinput(void)

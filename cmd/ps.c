@@ -56,7 +56,7 @@ int main(int argc, char **argv)
 			if (!getpwuid(last, &pw))
 				strcpy(pw.name, "?");
 		}
-		s = p->ticks / 60;
+		s = p->ticks / linehz();
 		printf("%5u %5u %-8s %-7s %c %3u %4lu:%02lu ", p->pid, p->ppid, pw.name,
 		       tty(p->tty), " RSZN"[p->state & 7], p->kbytes, s / 60, s % 60);
 		if (l)

@@ -491,9 +491,11 @@ DESCRIPTION
        │                                           the network module  │
        └───────────────────────────────────────────────────────────────┘
 
-       The  line  clock must run at the mains frequency of the
-       machine, 50 or 60 Hz; see LINE_HZ  in  build(8).   Sec‐
-       onds, alarms and sleeps are counted in its interrupts.
+       The  line  clock runs at the mains frequency of the ma‐
+       chine, 50 or 60 Hz.  The kernel takes it to be 60 Hz at
+       boot; dnetd(8) finds a 50 Hz one from a DECnet router's
+       hellos (see build(8)).  Seconds, alarms and sleeps  are
+       counted in its interrupts.
 
    Memory layout
        A  user  program  has  up to 64 KB of text (instruction
@@ -984,6 +986,13 @@ DESCRIPTION
        gets  it  from a MOP load server (cppdecnet's MOP AUTO‐
        CONFIG), keeps it in /etc/dnauto and renews it while it
        runs.
+
+       The kernel takes the KW11-L line clock  to  be  60  Hz.
+       dnetd  times  the  designated  router's  hellos, and if
+       three gaps running show it is  50  Hz  (or  60  again),
+       tells the kernel, which says so on the console. sysinfo
+       shows  the  rate  in  use. Time lost before then is not
+       made up: set the clock afterwards.
 
 PDP-11 OS                        December 2026                       DECNET(1)
 ───────────────────────────────────────────────────────────────
@@ -3703,7 +3712,9 @@ DESCRIPTION
    Line frequency
        The  kernel counts seconds in line clock interrupts, so
        it must know the frequency of the clock: 60 Hz  by  de‐
-       fault.  For a 50 Hz machine build with
+       fault.   On  a DECnet with a router, dnetd(8) times the
+       router's hellos and corrects it, so one build does  for
+       both.  A 50 Hz machine without one is built with
 
             make LINE_HZ=50
 

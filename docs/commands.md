@@ -562,6 +562,11 @@ With `AUTO` for the address (`AUTO PDPOS`, or `AUTO`), `dnetd` gets it from a
 MOP load server (cppdecnet's MOP AUTOCONFIG), keeps it in `/etc/dnauto` and
 renews it while it runs.
 
+The kernel takes the KW11-L line clock to be 60 Hz. `dnetd` times the
+designated router's hellos, and if three gaps running show it is 50 Hz (or 60
+again), tells the kernel, which says so on the console. `sysinfo` shows the
+rate in use. Time lost before then is not made up: set the clock afterwards.
+
 ### dnetd
 `dnetd [-f]` *(root)*
 DECnet Phase IV, as an endnode. It gives the card the address

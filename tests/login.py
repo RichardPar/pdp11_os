@@ -80,6 +80,8 @@ if '--ra' in sys.argv:        # MSCP drives: an RA81, an RA92 (bigger than a Sab
     ini = ini.replace('boot rp0', f'set rq enabled\nset rq {"rqdx3" if "--q22" in sys.argv else "uda50"}\nset rq0 ra81\nattach -n rq0 {tmp}/ra0.dsk\nset rq1 ra92\nattach -n rq1 {tmp}/ra1.dsk\nset rq2 rd54\nattach -n rq2 {tmp}/ra2.dsk\nset rq2 locked\nset rq3 ra81\nboot rp0')
 if '--tcp' in sys.argv:       # it times retransmission; simh's idling stalls the clock
     ini = ini.replace('set cpu idle', 'set cpu noidle')
+if '--clk50' in sys.argv:     # with --decnet: 50 Hz mains, which dnetd is to find
+    ini = ini.replace('set cpu idle', 'set cpu idle\nset clk 50hz')
 if '--grow' in sys.argv:      # the RA81-sized image on an RA92: init's resizefs grows it
     ini = ini.replace('set rq0 ra81', 'set rq0 ra92')
 if '--q22' in sys.argv:       # a Q-bus machine: no Unibus map, no size register, an RQDX3
@@ -2134,6 +2136,9 @@ api {tmp}/api.sock
             time.sleep(1)
         check('the router is found', 'Designated router = 63.150 (CPPNOD), level 1' in out, out)
         check('executor', 'Executor node = 63.152 (PDPOS)' in out and 'AA-00-04-00-98-FC' in out, out)
+        if '--clk50' in sys.argv:     # the kernel starts at 60: three hellos put it right
+            con.expect(rb'clock: the line clock is 50 Hz', 60)
+            check('a 50 Hz line clock is found from the hellos', True)
         con.cmd('loop cppnod', r'^Loop test to cppnod: 1 message of 40 bytes')
         con.cmd('ncp loop node 63.150 count 10 length 300', r'10 messages of 300 bytes')
         con.cmd('loop cppnod length 1000', r'1 message of 1000 bytes')       # segmented both ways
@@ -2160,6 +2165,15 @@ api {tmp}/api.sock
         if only in (None, 'fald'):
             fald(con, f'{tmp}/api.sock', tmp)
         out = con.cmd('ncp show executor')
+        hz = 50 if '--clk50' in sys.argv else 60
+        con.cmd('sysinfo | grep clock', rf'KW11-L line clock, {hz} Hz')
+        took = []                   # simh's clock may be off at first, while it calibrates
+        while len(took) < 6 and not (took and 19 < took[-1] < 22):
+            t = time.time()
+            con.cmd('sleep 20')
+            took.append(time.time() - t)
+        check('20 seconds take 20 seconds', 19 < took[-1] < 22, took)
+        con.cmd('sysinfo | grep clock', rf'KW11-L line clock, {hz} Hz')
         check('nothing dropped or resent', re.search(r'resent 0 times, dropped 0', out), out)
         # dnetd watches its worker: kill the worker and it comes back, finds the router and answers
         ps = con.cmd('ps')

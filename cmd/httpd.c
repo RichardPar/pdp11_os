@@ -261,7 +261,7 @@ static void status(int head)
 	}
 	for (i = 0; i < np; i++) {
 		struct pinfo *p = &tab[i];
-		unsigned long s = p->ticks / 60;
+		unsigned long s = p->ticks / linehz();
 		char c[DIRSIZ + 1];
 		if (!getpwuid(p->uid, &pw))
 			sprintf(pw.name, "%u", p->uid);

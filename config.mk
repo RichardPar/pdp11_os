@@ -19,8 +19,9 @@ COMMON   := $(CPUFLAGS) -Os -mlra -std=gnu11 -ffreestanding -fno-builtin -fno-co
             -fno-jump-tables -fno-tree-loop-distribute-patterns \
             -fno-delete-null-pointer-checks -fno-strict-aliasing -Wall -Wextra \
             -I$(TOP)/include
-# Line frequency of the mains the KW11-L line clock follows: 50 or 60.  The
-# kernel's seconds are counted in its interrupts, so this must match the
-# machine (in simh: set clk 50Hz).
+# Line frequency of the mains the KW11-L line clock follows, as the kernel
+# takes it at boot: 50 or 60.  Its seconds are counted in the clock's
+# interrupts.  On a DECnet with a router, dnetd finds a wrong one by timing
+# the hellos and corrects it, so one build does for both.
 LINE_HZ ?= 60
 KCFLAGS  := $(COMMON) -DLINE_HZ=$(LINE_HZ) -I$(TOP)/sys

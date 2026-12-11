@@ -60,4 +60,5 @@
 #define SYS_rfsmount 59	/* (dir, from): the server's channel */
 #define SYS_nice 60	/* (inc): returns the new value, 0 to 7 */
 #define SYS_waitnb 61	/* (int *status): wait() that returns 0 at once if no child has exited */
-#define NSYSCALL 62
+#define SYS_sethz 62	/* (hz): the line clock's rate, 50 or 60 (root) */
+#define NSYSCALL 63
