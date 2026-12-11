@@ -9,6 +9,7 @@
  * with -l and -b) is taken over by it.  Changes take effect at the next boot. */
 #include <game.h>
 #include <ctype.h>
+#include <strings.h>
 
 enum { E_ETH, E_MODE, E_IP, E_MASK, E_GW, E_DNS, E_NETD, E_TELNETD, E_HTTPD,
        E_DNETD, E_DNADDR, E_DNNAME,
@@ -259,7 +260,7 @@ static void load(void)
 	def(E_TELNETD, "telnetd", "on|off", "off", 0, 0, "logins over the network");
 	def(E_HTTPD, "httpd", "on|off", "off", 0, 0, "the web server");
 	def(E_DNETD, "dnetd", "on|off", "off", 1, 0, "DECnet; needs an Ethernet driver");
-	def(E_DNADDR, "Address", 0, "", 1, V_DNADDR, "area.node: area 1-63, node 1-1023, as 63.152");
+	def(E_DNADDR, "Address", 0, "", 1, V_DNADDR, "area.node as 63.152, or AUTO: ask a MOP load server for it");
 	def(E_DNNAME, "Node name", 0, "", 1, V_DNNAME, "1-6 letters and digits, with a letter, as PDPOS");
 	for (i = 0; i < NPORT; i++)
 		def(E_CON + i, pname[i], i ? "getty|off|tu58" : "getty", "off", 2, 0,
@@ -300,6 +301,7 @@ static int dnok(const char *s)
 		n = n * 10 + *s - '0', n = n > 9999 ? 9999 : n;
 	return !*s && a >= 1 && a <= 63 && n >= 1 && n <= 1023;
 }
+static int isauto(const char *s) { return !strcasecmp(s, "AUTO"); }
 static int nameok(const char *s)
 {
 	int i, al = 0;
@@ -316,7 +318,7 @@ static int valid(int i)
 	switch (r[i].check) {
 	case V_IP: return ipok(v);
 	case V_IPOPT: return !*v || ipok(v);
-	case V_DNADDR: return !*v || dnok(v);
+	case V_DNADDR: return !*v || isauto(v) || dnok(v);
 	case V_DNNAME: return !*v || nameok(v);
 	case V_BAUD: return atol(v) >= 300 && atol(v) <= 38400;
 	}
@@ -342,7 +344,7 @@ static const char *problem(int *where)
 	if ((on(E_TELNETD) || on(E_HTTPD)) && !on(E_NETD))
 		return "telnetd and httpd need netd";
 	*where = E_DNADDR;
-	if (on(E_DNETD) && (!*r[E_DNADDR].v || !*r[E_DNNAME].v))
+	if (on(E_DNETD) && (!*r[E_DNADDR].v || (!*r[E_DNNAME].v && !isauto(r[E_DNADDR].v))))
 		return "dnetd needs a DECnet address and a node name";
 	for (i = 0; i < NPORT; i++)
 		tu += !strcmp(r[E_CON + i].v, "tu58");
@@ -480,7 +482,10 @@ static int save(void)
 	if (*r[E_DNADDR].v) {
 		for (i = 0; r[E_DNNAME].v[i]; i++)
 			r[E_DNNAME].v[i] = toupper((unsigned char)r[E_DNNAME].v[i]);
-		snprintf(dn, sizeof dn, "%s %s", r[E_DNADDR].v, r[E_DNNAME].v);
+		if (isauto(r[E_DNADDR].v))
+			strcpy(r[E_DNADDR].v, "AUTO");
+		snprintf(dn, sizeof dn, "%s%s%s", r[E_DNADDR].v, *r[E_DNNAME].v ? " " : "",
+			 r[E_DNNAME].v);
 		v[0] = dn;
 		if (edit_data("/etc/decnet", v, 1, "# This node's DECnet address and name, for dnetd: area.node NAME\n") < 0)
 			return -1;

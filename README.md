@@ -495,6 +495,26 @@ used this way until it is defined (`ncp define node`); an address such as
 To be another node, change `/etc/decnet` to your own address and name; the
 card's address follows from it. `dnetd` has MIRROR (object 25) built in, so
 other nodes can loop test this one.
+
+### The address from a server: AUTO
+
+Put `AUTO` where the address goes in `/etc/decnet` (`AUTO PDPOS`, or just
+`AUTO`), and `dnetd` asks for one by MOP load before it starts: cppdecnet's MOP
+AUTOCONFIG (built with `make MOPAUTO=yes`, `--mop` on its Ethernet circuit, and
+turned on with an address range on its web MOP tab). A name in `/etc/decnet`
+wins over one the server gives. The answer is kept in `/etc/dnauto`:
+
+- At the next start `dnetd` asks to renew that address, and the server keeps
+  the node where it was.
+- While running it renews the lease, at least every five minutes. If the server
+  gives another address, `dnetd` restarts with it, which drops open links.
+- With no server to be heard it keeps the address in `/etc/dnauto` until that
+  expires. With none, `dnetd` goes into the background and asks every half
+  minute; DECnet starts when it is answered.
+
+The expiry is compared with this machine's clock, so set it (`date`, or
+`ntpdate`) if leases are short.
+
 For simh, the DELUA must be on a network with DECnet on it: a bridge (`make
 bridge`), a TAP, or simh's UDP transport to another simulator or a router such
 as PyDECnet or cppdecnet. simh's NAT carries only IP.

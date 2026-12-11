@@ -1,2 +1,3 @@
 # This node's DECnet address and name, for dnetd: area.node NAME
+# or AUTO NAME, for the address from a MOP load server (MOP AUTOCONFIG).
 63.152 PDPOS

@@ -16,6 +16,10 @@
  * /etc/decnet holds this node's address and name ("63.152 PDPOS").  The
  * card takes the DECnet address AA-00-04-00-xx-xx; netd follows.
  *
+ * With AUTO for the address ("AUTO PDPOS", or just "AUTO") a MOP load server
+ * on the Ethernet gives it (MOP AUTOCONFIG, as cppdecnet has).  The answer is
+ * kept in /etc/dnauto, in the same form, and renewed while dnetd runs.
+ *
  * dnetd [-f]: -f stays in the foreground. */
 #include <libc.h>
 #include <ctype.h>
@@ -184,13 +188,14 @@ static void macof(u8 *m, u16 node)
 	m[5] = node >> 8;
 }
 
-static void ethsend(const u8 *dst, const u8 *p, u16 n)
+/* A frame of protocol 60-xx, with its length word. */
+static void sendframe(u8 proto, const u8 *dst, const u8 *p, u16 n)
 {
 	u16 len = 16 + n;
 	memcpy(txf, dst, 6);
 	memcpy(txf + 6, mymac, 6);
 	txf[12] = 0x60;
-	txf[13] = 0x03;
+	txf[13] = proto;
 	put16(txf + 14, n);
 	memcpy(txf + 16, p, n);
 	if (len < 60) {
@@ -199,6 +204,271 @@ static void ethsend(const u8 *dst, const u8 *p, u16 n)
 	}
 	if (write(eth, txf, len) > 0)
 		info.tx++;
+}
+
+static void ethsend(const u8 *dst, const u8 *p, u16 n)
+{
+	sendframe(0x03, dst, p, n);
+}
+
+/* ---- MOP AUTOCONFIG ----
+ *
+ * The program CONFIG_xxxx is asked for by MOP load (60-01), xxxx being our
+ * address in hex, or FFFF for none: first of the load assistance multicast,
+ * then of the server that volunteers, whose one memory load is a text file:
+ * ADDRESS, EXPIRES, SERVER, and perhaps NAME and CHANGED.  To renew an
+ * address the request must come from that address's AA-00-04-00 MAC. */
+
+#define LEASE "/etc/dnauto"
+#define MOP_LOAD 0		/* memory load with transfer address */
+#define MOP_VOLUNTEER 3
+#define MOP_PROGRAM 8		/* request program */
+#define MOP_ACK 10		/* request memory load */
+
+static const u8 loadservers[6] = { 0xab, 0, 0, 1, 0, 0 };
+static u8 autoaddr;		/* /etc/decnet says AUTO */
+static char confname[7];	/* the name it gives, which wins */
+static u16 lease;		/* the address in LEASE, or 0 */
+static long expires;		/* when it runs out; 0 never */
+static u8 mstate;		/* 1: looking for a server; 2: asked one */
+static u8 mserver[6];
+static u32 mdue;		/* when to renew */
+static char given[64];		/* what to tell about the last answer */
+
+/* "area.node" at s: the address, or 0.  end: what follows. */
+static u16 addrof(const char *s, char **end)
+{
+	char *p, *e;
+	unsigned a, n;
+	a = strtoul(s, &p, 10);
+	if (*p != '.')
+		return 0;
+	n = strtoul(p + 1, &e, 10);
+	if (e == p + 1 || !a || a > 63 || !n || n > 1023)
+		return 0;
+	if (end)
+		*end = e;
+	return a << 10 | n;
+}
+
+static void setname(char *to, const char *s)
+{
+	int i;
+	while (*s == ' ' || *s == '\t')
+		s++;
+	for (i = 0; i < 6 && isalnum((u8)s[i]); i++)
+		to[i] = toupper((u8)s[i]);
+	memset(to + i, 0, 7 - i);
+}
+
+static void loadlease(void)
+{
+	char b[80], *e;
+	u16 a;
+	int f;
+	lease = 0;
+	expires = 0;
+	if ((f = open(LEASE, O_RDONLY)) < 0)
+		return;
+	while (fdgetline(f, b, sizeof b) >= 0) {
+		if (!strncmp(b, "# expires ", 10))
+			expires = atol(b + 10);
+		else if (b[0] != '#' && (a = addrof(b, &e))) {
+			lease = a;
+			setname(myname, e);
+		}
+	}
+	close(f);
+	if (confname[0])
+		memcpy(myname, confname, 7);
+}
+
+static void savelease(void)
+{
+	char b[160];
+	int f, n;
+	n = snprintf(b, sizeof b, "# From MOP AUTOCONFIG, written by dnetd: this node's address and name.\n"
+		     "%u.%u %s\n# expires %ld\n", lease >> 10, lease & 1023, myname, expires);
+	if ((f = open(LEASE, O_WRONLY | O_CREAT | O_TRUNC, 0644)) < 0 || write(f, b, n) != n)
+		say("cannot write " LEASE ": ", strerror(errno));
+	if (f >= 0)
+		close(f);
+}
+
+static void mopask(const u8 *dst)
+{
+	static const char hex[] = "0123456789ABCDEF";
+	u8 m[17];
+	u16 a = lease ? lease : 0xffff;
+	int i;
+	m[0] = MOP_PROGRAM;
+	m[1] = 0;		/* device */
+	m[2] = 1;		/* MOP format */
+	m[3] = 3;		/* a management image */
+	m[4] = 11;
+	memcpy(m + 5, "CONFIG_", 7);
+	for (i = 0; i < 4; i++)
+		m[12 + i] = hex[a >> (12 - 4 * i) & 15];
+	m[16] = 0;		/* processor */
+	sendframe(0x01, dst, m, sizeof m);
+}
+
+/* "2026-12-18T21:00:00Z", or NEVER (0). */
+static long expiry(char *s)
+{
+	struct tm t;
+	int v[6], i;
+	if (!strncmp(s, "NEVER", 5))
+		return 0;
+	for (i = 0; i < 6; i++) {
+		v[i] = strtoul(s, &s, 10);
+		if (*s)
+			s++;
+	}
+	memset(&t, 0, sizeof t);
+	t.tm_year = v[0] - 1900;
+	t.tm_mon = v[1] - 1;
+	t.tm_mday = v[2];
+	t.tm_hour = v[3];
+	t.tm_min = v[4];
+	t.tm_sec = v[5];
+	return timegm(&t);
+}
+
+/* The file: 1 if it gave an address, now in lease, and it is saved. */
+static int mopfile(const u8 *d, u16 n)
+{
+	char text[200], name[7], from[20], *s, *e;
+	long until = 0;
+	u16 a = 0;
+	if (n >= sizeof text)
+		n = sizeof text - 1;
+	memcpy(text, d, n);
+	text[n] = 0;
+	name[0] = from[0] = 0;
+	for (s = text; *s; s = e) {
+		for (e = s; *e && *e != '\r' && *e != '\n'; e++)
+			;
+		while (*e == '\r' || *e == '\n')
+			*e++ = 0;
+		if (!strncmp(s, "ADDRESS ", 8))
+			a = addrof(s + 8, 0);
+		else if (!strncmp(s, "NAME ", 5))
+			setname(name, s + 5);
+		else if (!strncmp(s, "EXPIRES ", 8))
+			until = expiry(s + 8);
+		else if (!strncmp(s, "SERVER ", 7))
+			snprintf(from, sizeof from, "%s", s + 7);
+	}
+	if (!a)
+		return 0;
+	lease = a;
+	expires = until;
+	memcpy(myname, confname[0] ? confname : name, 7);
+	snprintf(given, sizeof given, "%u.%u %s, from %s", a >> 10, a & 1023, myname, from);
+	savelease();
+	return 1;
+}
+
+/* A frame while a request is out: 1 when the address has come. */
+static int mopinput(int n)
+{
+	static const u8 got[3] = { MOP_ACK, 1, 0 };
+	u8 *p = frame + 16;
+	u16 len;
+	if (!mstate || n < 17 || frame[12] != 0x60 || frame[13] != 0x01 || memcmp(frame, mymac, 6))
+		return 0;
+	len = get16(frame + 14);
+	if (!len || len > (u16)(n - 16))
+		return 0;
+	if (mstate == 1 && p[0] == MOP_VOLUNTEER) {
+		memcpy(mserver, frame + 6, 6);
+		mstate = 2;
+		mopask(mserver);
+	} else if (mstate == 2 && p[0] == MOP_LOAD && len >= 10 && !p[1] && !memcmp(frame + 6, mserver, 6)) {
+		sendframe(0x01, mserver, got, sizeof got);
+		if (mopfile(p + 6, len - 10)) {	/* less the transfer address */
+			mstate = 0;
+			return 1;
+		}
+	}
+	return 0;
+}
+
+/* Ask for an address, with the card as the request needs it: as the address
+ * we had, to renew it, or its own. */
+static int mopget(int tries)
+{
+	struct pollfd p;
+	struct modinfo mi;
+	u8 m[6];
+	u32 until;
+	int n, got = 0;
+	if ((eth = open("/dev/eth0", O_RDWR | O_NONBLOCK)) < 0) {
+		say("/dev/eth0: ", strerror(errno));
+		return -1;
+	}
+	memset(m, 0, 6);
+	if (lease)
+		macof(m, lease);
+	if (fcntl(eth, F_SETMAC, m) < 0 || getmod(&mi) < 0) {
+		say("cannot set the card's address: ", strerror(errno));
+		close(eth);
+		return -1;
+	}
+	memcpy(mymac, mi.mac, 6);
+	p.fd = eth;
+	p.events = POLLIN;
+	while (!got && tries-- > 0) {
+		mstate = 1;
+		mopask(loadservers);
+		until = clock_ms() + 2000;
+		while (!got && (long)(until - clock_ms()) > 0) {
+			kpoll(&p, 1, 200L);
+			while (!got && (n = read(eth, frame, sizeof frame)) > 0)
+				got = mopinput(n);
+		}
+	}
+	mstate = 0;
+	close(eth);
+	return got ? 0 : -1;
+}
+
+/* This node's address, for AUTO: from a load server, or, with none to be
+ * heard, the one we had if it has not run out. */
+static int configure(int tries)
+{
+	loadlease();
+	if (!mopget(tries))
+		say("address ", given);
+	else if (lease && (!expires || expires > time(0)))
+		say("no load server answered: keeping the address in " LEASE, 0);
+	else
+		return -1;
+	me = lease;
+	return 0;
+}
+
+/* Renew half way to the expiry, but at least every five minutes: the expiry
+ * is by the server's clock, and ours may not have been set to match. */
+static void renewlater(void)
+{
+	long s = (expires - time(0)) / 2;
+	if (s > 300)
+		s = 300;
+	if (s < 30)
+		s = 30;
+	mdue = nowms + s * 1000;
+}
+
+/* An answer to a renewal.  Another address: start again as that one. */
+static void renewed(void)
+{
+	if (lease != me) {
+		say("the address has changed to ", given);
+		_exit(0);		/* the watching process restarts us */
+	}
+	renewlater();
 }
 
 static void hello(void)
@@ -354,6 +624,10 @@ static void ethinput(void)
 	u16 len, k, src, dst;
 	u8 *p;
 	while ((n = read(eth, frame, sizeof frame)) > 0) {
+		if (mopinput(n)) {
+			renewed();
+			continue;
+		}
 		if (n < 17 || frame[12] != 0x60 || frame[13] != 0x03)
 			continue;	/* not the routing layer's */
 		if (memcmp(frame, mymac, 6) && memcmp(frame, allendnodes, 6) &&
@@ -1145,6 +1419,11 @@ static void timers(void)
 	int k, i;
 	if ((long)(nowms - nexthello) >= 0)
 		hello();
+	if (autoaddr && expires && (long)(nowms - mdue) >= 0) {
+		mstate = 1;
+		mopask(loadservers);
+		mdue = nowms + 30000L;	/* again, if nothing comes */
+	}
 	if (rt.addr && nowms - rt.heard > 3L * rt.timer * 1000) {
 		rt.addr = 0;		/* the router has gone */
 		hello();
@@ -1572,27 +1851,23 @@ static void service(int k)
 
 static int readconf(void)
 {
-	char b[64], *p, *e;
+	char b[64], *e;
 	int f;
-	unsigned a, n;
 	if ((f = open("/etc/decnet", O_RDONLY)) < 0)
 		return -1;
 	while (fdgetline(f, b, sizeof b) >= 0) {
 		if (b[0] == '#' || !b[0])
 			continue;
-		a = strtoul(b, &p, 10);
-		if (*p != '.')
-			break;
-		n = strtoul(p + 1, &e, 10);
-		if (e == p + 1 || !a || a > 63 || !n || n > 1023)
-			break;
-		me = a << 10 | n;
-		while (*e == ' ' || *e == '\t')
-			e++;
-		strncpy(myname, e, 6);
-		for (p = myname; *p; p++)
-			*p = toupper((u8)*p);
 		close(f);
+		if (toupper((u8)b[0]) == 'A' && toupper((u8)b[1]) == 'U' && toupper((u8)b[2]) == 'T' &&
+		    toupper((u8)b[3]) == 'O' && (!b[4] || isspace((u8)b[4]))) {
+			autoaddr = 1;
+			setname(confname, b + 4);
+			return 0;
+		}
+		if (!(me = addrof(b, &e)))
+			return -1;
+		setname(myname, e);
 		return 0;
 	}
 	close(f);
@@ -1634,6 +1909,8 @@ static void work(void)
 		L[k].ra = -1;
 	nowms = clock_ms();
 	nextaddr = (u16)(nowms ^ getpid());
+	if (autoaddr)
+		renewlater();
 	hello();
 	/* NML, so other nodes can ask this one its name: in a grandchild, as
 	 * it needs this loop running to bind. */
@@ -1682,17 +1959,37 @@ static void stopall(int sig)
 
 int main(int argc, char **argv)
 {
-	int n, st;
+	int n, st, have = 1, fg = argc >= 2 && !strcmp(argv[1], "-f");
+	struct dninfo d;
 
 	if (readconf() < 0) {
-		say("/etc/decnet must give this node's address and name, as 63.152 PDPOS", 0);
+		say("/etc/decnet must give this node's address and name, as 63.152 PDPOS or AUTO PDPOS", 0);
 		return 1;
 	}
-	macof(mymac, me);
-	if (startcard() < 0)
-		return 1;
-	if (argc >= 2 && !strcmp(argv[1], "-f")) {
+	if (autoaddr) {
+		/* Not under a running dnetd: asking changes the card's address. */
+		if (!dnet_info(&d)) {
+			say("already running", 0);
+			return 1;
+		}
+		if ((have = !configure(4)) == 0)
+			say("no MOP load server answered: still asking", 0);
+	} else
+		unlink(LEASE);		/* an old one would give a wrong name */
+	if (have) {
+		macof(mymac, me);
+		if (startcard() < 0)
+			return 1;
+	}
+	if (fg) {
 		signal(SIGPIPE, SIG_IGN);
+		if (!have) {
+			while (configure(1) < 0)
+				sleep(30);
+			macof(mymac, me);
+			if (startcard() < 0)
+				return 1;
+		}
 		work();
 	}
 	if ((n = fork()) != 0)
@@ -1708,9 +2005,17 @@ int main(int argc, char **argv)
 	signal(SIGPIPE, SIG_IGN);
 	signal(SIGTERM, stopall);
 	/* From here this process only watches: the work is in a child, and if
-	 * that dies (a fault, or killed) the card and the kernel channel are
-	 * closed, which tells every link's user, and it is started again. */
+	 * that dies (a fault, killed, or given another address) the card and the
+	 * kernel channel are closed, which tells every link's user, and it is
+	 * started again. */
 	for (;;) {
+		if (!have) {
+			while (autoaddr && configure(1) < 0)
+				sleep(30);
+			macof(mymac, me);
+			while (startcard() < 0)
+				sleep(3);
+		}
 		if ((worker = fork()) == 0) {
 			signal(SIGTERM, SIG_DFL);
 			work();
@@ -1720,8 +2025,7 @@ int main(int argc, char **argv)
 		if (worker > 0)
 			waitpid(worker, &st, 0);
 		worker = 0;
-		do
-			sleep(3);
-		while (startcard() < 0);
+		have = 0;
+		sleep(3);
 	}
 }

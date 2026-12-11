@@ -498,8 +498,12 @@ def main():
     con.cmd('cat /etc/rc', r'(?s)^# Run by init(?:.*)--- config.*modload /lib/xu\.mod && netd && telnetd && dnetd\r*\ntu58d -l /dev/ttyS3 -b 38400\r*\n# --- end config')
     con.send('config\r')                               # reads its own files back
     con.expect(rb'config - TCP/IP')
+    keys(TAB, DN, ENT, '\x7f' * 12, 'auto', ENT)       # the address from a MOP load server
+    keys(DN, ENT, '\x7f' * 12, ENT, 's')               # and no name of our own
+    con.expect(rb'saved; the changes take effect', 20)
     keys('q')
     con.expect(rb'# $', 20)
+    con.cmd('cat /etc/decnet', r'\nAUTO\r*\n$')
     con.cmd('ls /home; grep alice /etc/passwd /etc/shadow; ls /etc', r'^guest\r*\n(?![^$]*alice)(?![^$]*\.(new|old))')
     if rlroot and not rl01 and '--rlboot3' not in sys.argv:    # the RP06 in unit 0 is a pack like any other
         con.cmd('mkfs /dev/rp0', r'rp0: 340414 blocks', 120)
@@ -1991,6 +1995,82 @@ def sethost(con):
     con.cmd('echo the terminal is back to normal', r'^the terminal is back to normal\r*\n$')
     con.cmd('sethost nosuch', r'sethost: nosuch: unknown node')
 
+def dnauto(con, bin, conf, env):
+    """/etc/decnet says AUTO: cppdecnet's MOP AUTOCONFIG gives the address."""
+    state = f'{tmp}/state'
+    os.mkdir(state)
+    text = open(conf).read().replace(' --t3 5', ' --t3 5 --mop') + f'http --state {state}\n'
+    open(conf, 'w').write(text)
+    router = None
+
+    def serve(settings):                # (re)start the server, with new settings if given
+        nonlocal router
+        if router:
+            router.terminate()
+            router.wait()
+            router = None
+        if settings:
+            path = f'{state}/mop-autoconfig'
+            old = open(path).read() if os.path.exists(path) else ''
+            leases = [l for l in old.splitlines() if l.startswith('lease ')]
+            open(path, 'w').write('\n'.join([f'settings enabled {settings}'] + leases) + '\n')
+            log = open(f'{tmp}/decnetd-auto.log', 'a')
+            router = subprocess.Popen([f'{bin}/decnetd', '-L', 'debug', conf], stdout=log, stderr=log, env=env, cwd=tmp)
+            time.sleep(1)
+
+    def stop():
+        procs = [l.split() for l in con.cmd('ps').splitlines() if l.rstrip().endswith('dnetd')]
+        con.cmd('kill ' + [p for p in procs if p[1] == '1'][0][0])
+        time.sleep(2)
+
+    def until(what, want, secs):
+        for i in range(secs):
+            out = con.cmd(what)
+            if re.search(want, out):
+                return out
+            time.sleep(1)
+        raise AssertionError(f'{what}: no {want!r} in {out!r}')
+
+    def expiry():
+        return int(re.search(r'# expires (\d+)', con.cmd('cat /etc/dnauto')).group(1))
+
+    try:
+        serve('63.160-63.170 70')
+        stop()
+        con.cmd(time.strftime('date %Y%m%d%H%M%S', time.gmtime()), 'UTC')    # as the server's
+        con.cmd('echo AUTO pdpos > /etc/decnet')
+        con.cmd('dnetd', r'dnetd: address 63\.160 PDPOS, from 63\.150 CPPNOD', 30)
+        con.cmd('cat /etc/dnauto', r'\n63\.160 PDPOS\r*\n# expires \d+')
+        until('ifconfig | grep ether', r'ether aa:00:04:00:a0:fc', 20)      # netd follows
+        until('ncp show executor', r'63\.160 \(PDPOS\)(?s:.*)router = 63\.150', 20)
+        con.cmd('loop cppnod', r'^Loop test to cppnod: 1 message')
+        con.cmd('loop pdpos', r'^Loop test to pdpos: 1 message')          # its own name
+        con.cmd('dnetd', r'already running')
+        first = expiry()
+        time.sleep(45)
+        check('AUTO: the lease is renewed', expiry() > first, first)
+        serve('63.165-63.170 70')         # 63.160 no longer allowed: moved at the next renewal
+        until('cat /etc/dnauto', r'63\.165 PDPOS', 90)
+        until('ncp show executor', r'63\.165 \(PDPOS\)(?s:.*)router = 63\.150', 40)
+        con.cmd('loop cppnod', r'^Loop test to cppnod: 1 message')
+        serve('63.165-63.170 3600')
+        stop()
+        con.cmd('dnetd', r'dnetd: address 63\.165 PDPOS', 30)
+        serve(None)                       # no server: the address kept in the file
+        stop()
+        con.cmd('dnetd', r'keeping the address', 40)
+        until('ncp show executor', r'63\.165 \(PDPOS\)', 20)
+        stop()
+        con.cmd('rm /etc/dnauto; dnetd', r'no MOP load server answered: still asking', 40)
+        serve('63.165-63.170 3600')
+        until('ncp show executor', r'63\.16[5-9] \(PDPOS\)', 60)      # a new one, the old unknown
+        check('AUTO: asked until a server answered', True)
+        stop()                            # and a fixed address again
+        con.cmd('echo 63.152 PDPOS > /etc/decnet; dnetd; ls /etc/dnauto', r'/etc/dnauto: no such')
+        until('ncp show executor', r'63\.152 \(PDPOS\)', 20)
+    finally:
+        serve(None)
+
 def dntest():
     """DECnet: dnetd as an endnode, against cppdecnet's decnetd as the level 1
     router on the other end of the DELUA's UDP wire; then dnping loops back
@@ -2103,6 +2183,11 @@ api {tmp}/api.sock
                        env=env, cwd=tmp, timeout=120)
     check('dnping loops through MIRROR', r.returncode == 0, r.stdout + r.stderr)
     con.cmd('ncp show known links', r'^Link')
+    with open(f'{bin}/decnetd', 'rb') as f:
+        if b'mop-autoconfig' in f.read():
+            dnauto(con, bin, conf, env)
+        else:
+            print('skip  AUTO: this decnetd is built without MOPAUTO=yes (set CPPDECNET)')
     con.send('halt\r')
     con.expect(rb'system halted')
 

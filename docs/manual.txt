@@ -972,9 +972,18 @@ NAME
 
 DESCRIPTION
        Start  dnetd before netd, because it changes the card's
-       address: modload /lib/xu.mod &&  dnetd  &&  netd.  Node
-       names  are  in /etc/decnet (this node) and /etc/dnnodes
-       (the others), one area.node NAME a line.
+       address:  modload  /lib/xu.mod  &&   dnetd   &&   netd.
+       /etc/decnet  holds  this  node's address and name (only
+       routers in the same area are used). /etc/dnnodes  holds
+       optional  local  names  for  other nodes, one area.node
+       NAME a line, and starts empty. A command given  a  name
+       looks  in  these  files  and  then  asks the designated
+       router.
+
+       With AUTO for the address (AUTO PDPOS, or AUTO),  dnetd
+       gets  it  from a MOP load server (cppdecnet's MOP AUTO‐
+       CONFIG), keeps it in /etc/dnauto and renews it while it
+       runs.
 
 PDP-11 OS                        December 2026                       DECNET(1)
 ───────────────────────────────────────────────────────────────
@@ -1350,7 +1359,7 @@ NAME
 
 SYNOPSIS
        ncp show executor                       # this node, its router, counters
-       ncp show known nodes                    # the node database
+       ncp show known nodes                    # the nodes on the network, and their names
        ncp show node NAME                      # one node, by name or address
        ncp show known links                    # logical links in use
        ncp show known circuits                 # the Ethernet circuit and its router
@@ -1363,6 +1372,17 @@ DESCRIPTION
        for show, set for define and clear for purge. Words may
        be shortened to three letters: ncp sho kno nod.
 
+       show known nodes lists this node (executor); the  nodes
+       on its Ethernet (designated router, router or adjacent,
+       and  how  long since each was heard); the nodes in this
+       area that the router says are active but are not on the
+       Ethernet (reachable through the router, up to 64);  and
+       any  in  /etc/dnnodes  not  among  those  (defined, not
+       heard).  A  name  comes  from  /etc/dnnodes,  then  the
+       router,  then the node itself. A name only the node it‐
+       self gives is shown here, but a command cannot  use  it
+       until it is defined.
+
 PDP-11 OS                        December 2026                          NCP(1)
 ───────────────────────────────────────────────────────────────
 NICE(1)                     General Commands Manual                    NICE(1)
@@ -1374,11 +1394,11 @@ SYNOPSIS
        nice [-n inc] command [arg ...], nice
 
 DESCRIPTION
-       Run a command at a lower priority: inc (default  4)  is
-       added  to  the  process's nice value, which runs from 0
-       (normal) to 7. A process with a higher value only  runs
-       when  nothing with a lower one wants the CPU. Only root
-       may give a negative inc. With  no  command,  print  the
+       Run  a  command at a lower priority: inc (default 4) is
+       added to the process's nice value, which  runs  from  0
+       (normal)  to 7. A process with a higher value only runs
+       when nothing with a lower one wants the CPU. Only  root
+       may  give  a  negative  inc. With no command, print the
        current value. See nice(2).
 
 PDP-11 OS                        December 2026                         NICE(1)
@@ -1386,19 +1406,19 @@ PDP-11 OS                        December 2026                         NICE(1)
 NOHUP(1)                    General Commands Manual                   NOHUP(1)
 
 NAME
-       nohup  -  run  a command detached from the terminal, so
-       that it stays alive when the session  that  started  it
+       nohup - run a command detached from  the  terminal,  so
+       that  it  stays  alive when the session that started it
        ends
 
 SYNOPSIS
        nohup command [arg ...]
 
 DESCRIPTION
-       Run  a  command  detached from the terminal, so that it
-       stays alive when the session that started it  ends.  It
-       gets  a  session  of its own (no controlling terminal),
+       Run a command detached from the terminal,  so  that  it
+       stays  alive  when the session that started it ends. It
+       gets a session of its own  (no  controlling  terminal),
        ignores hangup, reads from /dev/null, and writes to no‐
-       hup.out in the current directory if its  output  was  a
+       hup.out  in  the  current directory if its output was a
        terminal. It does not wait: write nohup xdesk -d PNW::0
        & to get the prompt back. Stop it with kill.
 
@@ -1413,7 +1433,7 @@ SYNOPSIS
        ntpdate [-q] server[:port] (root to set)
 
 DESCRIPTION
-       Set  the  clock  from  an NTP server. -q only shows the
+       Set the clock from an NTP server.  -q  only  shows  the
        difference.
 
 PDP-11 OS                        December 2026                      NTPDATE(1)
@@ -1427,8 +1447,8 @@ SYNOPSIS
        passwd [name]
 
 DESCRIPTION
-       Change your password, asking for  the  old  one  first.
-       Root  may  change  anyone's  without  it. Passwords are
+       Change  your  password,  asking  for the old one first.
+       Root may change  anyone's  without  it.  Passwords  are
        salted, iterated SHA-256 in /etc/shadow.
 
 PDP-11 OS                        December 2026                       PASSWD(1)
@@ -1442,7 +1462,7 @@ SYNOPSIS
        ping [-c count] host
 
 DESCRIPTION
-       Send ICMP echo requests, one a second (default 4),  and
+       Send  ICMP echo requests, one a second (default 4), and
        report the replies.
 
 PDP-11 OS                        December 2026                         PING(1)
@@ -1456,12 +1476,12 @@ SYNOPSIS
        ps [-l] [-u user] [-t line]
 
 DESCRIPTION
-       Processes  in  pid  order: pid, parent, user, terminal,
-       state, memory in KB, CPU time and  command.  States:  R
+       Processes in pid order: pid,  parent,  user,  terminal,
+       state,  memory  in  KB, CPU time and command. States: R
        running, S sleeping, Z exited but not yet waited for, N
-       starting.  -l adds the process group and the text, data
-       and stack sizes. -u and -t choose  one  user's  or  one
-       terminal's  processes. Text is shared, so the KB column
+       starting. -l adds the process group and the text,  data
+       and  stack  sizes.  -u  and -t choose one user's or one
+       terminal's processes. Text is shared, so the KB  column
        summed overstates memory use.
 
 PDP-11 OS                        December 2026                           PS(1)
@@ -1486,11 +1506,11 @@ NAME
 
 DESCRIPTION
        These use the other node's file server (FAL, object 17)
-       through DAP, as VMS's DIRECTORY, TYPE and  COPY  do.  A
-       remote  file  is written NODE::file, or NODE"user pass‐
-       word"::file where the node wants an account.  Quote  it
-       from  the shell, which has its own ideas about ", *, [,
-       ] and ;. The file name is in  the  other  system's  own
+       through  DAP,  as  VMS's DIRECTORY, TYPE and COPY do. A
+       remote file is written NODE::file, or  NODE"user  pass‐
+       word"::file  where  the node wants an account. Quote it
+       from the shell, which has its own ideas about ", *,  [,
+       ]  and  ;.  The  file name is in the other system's own
        form:   'VAXXY"me   secret"::[ME]LOGIN.COM'   on   VMS,
        cppnod::sub/notes.txt on a Unix-like node. -t on any of
        them traces the DAP messages.
@@ -1506,17 +1526,17 @@ SYNOPSIS
        resizefs [-p] device (root)
 
 DESCRIPTION
-       Grow a filesystem to fill its disk. It works only on  a
-       new  filesystem made with room to grow: the MSCP image,
-       or mkfs on /dev/ra0-/dev/ra7, which keep a  reserve  in
-       the  bitmap (enough for 8 GB) and 49152 inodes. Others,
-       and a filesystem that already fills its disk, are  left
-       alone.  The  disk must be unused: an unmounted pack, or
+       Grow  a filesystem to fill its disk. It works only on a
+       new filesystem made with room to grow: the MSCP  image,
+       or  mkfs  on /dev/ra0-/dev/ra7, which keep a reserve in
+       the bitmap (enough for 8 GB) and 49152 inodes.  Others,
+       and  a filesystem that already fills its disk, are left
+       alone. The disk must be unused: an unmounted  pack,  or
        the root at boot, when only init and resizefs run. init
-       runs resizefs -p /dev/root at every boot, so  the  MSCP
-       image  grows  to fit its drive the first time it starts
-       (a Sabre 850 is twice an RA81); -p says nothing  unless
-       it  grows  something. Nothing moves, so it takes a sec‐
+       runs  resizefs  -p /dev/root at every boot, so the MSCP
+       image grows to fit its drive the first time  it  starts
+       (a  Sabre 850 is twice an RA81); -p says nothing unless
+       it grows something. Nothing moves, so it takes  a  sec‐
        ond. It cannot shrink a filesystem or add inodes.
 
 PDP-11 OS                        December 2026                     RESIZEFS(1)
@@ -1530,7 +1550,7 @@ SYNOPSIS
        rm [-rf] file...
 
 DESCRIPTION
-       Remove files. -r removes directories and everything  in
+       Remove  files. -r removes directories and everything in
        them, but never files on a disk mounted inside them. -f
        says nothing about missing files.
 
@@ -1548,11 +1568,11 @@ DESCRIPTION
        Log in to another node, as VMS's SET HOST does, through
        its command terminal (CTERM, object 42). The other node
        runs the session: this end reads lines as it asks, with
-       its  prompt,  echo  and  editing (DEL, ^U, ^W, ^R), and
-       shows what it writes. ^C, ^Y and ^O do what  the  other
+       its prompt, echo and editing (DEL,  ^U,  ^W,  ^R),  and
+       shows  what  it writes. ^C, ^Y and ^O do what the other
        node has set up for them. -t gives the terminal type to
-       report  (default  VT100); -d writes every CTERM message
-       to a file in hex. Ctrl-] q ends the session  from  this
+       report (default VT100); -d writes every  CTERM  message
+       to  a  file in hex. Ctrl-] q ends the session from this
        end; Ctrl-] twice sends a Ctrl-].
 
               sethost vaxxy
@@ -1571,17 +1591,17 @@ DESCRIPTION
        sh is the login shell and runs scripts: sh file [args],
        or a file that is executable.
 
-       An  executable  file that begins #!/path [argument] (63
-       characters at most) is run by  that  program,  whatever
+       An executable file that begins #!/path  [argument]  (63
+       characters  at  most)  is run by that program, whatever
        starts it.
 
        Syntax: pipelines a | b; redirection < file, > file, >>
-       file;  ;, & (background), &&, ||; 'single' and "double"
-       quotes and \; * and ? file name patterns;  #  comments;
+       file; ;, & (background), &&, ||; 'single' and  "double"
+       quotes  and  \; * and ? file name patterns; # comments;
        command substitution  cmd and $(cmd).
 
-       Variables:  NAME=value,  $NAME,  ${NAME}; $? (last sta‐
-       tus), $$  (the  shell's  pid),  $0-$9,  $#,  $*,  "$@".
+       Variables: NAME=value, $NAME, ${NAME};  $?  (last  sta‐
+       tus),  $$  (the  shell's  pid),  $0-$9,  $#,  $*, "$@".
        NAME=value command sets a variable for one command. Un‐
        quoted expansions are split into words.
 
@@ -1619,7 +1639,7 @@ DESCRIPTION
        . file      read commands from file in this shell
 
        read NAME...
-                   read  a  line; split it into the variables,
+                   read a line; split it into  the  variables,
                    the last takes the rest
 
        shift [n]   drop the first n arguments (default 1)
@@ -1630,14 +1650,14 @@ DESCRIPTION
        true, false, :
                    status 0, 1, 0
 
-       At a prompt the shell edits the  line  itself:  arrows,
-       Home/End,  ^A ^E ^B ^F, Up/Down (or ^P ^N) for the last
+       At  a  prompt  the shell edits the line itself: arrows,
+       Home/End, ^A ^E ^B ^F, Up/Down (or ^P ^N) for the  last
        16 lines, ^U and ^K to erase, ^L to redraw, Tab to com‐
-       plete a command or file name. ^D on an empty line  logs
+       plete  a command or file name. ^D on an empty line logs
        out.
 
-       Not  supported: functions, ( ) subshells, $(( )), [a-z]
-       patterns, 2>, here-documents and job control.  A  login
+       Not supported: functions, ( ) subshells, $(( )),  [a-z]
+       patterns,  2>,  here-documents and job control. A login
        shell reads ~/.profile.
 
 PDP-11 OS                        December 2026                           SH(1)
@@ -1663,8 +1683,8 @@ SYNOPSIS
 
 DESCRIPTION
        Sort lines. -r reverse, -n by number, -k N from the Nth
-       blank-separated  field  on,  -u keep one of each set of
-       equal lines. Input beyond 24 KB is sorted  in  runs  in
+       blank-separated field on, -u keep one of  each  set  of
+       equal  lines.  Input  beyond 24 KB is sorted in runs in
        /tmp and merged, up to about 240 KB.
 
 PDP-11 OS                        December 2026                         SORT(1)
@@ -1679,7 +1699,7 @@ SYNOPSIS
 
 DESCRIPTION
        Start a shell as user (default root), after their pass‐
-       word  unless you are root. It starts with a clean envi‐
+       word unless you are root. It starts with a clean  envi‐
        ronment and PATH.
 
 PDP-11 OS                        December 2026                           SU(1)
@@ -1693,7 +1713,7 @@ SYNOPSIS
        sync
 
 DESCRIPTION
-       Write delayed disk writes now. The system also does  it
+       Write  delayed disk writes now. The system also does it
        every 30 seconds.
 
 PDP-11 OS                        December 2026                         SYNC(1)
@@ -1710,9 +1730,9 @@ DESCRIPTION
        The CPU model (11/44, 11/53, 11/70, 11/73, 11/84, 11/93
        or 11/94, worked out at boot from the registers the ma‐
        chine has; a Q-bus KDJ11-B is an 11/83 or an 11/73B and
-       nothing  tells  those  apart,  so  it  is shown only as
+       nothing tells those apart,  so  it  is  shown  only  as
        "PDP-11"), the J-11 board and whether the bus is Unibus
-       or Q-bus, the floating-point unit  if  fitted,  memory,
+       or  Q-bus,  the  floating-point unit if fitted, memory,
        the disks and terminals found at boot, the network mod‐
        ule, the time and the uptime. The same model name is on
        the web status page and in xdesk.
@@ -1728,10 +1748,10 @@ SYNOPSIS
        test expression, [ expression ]
 
 DESCRIPTION
-       Status  0  if  true,  1  if false. Files: -e exists, -f
-       file, -d directory, -s not empty, -r  -w  -x  readable,
-       writable,  executable. Strings: -n, -z, =, !=. Numbers:
-       -eq -ne -lt -le -gt -ge. Combine with !, -a, -o  and  (
+       Status 0 if true, 1 if  false.  Files:  -e  exists,  -f
+       file,  -d  directory,  -s not empty, -r -w -x readable,
+       writable, executable. Strings: -n, -z, =, !=.  Numbers:
+       -eq  -ne  -lt -le -gt -ge. Combine with !, -a, -o and (
        ).
 
 PDP-11 OS                        December 2026                         TEST(1)
@@ -1742,19 +1762,19 @@ NAME
        test-programs - programs that test the system
 
 DESCRIPTION
-       stress  exercises  the kernel (fork, pipes, files, mem‐
+       stress exercises the kernel (fork, pipes,  files,  mem‐
        ory, faults) for the test suite. cctest checks the com‐
-       piler for the code-generation bugs that  tools/patches/
+       piler  for the code-generation bugs that tools/patches/
        fixes; its output must match the host build's.
 
        serseq send|recv line count [delay] tests a serial line
-       for  lost  characters.  send writes count bytes running
-       1, 2, ... 255, 0, 1; recv reads them and  reports  what
-       is  missing,  where,  and how the reading went in time.
+       for lost characters.  send writes count  bytes  running
+       1,  2,  ... 255, 0, 1; recv reads them and reports what
+       is missing, where, and how the reading  went  in  time.
        Start recv first. delay makes it wait that many seconds
-       before reading.  tools/serseq-linux.c  is  the  program
-       for  a  Linux  machine  at the other end; there the op‐
-       tional fourth argument is the speed, as in serseq  send
+       before  reading.   tools/serseq-linux.c  is the program
+       for a Linux machine at the other  end;  there  the  op‐
+       tional  fourth argument is the speed, as in serseq send
        /dev/ttyS1 10000 19200.
 
 PDP-11 OS                        December 2026                TEST-PROGRAMS(1)
@@ -1769,8 +1789,8 @@ SYNOPSIS
 
 DESCRIPTION
        Translate characters of set1 to those of set2, which is
-       padded  with  its last character. -d deletes characters
-       in set1, -s squeezes repeats. Sets may have ranges  a-z
+       padded with its last character. -d  deletes  characters
+       in  set1, -s squeezes repeats. Sets may have ranges a-z
        and \n, \t, \\, \ooo.
 
 PDP-11 OS                        December 2026                           TR(1)
@@ -1785,30 +1805,30 @@ SYNOPSIS
        tu58d [-n] [-b baud] [-l line] [-t] [-f image0 [image1]] (root)
 
 DESCRIPTION
-       Serve  the  TU58  cartridges /dev/tu0 and /dev/tu1 (512
+       Serve the TU58 cartridges /dev/tu0  and  /dev/tu1  (512
        blocks of 512 bytes each). It reads the kernel's trans‐
-       fer requests from /dev/tuctl and carries them out on  a
-       TU58  drive over a serial line, in RSP, the drive's own
-       protocol; the line is /dev/ttyS3 unless  -l  names  an‐
-       other.  With  -f it keeps the cartridges in image files
-       instead. Take the line out of /etc/ttys first  (or  let
-       config  do  it  and  start tu58d from /etc/rc): nothing
-       starts it for you and nothing restarts it if  it  dies.
-       It  goes  into  the background unless -n; -t traces the
+       fer  requests from /dev/tuctl and carries them out on a
+       TU58 drive over a serial line, in RSP, the drive's  own
+       protocol;  the  line  is /dev/ttyS3 unless -l names an‐
+       other. With -f it keeps the cartridges in  image  files
+       instead.  Take  the line out of /etc/ttys first (or let
+       config do it and start  tu58d  from  /etc/rc):  nothing
+       starts  it  for you and nothing restarts it if it dies.
+       It goes into the background unless -n;  -t  traces  the
        packets.
 
-       -b (default 38400) does not set the speed of the  line:
-       that  is  set by the drive's switch and the interface's
-       jumpers (the KL11 has no speed register and the  kernel
-       does  not  program  a  DZ11's).   It only says how long
-       tu58d waits  for  the  drive.  A  real  drive  needs  a
-       KL11/DL11  line,  since  a  DZ11  stops  at 19200 baud;
+       -b  (default 38400) does not set the speed of the line:
+       that is set by the drive's switch and  the  interface's
+       jumpers  (the KL11 has no speed register and the kernel
+       does not program a DZ11's).   It  only  says  how  long
+       tu58d  waits  for  the  drive.  A  real  drive  needs a
+       KL11/DL11 line, since  a  DZ11  stops  at  19200  baud;
        simh's KL11 receives only about 60 characters a second,
-       so under simh use a  DZ11  line:  tu58d  -l  /dev/tty7.
-       mkfs,  mount,  umount, fsck and df work on /dev/tu0 and
+       so  under  simh  use  a  DZ11 line: tu58d -l /dev/tty7.
+       mkfs, mount, umount, fsck and df work on  /dev/tu0  and
        /dev/tu1; all 512 blocks can be read as they are on the
-       tape, so a cartridge from another system can be  copied
-       with  cp  /dev/tu0  image,  and  a filesystem made here
+       tape,  so a cartridge from another system can be copied
+       with cp /dev/tu0 image,  and  a  filesystem  made  here
        starts at block 0.
 
 PDP-11 OS                        December 2026                        TU58D(1)
@@ -1822,7 +1842,7 @@ SYNOPSIS
        uniq [-cdu] [file]
 
 DESCRIPTION
-       Drop adjacent repeated lines. -c  count  each,  -d  re‐
+       Drop  adjacent  repeated  lines.  -c count each, -d re‐
        peated lines only, -u unrepeated lines only.
 
 PDP-11 OS                        December 2026                         UNIQ(1)
@@ -1872,14 +1892,14 @@ NAME
 DESCRIPTION
        These draw in a window on another machine's screen. The
        X protocol goes over DECnet to object X$Xn of the node,
-       so  run  dnetd first. On a Linux machine, PathNoWorks's
+       so run dnetd first. On a Linux  machine,  PathNoWorks's
        pnw-x11 takes those connections for the local X server:
 
               pnw-x11 serve --allow PDPOS        # on the machine with the screen
 
-       The node must be in /etc/dnnodes. Anyone allowed in can
-       read that screen and keyboard, so allow only nodes  you
-       trust.
+       The  router must know the node's name, or it must be in
+       /etc/dnnodes. Anyone allowed in can  read  that  screen
+       and keyboard, so allow only nodes you trust.
 
 PDP-11 OS                        December 2026                            X(1)
 ───────────────────────────────────────────────────────────────
@@ -3748,10 +3768,11 @@ SYNOPSIS
 DESCRIPTION
        DECnet  Phase  IV, as an endnode. It gives the card the
        address AA-00-04-00-xx-xx for this node, finds the des‐
-       ignated router from its hellos, runs the logical  links
-       for  every  program's  DECnet sockets, and answers loop
-       tests itself (MIRROR, object 25). It  starts  nmld.  -f
-       stays in the foreground.
+       ignated router from its hellos, notes every  node  that
+       says  hello on the Ethernet, runs the logical links for
+       every program's DECnet sockets, and answers loop  tests
+       itself (MIRROR, object 25). It starts nmld. -f stays in
+       the foreground.
 
 PDP-11 OS                        December 2026                        DNETD(8)
 ───────────────────────────────────────────────────────────────
