@@ -55,6 +55,8 @@ SECTION 0: INTRODUCTION
        start(0)      getting started
 
 SECTION 1: COMMANDS
+       archives(1)   about: archives
+
        basic(1)      the BASIC interpreter and its programs
 
        cat(1)        concatenate and print files
@@ -107,11 +109,18 @@ SECTION 1: COMMANDS
 
        grep(1)       search files for a pattern
 
+       gzip, gunzip, zcat(1)
+                     compress each file to file.gz, or  expand
+                     file.gz   to   file   (and   file.tgz  to
+                     file.tar), and remove the first
+
        head, tail(1) print the first or last lines of files
 
        host(1)       look up a name in the DNS
 
        kill(1)       send a signal to a process
+
+       lha(1)        lHA and LHarc archives, .lzh or .lha
 
        ln(1)         make a link to a file
 
@@ -166,6 +175,10 @@ SECTION 1: COMMANDS
 
        sysinfo(1)    describe the machine and the system
 
+       tar(1)        create  an archive (c), add to the end of
+                     one (r), list it (t) or extract  from  it
+                     (x)
+
        test(1)       test a condition
 
        test-programs(1)
@@ -201,6 +214,10 @@ SECTION 1: COMMANDS
 
        xviewer(1)    a text and hex viewer
 
+       zip, unzip(1) zip puts files in an  archive,  replacing
+                     those  of the same names, or deletes some
+                     (-d)
+
 SECTION 2: SYSTEM CALLS
        intro(2)      introduction to system calls
 
@@ -209,7 +226,7 @@ SECTION 2: SYSTEM CALLS
 
        brk, sbrk(2)  change the size of the data segment
 
-       chmod, chown, umask(2)
+       chmod, chown, umask, utime(2)
                      permissions
 
        dup, dup2, pipe(2)
@@ -621,6 +638,22 @@ SEE ALSO
 
 PDP-11 OS                        December 2026                        START(0)
 ───────────────────────────────────────────────────────────────
+ARCHIVES(1)                 General Commands Manual                ARCHIVES(1)
+
+NAME
+       archives - about: archives
+
+DESCRIPTION
+       Names on this system have at most 14 characters, and  a
+       longer  one  is  cut.  These  programs will not let two
+       files become one that way: the second is  reported  and
+       left out. Nothing is ever extracted outside the current
+       directory  (a  leading / is dropped, and a name with ..
+       refused), and there are no symbolic links.   Files  get
+       back their modes and times.
+
+PDP-11 OS                        December 2026                     ARCHIVES(1)
+───────────────────────────────────────────────────────────────
 BASIC(1)                    General Commands Manual                   BASIC(1)
 
 NAME
@@ -630,19 +663,19 @@ SYNOPSIS
        basic [-s] [file]
 
 DESCRIPTION
-       A BASIC in the style of BASIC-PLUS, the BASIC of  DEC's
-       RSTS/E  on  the PDP-11, meant to run RSTS/E programs as
-       they are listed. It is written for this system:  it  is
-       not  DEC's  code and does not run every BASIC-PLUS pro‐
+       A  BASIC in the style of BASIC-PLUS, the BASIC of DEC's
+       RSTS/E on the PDP-11, meant to run RSTS/E  programs  as
+       they  are  listed. It is written for this system: it is
+       not DEC's code and does not run every  BASIC-PLUS  pro‐
        gram (see the end of this section for what is missing).
-       /lib/basic/plus.bas checks  the  BASIC-PLUS  words  and
-       forms.  With  a file, it runs it and exits; without, it
-       takes commands at Ready. A line with a number is  added
-       to  the program (a number alone deletes that line); any
+       /lib/basic/plus.bas  checks  the  BASIC-PLUS  words and
+       forms. With a file, it runs it and exits;  without,  it
+       takes  commands at Ready. A line with a number is added
+       to the program (a number alone deletes that line);  any
        other line runs at once.
 
        A short session (what you type follows the Ready lines;
-       a line with a number is kept, any other  line  runs  at
+       a  line  with  a number is kept, any other line runs at
        once):
 
               $ basic
@@ -658,114 +691,114 @@ DESCRIPTION
               Ready
               SAVE squares
 
-       A  program  may also be a file started as a command, or
+       A program may also be a file started as a  command,  or
        run with basic file.
 
-       It uses the FP11 if the kernel found one  and  software
-       otherwise,  with  the same results; -s forces software.
+       It  uses  the FP11 if the kernel found one and software
+       otherwise, with the same results; -s  forces  software.
        Examples are in /lib/basic:
 
               basic /lib/basic/mandel.bas
 
        Games for it, written for this system: hamurabi (rule a
-       city for ten years),  lander  (land  a  module  on  the
+       city  for  ten  years),  lander  (land  a module on the
        moon), bagels (find a three digit number), nim (against
        a computer that plays well) and trek (clear a sector of
        Klingons), for example basic /lib/basic/lander.bas.
 
-       Commands:  RUN [file], LIST [10-50], DELETE 10-50, NEW,
+       Commands: RUN [file], LIST [10-50], DELETE 10-50,  NEW,
        OLD file, SAVE [file], REPLACE [file], CONT, BYE; RUNNH
-       and LISTNH (BASIC-PLUS prints a header before  RUN  and
-       LIST;  this does not, so they are the same) and SCRATCH
+       and  LISTNH  (BASIC-PLUS prints a header before RUN and
+       LIST; this does not, so they are the same) and  SCRATCH
        (NEW). .bas is added to a file name with no dot. Ctrl-C
        stops a program.
 
        Statements: LET, PRINT (, ; TAB()), PRINT USING, INPUT,
-       INPUT  LINE,  IF/THEN/ELSE,   FOR/NEXT   (TO/STEP,   or
-       WHILE/UNTIL),  WHILE/UNTIL/NEXT, GOTO, GOSUB/RETURN, ON
-       x GOTO/GOSUB, DIM, READ/DATA/RESTORE, DEF  FN,  RANDOM‐
+       INPUT   LINE,   IF/THEN/ELSE,   FOR/NEXT  (TO/STEP,  or
+       WHILE/UNTIL), WHILE/UNTIL/NEXT, GOTO, GOSUB/RETURN,  ON
+       x  GOTO/GOSUB,  DIM, READ/DATA/RESTORE, DEF FN, RANDOM‐
        IZE, STOP, END, ON ERROR GOTO/RESUME, REM and !. State‐
-       ments  on  a line are separated by \ or :, and may have
-       the modifiers IF, UNLESS, WHILE, UNTIL and  FOR:  PRINT
+       ments on a line are separated by \ or :, and  may  have
+       the  modifiers  IF, UNLESS, WHILE, UNTIL and FOR: PRINT
        I*I FOR I=1 TO 10.
 
-       BASIC-PLUS  forms:  GO  TO,  GO  SUB and GO BACK in two
-       words; >< for <>, =< for <=, => for >=; EQV and IMP  as
-       well  as AND, OR and XOR; a line ending in & goes on in
-       the next line of the file, which has no number;  REMARK
+       BASIC-PLUS forms: GO TO, GO SUB  and  GO  BACK  in  two
+       words;  >< for <>, =< for <=, => for >=; EQV and IMP as
+       well as AND, OR and XOR; a line ending in & goes on  in
+       the  next line of the file, which has no number; REMARK
        and any other word that begins with REM at the start of
-       a  statement  is  a  remark;  ON ERROR GO BACK (with no
+       a statement is a remark; ON  ERROR  GO  BACK  (with  no
        caller to go back to, it is ON ERROR GOTO 0). LINPUT is
-       INPUT LINE.  KILL "name", NAME "old" AS "new", SLEEP  n
-       and  CHAIN  "file"  (the  program  in that file runs in
-       place of this one; LINE n is ignored and  no  variables
-       are  passed,  so  COMMON does nothing). CHANGE A$ TO X%
-       puts the characters of A$ in X%(1), X%(2)... and  their
-       number  in X%(0); CHANGE X% TO A$ is the other way. EX‐
-       TEND, MARGIN, COMMON and MAP are accepted and do  noth‐
-       ing,  as  are the options of OPEN other than RECORDSIZE
-       (ACCESS, MODE, ALLOW...). A file name may begin with  a
-       device  (DK1:)  and  a  [project,programmer], which are
+       INPUT  LINE.  KILL "name", NAME "old" AS "new", SLEEP n
+       and CHAIN "file" (the program  in  that  file  runs  in
+       place  of  this one; LINE n is ignored and no variables
+       are passed, so COMMON does nothing). CHANGE  A$  TO  X%
+       puts  the characters of A$ in X%(1), X%(2)... and their
+       number in X%(0); CHANGE X% TO A$ is the other way.  EX‐
+       TEND,  MARGIN, COMMON and MAP are accepted and do noth‐
+       ing, as are the options of OPEN other  than  RECORDSIZE
+       (ACCESS,  MODE, ALLOW...). A file name may begin with a
+       device (DK1:) and  a  [project,programmer],  which  are
        dropped.
 
-       Functions of more than one line run from DEF FNA(X)  to
-       FNEND;  assign  the  result to the function's name, and
+       Functions  of more than one line run from DEF FNA(X) to
+       FNEND; assign the result to the  function's  name,  and
        FNEXIT returns early. An error inside one is retried by
        RESUME from the statement that called it.
 
-       Files: OPEN "name" FOR INPUT|OUTPUT AS FILE  #n,  PRINT
-       #n,,  INPUT  #n,, INPUT LINE #n,, CLOSE #n (n from 1 to
+       Files:  OPEN  "name" FOR INPUT|OUTPUT AS FILE #n, PRINT
+       #n,, INPUT #n,, INPUT LINE #n,, CLOSE #n (n from  1  to
        8).
 
-       Records: OPEN "name" AS FILE #n, RECORDSIZE 64 (512  if
-       not  given),  FIELD  #n, 10 AS A$, 2 AS B$, LSET, RSET,
-       GET #n, RECORD r, PUT #n; without RECORD they take  the
-       next.  CVT%$  CVT$% CVTF$ CVT$F put numbers in strings.
-       PUT builds the record from the fielded variables'  val‐
+       Records:  OPEN "name" AS FILE #n, RECORDSIZE 64 (512 if
+       not given), FIELD #n, 10 AS A$, 2 AS  B$,  LSET,  RSET,
+       GET  #n, RECORD r, PUT #n; without RECORD they take the
+       next. CVT%$ CVT$% CVTF$ CVT$F put numbers  in  strings.
+       PUT  builds the record from the fielded variables' val‐
        ues.
 
-       Matrices  use  rows  and  columns from 1: MAT READ, MAT
+       Matrices use rows and columns from  1:  MAT  READ,  MAT
        PRINT A; (or ,), MAT INPUT (& ends a line that goes on;
-       NUM and NUM2 say how much came), MAT B = A, A + B, A  -
-       B,  A * B, (k) * A, ZER, CON, IDN, TRN(A), INV(A) (then
+       NUM  and NUM2 say how much came), MAT B = A, A + B, A -
+       B, A * B, (k) * A, ZER, CON, IDN, TRN(A), INV(A)  (then
        DET).
 
-       PRINT USING fields: ###.##, commas, ** and $$, ^^^^,  a
-       trailing  -;  !,  \    \,  and  'LLL  'RRR  'CCC 'E for
+       PRINT  USING fields: ###.##, commas, ** and $$, ^^^^, a
+       trailing -; !,  \    \,  and  'LLL  'RRR  'CCC  'E  for
        strings. Numbers show at most 6 significant digits; one
        too big for its field is marked %.
 
-       Functions: ABS INT FIX SGN SQR SIN COS TAN ATN EXP  LOG
-       LOG10  RND  PI,  LEN  LEFT$ RIGHT$ MID$ SEG$ INSTR CHR$
+       Functions:  ABS INT FIX SGN SQR SIN COS TAN ATN EXP LOG
+       LOG10 RND PI, LEN LEFT$ RIGHT$  MID$  SEG$  INSTR  CHR$
        ASCII STR$ NUM$ NUM1$ VAL SPACE$ STRING$ EDIT$, ERR ERL
-       ERT$ DATE$ TIME$ TIME RAD$ SWAP% POS CCPOS BUFSIZ  SYS.
-       LEFT,  RIGHT, MID, SEG, SPACE, CHR, STR, NUM1, EDIT and
+       ERT$  DATE$ TIME$ TIME RAD$ SWAP% POS CCPOS BUFSIZ SYS.
+       LEFT, RIGHT, MID, SEG, SPACE, CHR, STR, NUM1, EDIT  and
        ASC may leave out the $.  EDIT$(a$, n) applies the bits
-       of n that BASIC-PLUS has (1 to 128: parity, spaces  and
-       tabs,  control characters, leading and trailing spaces,
-       runs of spaces, upper case, [  ]  to  (  ));  not  256.
-       DATE$(0%)  is  10-DEC-26  and  TIME$(0%) 8:32 AM (UTC);
-       TIME(0%) is the seconds since midnight and TIME(n)  for
-       other  n is 0. ERT$(n) gives the text of error n of BA‐
-       SIC-PLUS's list. SYS returns an empty  string  whatever
-       it  is  asked,  so programs that use it only to set the
+       of  n that BASIC-PLUS has (1 to 128: parity, spaces and
+       tabs, control characters, leading and trailing  spaces,
+       runs  of  spaces,  upper  case,  [  ] to ( )); not 256.
+       DATE$(0%) is 10-DEC-26 and  TIME$(0%)  8:32  AM  (UTC);
+       TIME(0%)  is the seconds since midnight and TIME(n) for
+       other n is 0. ERT$(n) gives the text of error n of  BA‐
+       SIC-PLUS's  list.  SYS returns an empty string whatever
+       it is asked, so programs that use it only  to  set  the
        terminal go on; ones that need its answers do not work.
 
-       Numbers are 32 bits, about  7  digits,  printed  to  6.
-       Names  ending  % are 16-bit integers (7%/2% is 3) and $
+       Numbers  are  32  bits,  about  7 digits, printed to 6.
+       Names ending % are 16-bit integers (7%/2% is 3)  and  $
        strings.
 
        Scripts: a program that begins #!/bin/basic and is exe‐
-       cutable runs as a command. (SAVE does not keep  the  #!
+       cutable  runs  as a command. (SAVE does not keep the #!
        line.)
 
        Different from BASIC-PLUS: it is a subset; there are no
-       virtual  arrays (DIM #1%), real SYS calls, PEEK, IF END
-       #n, MAT of strings beyond READ,  PRINT  and  INPUT,  or
+       virtual arrays (DIM #1%), real SYS calls, PEEK, IF  END
+       #n,  MAT  of  strings  beyond READ, PRINT and INPUT, or
        64-bit numbers (all floating point is the 32-bit F for‐
-       mat),  and  words must be separated by spaces (FORI%=1%
+       mat), and words must be separated by  spaces  (FORI%=1%
        is not understood). A loop with FOR ... TO may have its
-       NEXT anywhere, but one that runs  no  times  needs  the
+       NEXT  anywhere,  but  one  that runs no times needs the
        NEXT below the FOR.
 
 PDP-11 OS                        December 2026                        BASIC(1)
@@ -786,12 +819,12 @@ PDP-11 OS                        December 2026                          CAT(1)
 CC(1)                       General Commands Manual                      CC(1)
 
 NAME
-       cc,  as,  ld,  yacc  -  C  compiler, assembler, linker,
+       cc, as, ld,  yacc  -  C  compiler,  assembler,  linker,
        parser generator
 
 DESCRIPTION
-       The images carry a C compiler, from 2.11BSD,  with  our
-       own  assembler  and linker. It compiles old (K&R) C: no
+       The  images  carry a C compiler, from 2.11BSD, with our
+       own assembler and linker. It compiles old (K&R)  C:  no
        prototypes.
 
               $ cat hello.c
@@ -804,23 +837,23 @@ DESCRIPTION
               $ ./a.out
               hello
 
-       •  cc [-o out] [-c] [-S] [-E] [-O] [-v] [-Dname]  [-Un‐
-          ame]  [-Idir]  file ...: .c, .s, .o and .a files; -O
+       •  cc  [-o out] [-c] [-S] [-E] [-O] [-v] [-Dname] [-Un‐
+          ame] [-Idir] file ...: .c, .s, .o and .a  files;  -O
           runs the optimiser.
 
-       •  Examples are in /usr/examples; check.c there  checks
+       •  Examples  are in /usr/examples; check.c there checks
           the compiler.
 
-       •  as  [-o  file.o]  file.s,  ld  [-o a.out] file.o ...
+       •  as [-o file.o] file.s,  ld  [-o  a.out]  file.o  ...
           lib.a ...
 
        •  yacc [-d] file.y
 
-       •  Headers are in /usr/include: stdio, stdlib,  string,
+       •  Headers  are in /usr/include: stdio, stdlib, string,
           ctype, setjmp, signal, errno, fcntl, unistd.
 
-       •  printf  cannot  print  floating point, and floating-
-          point programs need an FPU.  Other  limits:  lib/bs‐
+       •  printf cannot print floating  point,  and  floating-
+          point  programs  need  an FPU. Other limits: lib/bs‐
           dcc/README.
 
 PDP-11 OS                        December 2026                           CC(1)
@@ -834,7 +867,7 @@ SYNOPSIS
        chmod octal-mode file...
 
 DESCRIPTION
-       Set  the  mode,  in  octal  only, for example chmod 755
+       Set the mode, in octal  only,  for  example  chmod  755
        script.  Set-uid  (4000),  set-gid  (2000)  and  sticky
        (1000) bits are allowed.
 
@@ -856,39 +889,39 @@ PDP-11 OS                        December 2026                        CHOWN(1)
 CONFIG(1)                   General Commands Manual                  CONFIG(1)
 
 NAME
-       config  - a full-screen editor for the machine's setup,
+       config - a full-screen editor for the machine's  setup,
        root only
 
 DESCRIPTION
-       A full-screen editor  for  the  machine's  setup,  root
+       A  full-screen  editor  for  the  machine's setup, root
        only. Three pages (Tab, or left and right, change page;
        up and down pick a setting; Enter or space change it; s
        saves, q quits):
 
-       •  TCP/IP:   the  Ethernet  driver  (xu  for  a  Unibus
-          DELUA/DEUNA, xq for a Q-bus DEQNA/DELQA,  or  none),
-          dhcp  or a static address, netmask, gateway and name
-          server (/etc/net), and  whether  netd,  telnetd  and
+       •  TCP/IP:  the  Ethernet  driver  (xu  for  a   Unibus
+          DELUA/DEUNA,  xq  for a Q-bus DEQNA/DELQA, or none),
+          dhcp or a static address, netmask, gateway and  name
+          server  (/etc/net),  and  whether  netd, telnetd and
           httpd start at boot.
 
-       •  DECnet:   whether  dnetd  starts,  and  this  node's
+       •  DECnet:  whether  dnetd  starts,  and  this   node's
           area.node address and name (/etc/decnet).
 
-       •  Serial lines: for each  of  console,  tty0-tty7  and
-          ttyS1-ttyS3,  getty (a login, in /etc/ttys), off, or
-          tu58 (the TU58 drive: tu58d -l /dev/ttyS3  -b  38400
-          in  /etc/rc).  Only  one line can have the TU58; the
+       •  Serial  lines:  for  each  of console, tty0-tty7 and
+          ttyS1-ttyS3, getty (a login, in /etc/ttys), off,  or
+          tu58  (the  TU58 drive: tu58d -l /dev/ttyS3 -b 38400
+          in /etc/rc). Only one line can have  the  TU58;  the
           console always has a login.
 
        The files are edited where they stand, and each is read
-       again just before it is written, so comments and  lines
-       you  have  added by hand are kept. /etc/rc gets a block
-       between two # --- config  marker  lines,  which  config
-       rewrites;  a line holding only commands it writes (mod‐
-       load /lib/xu.mod && netd && dnetd, tu58d ...) is  taken
+       again  just before it is written, so comments and lines
+       you have added by hand are kept. /etc/rc gets  a  block
+       between  two  #  ---  config marker lines, which config
+       rewrites; a line holding only commands it writes  (mod‐
+       load  /lib/xu.mod && netd && dnetd, tu58d ...) is taken
        over by that block.  Settings that cannot work together
-       (a  service  with  no  Ethernet driver, dnetd without a
-       name, two TU58 lines)  are  refused  with  the  reason.
+       (a service with no Ethernet  driver,  dnetd  without  a
+       name,  two  TU58  lines)  are  refused with the reason.
        Changes take effect at the next boot.
 
 PDP-11 OS                        December 2026                       CONFIG(1)
@@ -904,9 +937,9 @@ SYNOPSIS
 
 DESCRIPTION
        Copy or move files (not directories). The target is re‐
-       placed.  With several sources the last argument must be
-       a directory. mv renames within a disk  and  copies  and
-       removes  across  disks.  -v  prints from -> to for each
+       placed. With several sources the last argument must  be
+       a  directory.  mv  renames within a disk and copies and
+       removes across disks. -v prints from  ->  to  for  each
        file done.
 
 PDP-11 OS                        December 2026                           CP(1)
@@ -920,7 +953,7 @@ SYNOPSIS
        cut -c list [file...], cut -f list [-d char] [file...]
 
 DESCRIPTION
-       Characters, or fields separated by tabs  (or  char).  A
+       Characters,  or  fields  separated by tabs (or char). A
        list is like 1,3-5,7-.
 
 PDP-11 OS                        December 2026                          CUT(1)
@@ -934,8 +967,8 @@ SYNOPSIS
        date, date YYYYMMDDhhmm[ss] (root to set)
 
 DESCRIPTION
-       Show  or  set the time, in UTC. The clock restarts from
-       the image's build time at each boot; set it  with  date
+       Show or set the time, in UTC. The clock  restarts  from
+       the  image's  build time at each boot; set it with date
        or ntpdate.
 
 PDP-11 OS                        December 2026                         DATE(1)
@@ -951,22 +984,22 @@ SYNOPSIS
        dd [if=file] [of=file] [bs=n] [count=n] [skip=n] [seek=n] [conv=notrunc]
 
 DESCRIPTION
-       Copy  a  file, a disk (/dev/rl0, /dev/ra0 and so on, in
+       Copy a file, a disk (/dev/rl0, /dev/ra0 and so  on,  in
        whole 512-byte blocks) or standard input to another, in
        blocks of bs bytes (default 512, at most 30720). A num‐
-       ber may end in b (512), k (1024) or m (1048576).   skip
-       and  seek  count blocks of bs on the input and the out‐
+       ber  may end in b (512), k (1024) or m (1048576).  skip
+       and seek count blocks of bs on the input and  the  out‐
        put, count limits the blocks copied. The output file is
        emptied first unless seek or conv=notrunc is given. The
-       totals go to the error  output.  A  file  offset  is  a
-       signed  32-bit  number,  so skip and seek stop at 2 GB.
+       totals  go  to  the  error  output.  A file offset is a
+       signed 32-bit number, so skip and seek stop  at  2  GB.
        For   example   dd   if=/dev/zero   of=/tmp/big   bs=1k
        count=100.
 
-       The  devices  /dev/null  (reads end at once, writes are
+       The devices /dev/null (reads end at  once,  writes  are
        discarded),  /dev/zero  (reads  give  zero  bytes)  and
-       /dev/urandom  (reads  give  pseudo-random bytes, from a
-       generator stirred with the clock: good for  test  data,
+       /dev/urandom (reads give pseudo-random  bytes,  from  a
+       generator  stirred  with the clock: good for test data,
        not secure; writes to both are discarded) are in /dev.
 
 PDP-11 OS                        December 2026                           DD(1)
@@ -977,25 +1010,25 @@ NAME
        decnet - the DECnet commands
 
 DESCRIPTION
-       Start  dnetd before netd, because it changes the card's
-       address:  modload  /lib/xu.mod  &&   dnetd   &&   netd.
-       /etc/decnet  holds  this  node's address and name (only
-       routers in the same area are used). /etc/dnnodes  holds
-       optional  local  names  for  other nodes, one area.node
-       NAME a line, and starts empty. A command given  a  name
-       looks  in  these  files  and  then  asks the designated
+       Start dnetd before netd, because it changes the  card's
+       address:   modload   /lib/xu.mod   &&  dnetd  &&  netd.
+       /etc/decnet holds this node's address  and  name  (only
+       routers  in the same area are used). /etc/dnnodes holds
+       optional local names for  other  nodes,  one  area.node
+       NAME  a  line, and starts empty. A command given a name
+       looks in these  files  and  then  asks  the  designated
        router.
 
-       With AUTO for the address (AUTO PDPOS, or AUTO),  dnetd
-       gets  it  from a MOP load server (cppdecnet's MOP AUTO‐
+       With  AUTO for the address (AUTO PDPOS, or AUTO), dnetd
+       gets it from a MOP load server (cppdecnet's  MOP  AUTO‐
        CONFIG), keeps it in /etc/dnauto and renews it while it
        runs.
 
-       The kernel takes the KW11-L line clock  to  be  60  Hz.
-       dnetd  times  the  designated  router's  hellos, and if
-       three gaps running show it is  50  Hz  (or  60  again),
+       The  kernel  takes  the  KW11-L line clock to be 60 Hz.
+       dnetd times the  designated  router's  hellos,  and  if
+       three  gaps  running  show  it  is 50 Hz (or 60 again),
        tells the kernel, which says so on the console. sysinfo
-       shows  the  rate  in  use. Time lost before then is not
+       shows the rate in use. Time lost  before  then  is  not
        made up: set the clock afterwards.
 
 PDP-11 OS                        December 2026                       DECNET(1)
@@ -1009,7 +1042,7 @@ SYNOPSIS
        df
 
 DESCRIPTION
-       Size, used and free space, in KB, of the root and  each
+       Size,  used and free space, in KB, of the root and each
        mounted disk.
 
 PDP-11 OS                        December 2026                           DF(1)
@@ -1024,12 +1057,12 @@ SYNOPSIS
        dncopy [-abv] local... 'NODE::dest'    # several go into NODE::[DIR], NODE::dir/ or NODE::
 
 DESCRIPTION
-       Copy  files from or to another node. -a copies as text,
-       one record a line; -b  as  bytes,  exactly  as  stored.
-       Without  either,  a  file sent is text if it looks like
-       text, and a file received is text if its records  imply
-       line  ends.   Binary files keep their exact length both
-       ways. A remote name  in  capitals  becomes  lower  case
+       Copy files from or to another node. -a copies as  text,
+       one  record  a  line;  -b  as bytes, exactly as stored.
+       Without either, a file sent is text if  it  looks  like
+       text,  and a file received is text if its records imply
+       line ends.  Binary files keep their exact  length  both
+       ways.  A  remote  name  in  capitals becomes lower case
        here, without its version. -v names each file copied.
 
               dncopy 'cppnod::*.mar' /tmp
@@ -1046,7 +1079,7 @@ SYNOPSIS
        dndel 'NODE::spec'
 
 DESCRIPTION
-       Delete  remote files; wildcards as the other system al‐
+       Delete remote files; wildcards as the other system  al‐
        lows them.
 
 PDP-11 OS                        December 2026                        DNDEL(1)
@@ -1060,8 +1093,8 @@ SYNOPSIS
        dndir 'NODE::[spec]'
 
 DESCRIPTION
-       List remote files, with their  size  in  blocks,  date,
-       owner  and protection.  Without a spec, the default di‐
+       List  remote  files,  with  their size in blocks, date,
+       owner and protection.  Without a spec, the default  di‐
        rectory: dndir cppnod::.
 
 PDP-11 OS                        December 2026                        DNDIR(1)
@@ -1101,11 +1134,11 @@ SYNOPSIS
        echo [word...]
 
 DESCRIPTION
-       Print the words, separated by spaces. There are no  op‐
+       Print  the words, separated by spaces. There are no op‐
        tions.
 
 NOTES
-       Lines  longer  than 999 characters are split, except by
+       Lines longer than 999 characters are split,  except  by
        head, tail and tr.
 
 PDP-11 OS                        December 2026                         ECHO(1)
@@ -1168,9 +1201,9 @@ SYNOPSIS
        expr arg op arg ...
 
 DESCRIPTION
-       32-bit integer and string expressions, one operator  or
+       32-bit  integer and string expressions, one operator or
        operand per argument: | & = != < <= > >= + - * / % ( ).
-       Quote  *, <, >, |, &, ( and ) from the shell. Status 0,
+       Quote *, <, >, |, &, ( and ) from the shell. Status  0,
        or 1 if the result is empty or zero, 2 on error.
 
               i=$(expr $i + 1)
@@ -1187,7 +1220,7 @@ SYNOPSIS
 
 DESCRIPTION
        Print every path under the given paths (default .) that
-       matches. Patterns use * and ?;  quote  them.  -type  is
+       matches.  Patterns  use  *  and ?; quote them. -type is
        file, directory or character device.
 
 PDP-11 OS                        December 2026                         FIND(1)
@@ -1201,14 +1234,39 @@ SYNOPSIS
        grep [-vinclq] pattern [file...]
 
 DESCRIPTION
-       Print  lines  that  match.  Patterns:  . any character,
-       [a-z] and [^a-z], * repeat, ^ and $ anchors, \c a  lit‐
-       eral  character.  -v  lines that don't match, -i ignore
-       case, -n line numbers,  -c  count  only,  -l  names  of
+       Print lines that  match.  Patterns:  .  any  character,
+       [a-z]  and [^a-z], * repeat, ^ and $ anchors, \c a lit‐
+       eral character. -v lines that don't  match,  -i  ignore
+       case,  -n  line  numbers,  -c  count  only, -l names of
        matching files only, -q no output. Status 0 if any line
        matched, 1 if none, 2 on error.
 
 PDP-11 OS                        December 2026                         GREP(1)
+───────────────────────────────────────────────────────────────
+GZIP(1)                     General Commands Manual                    GZIP(1)
+
+NAME
+       gzip, gunzip, zcat - compress each file to file.gz,  or
+       expand  file.gz to file (and file.tgz to file.tar), and
+       remove the first
+
+SYNOPSIS
+       gzip [-cdfkntv] [-1 to -9] [file...]
+       gunzip [-cfktv] [file...], zcat [file...]
+
+DESCRIPTION
+       Compress each file to file.gz,  or  expand  file.gz  to
+       file  (and file.tgz to file.tar), and remove the first.
+       With no file, or -, standard  input  goes  to  standard
+       output.  -c  writes  to  standard  output and keeps the
+       file, -k keeps it, -f replaces without asking, -t  only
+       tests, -v reports the sizes, -n leaves out the name and
+       time,  -d expands. -1 is the quickest, -9 the smallest;
+       -6 is usual. gzip refuses a file whose  name  with  .gz
+       would  be  over  14  characters:  use  gzip  -c  file >
+       short.gz.
+
+PDP-11 OS                        December 2026                         GZIP(1)
 ───────────────────────────────────────────────────────────────
 HEAD(1)                     General Commands Manual                    HEAD(1)
 
@@ -1219,7 +1277,7 @@ SYNOPSIS
        head [-n N | -N] [file...], tail [-n N | -N] [file...]
 
 DESCRIPTION
-       The  first or last N lines (default 10). tail keeps the
+       The first or last N lines (default 10). tail keeps  the
        last 30,000 bytes.
 
 PDP-11 OS                        December 2026                         HEAD(1)
@@ -1248,11 +1306,33 @@ SYNOPSIS
 
 DESCRIPTION
        Send a signal, by number (default 15, SIGTERM). kill -9
-       pid  cannot  be  caught. A negative pid signals a whole
+       pid cannot be caught. A negative pid  signals  a  whole
        process  group.  A  user  may  signal  only  their  own
        processes.
 
 PDP-11 OS                        December 2026                         KILL(1)
+───────────────────────────────────────────────────────────────
+LHA(1)                      General Commands Manual                     LHA(1)
+
+NAME
+       lha - lHA and LHarc archives, .lzh or .lha
+
+SYNOPSIS
+       lha {a|c|d}[jq] archive file...
+       lha {l|x|t|p}[fq] archive [member...]
+
+DESCRIPTION
+       LHA and LHarc archives, .lzh or .lha. a adds files, and
+       directories with all that is in them,  replacing  those
+       of  the  same  names;  c  creates  the  archive anew; d
+       deletes members. l lists, x extracts,  t  tests  and  p
+       prints.  j  leaves  directories  out of the names, q is
+       quiet, and f replaces files without asking.  It  writes
+       -lh5-,  and  reads -lh4-, -lh5-, -lh6- and what is only
+       stored; the older -lh1- and the larger -lh7- cannot  be
+       read.
+
+PDP-11 OS                        December 2026                          LHA(1)
 ───────────────────────────────────────────────────────────────
 LN(1)                       General Commands Manual                      LN(1)
 
@@ -1752,6 +1832,41 @@ DESCRIPTION
 
 PDP-11 OS                        December 2026                      SYSINFO(1)
 ───────────────────────────────────────────────────────────────
+TAR(1)                      General Commands Manual                     TAR(1)
+
+NAME
+       tar - create an archive (c), add to the end of one (r),
+       list it (t) or extract from it (x)
+
+SYNOPSIS
+       tar c[vz][f archive] [-C directory] file...
+       tar r[v]f archive file...
+       tar t[vz][f archive] [file...]
+       tar x[opvz][f archive] [-C directory] [file...]
+
+DESCRIPTION
+       Create an archive (c), add to the end of one (r),  list
+       it  (t)  or extract from it (x). Directories go in with
+       everything in them. f names the archive, which may be a
+       disk without a file system, such as  /dev/rl1;  without
+       it,  or  as -, it is standard input or output. z passes
+       it through gzip; a file that is  compressed  is  recog‐
+       nised  without it. v names each file, or lists as ls -l
+       does. Files named are extracted  alone;  a  directory's
+       name  is  all  that  is  in  it,  and * and ? match, if
+       quoted.
+
+       For root, owners and the whole mode are  restored,  un‐
+       less  o  is  given. Others get the mode less the umask,
+       unless  p  is  given.  Existing  files  are   replaced.
+       Archives  are  in  the  POSIX  (ustar)  form; GNU's and
+       POSIX's long names are read.
+
+              tar czf /tmp/home.tgz /home
+              tar xzf /tmp/home.tgz -C /mnt
+
+PDP-11 OS                        December 2026                          TAR(1)
+───────────────────────────────────────────────────────────────
 TEST(1)                     General Commands Manual                    TEST(1)
 
 NAME
@@ -2069,29 +2184,51 @@ DESCRIPTION
 
 PDP-11 OS                        December 2026                      XVIEWER(1)
 ───────────────────────────────────────────────────────────────
+ZIP(1)                      General Commands Manual                     ZIP(1)
+
+NAME
+       zip, unzip - zip puts files in  an  archive,  replacing
+       those of the same names, or deletes some (-d)
+
+SYNOPSIS
+       zip [-jqr] [-0 to -9] archive file..., zip -d archive member...
+       unzip [-lnopqt] archive [member...] [-d directory]
+
+DESCRIPTION
+       zip  puts  files  in an archive, replacing those of the
+       same names, or deletes some (-d). -r takes  directories
+       with all that is in them, -j leaves the directories out
+       of  the  names,  -0  only  stores, -q is quiet. .zip is
+       added to a name without a dot. unzip extracts, or lists
+       (-l), tests (-t) or prints (-p). It asks before replac‐
+       ing a file, unless told always to (-o) or  never  (-n).
+       Encrypted and zip64 archives cannot be read.
+
+PDP-11 OS                        December 2026                          ZIP(1)
+───────────────────────────────────────────────────────────────
 INTRO(2)                      System Calls Manual                     INTRO(2)
 
 NAME
        intro - introduction to system calls
 
 DESCRIPTION
-       The functions of this section are the interface to  the
-       kernel.   Each  is entered by the trap instruction with
-       the call number in r0,  the  arguments  on  the  user's
-       stack  as for an ordinary C call, and the result in r0.
+       The  functions of this section are the interface to the
+       kernel.  Each is entered by the trap  instruction  with
+       the  call  number  in  r0,  the arguments on the user's
+       stack as for an ordinary C call, and the result in  r0.
        The numbers are in <sys/syscall.h>; the C library has a
        stub for each.
 
        When a call fails the stub returns -1 and leaves a code
-       from <errno.h> in errno.  Calls that return  a  pointer
+       from  <errno.h>  in errno.  Calls that return a pointer
        or length do so with the same convention.
 
    Error codes
-       EPERM 1        Not  the owner, or not the su‐
+       EPERM 1        Not the owner, or not the  su‐
                       per-user
        ENOENT 2       No such file or directory
        ESRCH 3        No such process
-       EINTR 4        A signal  arrived  during  the
+       EINTR 4        A  signal  arrived  during the
                       call
        EIO 5          Disk error
        ENXIO 6        No such device or address
@@ -2111,9 +2248,9 @@ DESCRIPTION
        ENOTDIR 20     Not a directory
        EISDIR 21      Is a directory
        EINVAL 22      Invalid argument
-       ENFILE 23      Too many  open  files  in  the
+       ENFILE 23      Too  many  open  files  in the
                       system
-       EMFILE 24      Too  many  open files for this
+       EMFILE 24      Too many open files  for  this
                       process
        ENOTTY 25      Not a terminal
        ETXTBSY 26     Text file busy
@@ -2125,14 +2262,14 @@ DESCRIPTION
                       run fsck
        ENOTEMPTY 39   Directory not empty
 
-       The  socket  errors  use  the  numbers Linux gives them
-       (ENOTSOCK 88, EADDRINUSE 98, ECONNREFUSED  111  and  so
+       The socket errors use  the  numbers  Linux  gives  them
+       (ENOTSOCK  88,  EADDRINUSE  98, ECONNREFUSED 111 and so
        on).
 
    Process ids and users
-       Each  process  has  a  process  id, a parent, a process
-       group, real and effective user and  group  ids,  and  a
-       file  creation mask.  The super-user, user id 0, may do
+       Each process has a process  id,  a  parent,  a  process
+       group,  real  and  effective  user and group ids, and a
+       file creation mask.  The super-user, user id 0, may  do
        anything.
 
    Limits
@@ -2162,15 +2299,15 @@ SYNOPSIS
        pid_t waitpid(pid_t pid, int *status, int options);
 
 DESCRIPTION
-       _exit closes all the process's files, frees its  memory
-       and  makes  it  a  zombie  until its parent waits.  Its
+       _exit  closes all the process's files, frees its memory
+       and makes it a zombie  until  its  parent  waits.   Its
        children are inherited by process 1.  The low 8 bits of
        status are passed to the parent.
 
-       Wait sleeps until a child has  ended  and  returns  its
-       process  id,  storing in status its exit status in bits
-       8-15 and the signal that killed it,  if  any,  in  bits
-       0-6.   The  macros  WIFEXITED, WEXITSTATUS, WIFSIGNALED
+       Wait  sleeps  until  a  child has ended and returns its
+       process id, storing in status its exit status  in  bits
+       8-15  and  the  signal  that killed it, if any, in bits
+       0-6.  The macros  WIFEXITED,  WEXITSTATUS,  WIFSIGNALED
        and WTERMSIG of <sys/wait.h> take it apart.  Wait fails
        with ECHILD if there are none.
 
@@ -2190,12 +2327,12 @@ SYNOPSIS
        void *sbrk(int increment);
 
 DESCRIPTION
-       Brk sets the end of the data segment, which  starts  at
+       Brk  sets  the end of the data segment, which starts at
        address 0 and is rounded up to 64 bytes.  The data seg‐
        ment may reach the stack page, 0160000, and not beyond.
-       Memory  gained  is  zero-filled.  Sbrk adds to the size
-       and returns the old end.  The  data  is  contiguous  in
-       physical  memory,  so the kernel may move it, which the
+       Memory gained is zero-filled.  Sbrk adds  to  the  size
+       and  returns  the  old  end.  The data is contiguous in
+       physical memory, so the kernel may move it,  which  the
        program does not see; growing fails with ENOMEM when no
        run of memory is big enough.
 
@@ -2208,26 +2345,32 @@ PDP-11 OS                        December 2026                          BRK(2)
 CHMOD(2)                      System Calls Manual                     CHMOD(2)
 
 NAME
-       chmod, chown, umask - permissions
+       chmod, chown, umask, utime - permissions
 
 SYNOPSIS
        int chmod(const char *path, mode_t mode);
        int chown(const char *path, uid_t uid, gid_t gid);
        mode_t umask(mode_t mask);
+       int utime(const char *path, long mtime);
 
 DESCRIPTION
-       Chmod sets the 12 low bits of a file's mode:  the  nine
-       permission  bits  for  the  owner, the group and others
-       (read 4, write 2, execute or search 1),  and  the  set-
-       user-id,  set-group-id and sticky bits.  Only the owner
-       or the super-user may, and the set-group-id  bit  stays
-       off  unless  the  caller is in the file's group.  Chown
-       changes the owner and group, for the  super-user  only,
+       Chmod  sets  the 12 low bits of a file's mode: the nine
+       permission bits for the owner,  the  group  and  others
+       (read  4,  write  2, execute or search 1), and the set-
+       user-id, set-group-id and sticky bits.  Only the  owner
+       or  the  super-user may, and the set-group-id bit stays
+       off unless the caller is in the  file's  group.   Chown
+       changes  the  owner and group, for the super-user only,
        and clears the set-user-id and set-group-id bits.
 
-       Umask  sets  the  mask of bits cleared from the mode of
-       every file the process creates,  and  returns  the  old
+       Umask sets the mask of bits cleared from  the  mode  of
+       every  file  the  process  creates, and returns the old
        one.
+
+       Utime sets the time a file was last modified,  in  sec‐
+       onds since 1970.  Only its owner or the super-user may.
+       Other systems' takes a structure, with a time of access
+       that files here do not have.
 
        A  write  by anyone but the super-user to a file clears
        its set-id bits.
@@ -4287,6 +4430,7 @@ NAME
        abs(3)   (see atoi)
        accept(3)   (see socket)
        alarm(2)   (see signal)
+       archives(1)
        as(1)   (see cc)
        asctime(3)   (see time)
        atexit(3)   (see exit)
@@ -4389,6 +4533,8 @@ NAME
        gmtime(3)   (see time)
        grep(1)
        gtty(2)
+       gunzip(1)   (see gzip)
+       gzip(1)
        halt(2)   (see sync)
        halt(8)
        head(1)
@@ -4411,6 +4557,7 @@ NAME
        kpoll(2)
        ktime(2)
        ld(1)   (see cc)
+       lha(1)
        link(2)
        listen(3)   (see socket)
        ln(1)
@@ -4525,6 +4672,7 @@ NAME
        sysinfo(1)
        system(3)   (see atoi)
        tail(1)   (see head)
+       tar(1)
        telnetd(8)
        test(1)
        test-programs(1)
@@ -4547,7 +4695,9 @@ NAME
        umount(8)
        uniq(1)
        unlink(2)   (see link)
+       unzip(1)   (see zip)
        user(8)
+       utime(2)   (see chmod)
        wait(2)   (see _exit)
        waitpid(2)   (see _exit)
        wc(1)
@@ -4563,5 +4713,7 @@ NAME
        xterm(1)
        xviewer(1)
        yacc(1)   (see cc)
+       zcat(1)   (see gzip)
+       zip(1)
 
 PDP-11 OS                        December 2026                        INDEX(0)

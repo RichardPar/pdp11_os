@@ -26,6 +26,7 @@ int rfsmount(const char *dir, const char *from);
 int nice(int inc);
 int waitnb(int *status);
 int modload(const char *), modunload(void), getmod(struct modinfo *);
+int utime(const char *, long mtime);	/* sets a file's time of modification */
 int getdf(int disk, struct dfree *);
 int halt(void), reboot(void);
 long ktime(void);			/* time() */
