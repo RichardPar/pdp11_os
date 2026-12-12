@@ -172,8 +172,8 @@ static int newfd(struct sock *s)
 	f->mode = 3 | F_SOCK;
 	s->state = OPEN;
 	for (fd = 0; fd < NOFILE; fd++)
-		if (!cur->of[fd]) {
-			cur->of[fd] = f;
+		if (!U.of[fd]) {
+			U.of[fd] = f;
 			return fd;
 		}
 	fclose(f);
@@ -366,7 +366,7 @@ int sockctlpoll(struct file *f)
 /* sock(op, fd or socket, buf, n, addr or arg, flags) */
 long s_sock(u16 *a)
 {
-	struct file *f = a[1] < NOFILE ? cur->of[a[1]] : 0;
+	struct file *f = a[1] < NOFILE ? U.of[a[1]] : 0;
 	struct sock *s = 0, *made;
 	u16 op = a[0], n = a[3], h[5], k;
 	u32 pa = 0, apa = 0;
@@ -387,8 +387,8 @@ long s_sock(u16 *a)
 			if ((fd = newfd(s)) < 0)
 				return fd;
 			if ((r = ask(s, pa, n, 0, 0, &made)) < 0) {
-				f = cur->of[fd];
-				cur->of[fd] = 0;
+				f = U.of[fd];
+				U.of[fd] = 0;
 				fclose(f);
 				return r;
 			}
@@ -435,13 +435,13 @@ long s_sock(u16 *a)
 		if (!(f = falloc()))
 			return -ENFILE;
 		f->mode = 3 | F_SOCKCTL;
-		for (fd = 0; fd < NOFILE && cur->of[fd]; fd++)
+		for (fd = 0; fd < NOFILE && U.of[fd]; fd++)
 			;
 		if (fd == NOFILE) {
 			f->ref = 0;
 			return -EMFILE;
 		}
-		cur->of[fd] = f;
+		U.of[fd] = f;
 		server[i] = f;
 		return fd;
 	}

@@ -6,8 +6,7 @@
 
 #define KDSA6 (*(volatile u16 *)0172374)
 #define KTOP 0160000u
-/* the current process's FP11 registers (low.s knows this address too) */
-#define UFP ((struct fpregs *)(KTOP - KSTKCL * 64u))
+#define UFP (&U.fp)	/* the current process's FP11 registers */
 
 struct proc proc[NPROC], *cur;
 u8 nproc_hi;
@@ -359,7 +358,7 @@ static void kstart(struct proc *p, struct frame *f)
 
 	memset(ctx, 0, sizeof ctx);
 	ctx[4] = (u16)forkret;
-	pzero(CPA(p->kstk), sizeof(struct fpregs));	/* for forkret */
+	pzero(CPA(p->kstk), sizeof(struct user));	/* fp: for forkret */
 	pcopy(top - sizeof *f, kpa(f), sizeof *f);
 	pcopy(top - sizeof *f - sizeof ctx, kpa(ctx), sizeof ctx);
 	p->ksp = KTOP - sizeof *f - sizeof ctx;
@@ -401,16 +400,15 @@ int fork(struct frame *f)
 	p->text->ref++;
 	idup(p->cwd);
 	for (i = 0; i < NOFILE; i++)
-		if (p->of[i])
-			p->of[i]->ref++;
+		if (U.of[i])
+			U.of[i]->ref++;
 	cf = *f;
 	cf.r0 = 0;
 	cf.ps &= ~1;
 	kstart(p, &cf);
-	if (mach.fpu) {		/* the child starts with the same registers */
+	if (mach.fpu)		/* the child starts with the same registers */
 		fpsave(UFP);
-		pcopy(CPA(p->kstk), kpa(UFP), sizeof *UFP);
-	}
+	pcopy(CPA(p->kstk), kpa(&U), sizeof U);		/* and files */
 	p->state = P_RUN;
 	return pid;
 }
@@ -655,9 +653,9 @@ void exit(u16 status)
 	if (cur->pid == 1)
 		panic("init died");
 	for (i = 0; i < NOFILE; i++)
-		if (cur->of[i]) {
-			fclose(cur->of[i]);
-			cur->of[i] = 0;
+		if (U.of[i]) {
+			fclose(U.of[i]);
+			U.of[i] = 0;
 		}
 	ttyrelease(cur);
 	iput(cur->cwd);

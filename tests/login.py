@@ -854,7 +854,12 @@ def tools():
     con.expect(rb'\r# $')
     con.cmd('more /tmp/hi | cat', '^echo scripted')
     con.cmd('stress', 'all passed')
-    con.cmd('mem', r'processes')
+    out = con.cmd('stress files', 'files and', 180)
+    n = [int(x) for x in re.findall(r'(\d+) (?:files|inodes)', out)]
+    check('over 140 files open at once', len(n) == 2 and min(n) >= 140, out)
+    con.cmd('stress inodes', 'inode table full, ', 180)
+    con.cmd('ls /tmp', r'^(?!(?s:.*)\bo\d)')
+    con.cmd('mem', r'open files +\d+ of 200(?s:.*)inodes +\d+ of 180')
     con.send('halt\r')
     con.expect(rb'system halted')
     time.sleep(0.5)

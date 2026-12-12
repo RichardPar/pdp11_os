@@ -8,15 +8,15 @@ static struct frame *uf[NPROC];		/* trap frame of each process */
 
 static struct file *getf(u16 fd)
 {
-	return fd < NOFILE ? cur->of[fd] : 0;
+	return fd < NOFILE ? U.of[fd] : 0;
 }
 
 static int fdalloc(struct file *f)
 {
 	int i;
 	for (i = 0; i < NOFILE; i++)
-		if (!cur->of[i]) {
-			cur->of[i] = f;
+		if (!U.of[i]) {
+			U.of[i] = f;
 			return i;
 		}
 	return -EMFILE;
@@ -77,7 +77,7 @@ static struct inode *create(const char *path, u16 mode, u16 rdev, int excl, int 
 	if ((*err = access(dp, 2)))
 		goto out;
 	*err = -ENOSPC;
-	if (!(ip = ialloc(dp->dev)))
+	if (!(ip = ialloc(dp->dev, err)))
 		goto out;
 	ilock(ip);
 	ip->d.mode = mode;
@@ -207,7 +207,7 @@ static long s_close(u16 *a)
 	struct file *f = getf(a[0]);
 	if (!f)
 		return -EBADF;
-	cur->of[a[0]] = 0;
+	U.of[a[0]] = 0;
 	fclose(f);
 	return 0;
 }
@@ -229,9 +229,9 @@ static long s_dup2(u16 *a)
 	if (!f || a[1] >= NOFILE)
 		return -EBADF;
 	if (a[0] != a[1]) {
-		o = cur->of[a[1]];
+		o = U.of[a[1]];
 		f->ref++;
-		cur->of[a[1]] = f;
+		U.of[a[1]] = f;
 		if (o)
 			fclose(o);
 	}
@@ -321,8 +321,8 @@ static long s_fcntl(u16 *a)
 	switch (a[1]) {
 	case F_DUPFD:
 		for (fd = a[2]; fd < NOFILE; fd++)
-			if (!cur->of[fd]) {
-				cur->of[fd] = f;
+			if (!U.of[fd]) {
+				U.of[fd] = f;
 				f->ref++;
 				return fd;
 			}
@@ -367,9 +367,9 @@ static long s_pipe(u16 *a)
 		err = copyout(a[0], fd, 4);
 	if (err) {
 		if (fd[0] >= 0)
-			cur->of[fd[0]] = 0;
+			U.of[fd[0]] = 0;
 		if (fd[1] >= 0)
-			cur->of[fd[1]] = 0;
+			U.of[fd[1]] = 0;
 		fclose(r);
 		fclose(w);
 	}

@@ -969,7 +969,8 @@ console, a serial line or a telnet window) and need no FPU.
 ## Test programs
 
 `stress` exercises the kernel (fork, pipes, files, memory, faults) for the
-test suite. `cctest` checks the compiler for the code-generation bugs that
+test suite; `stress files` has five processes hold about 145 files open at
+once. `cctest` checks the compiler for the code-generation bugs that
 `tools/patches/` fixes; its output must match the host build's.
 
 `serseq send|recv line count [delay]` tests a serial line for lost characters.

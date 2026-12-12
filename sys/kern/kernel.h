@@ -6,9 +6,9 @@
 #include <signal.h>
 
 #define NPROC 64
-#define NOFILE 16
-#define NFILE 108
-#define NINODE 80
+#define NOFILE 32	/* for each process: see struct user */
+#define NFILE 200
+#define NINODE 180
 #define NBUF 200
 #define NTEXT 30
 #define NKL 4		/* console + 3 KL11s */
@@ -57,9 +57,15 @@ struct dinode {		/* 64 bytes on disk */
 	u32 size, mtime;
 	u32 addr[12];	/* 9 direct, indirect, double, spare; addr[0] = rdev */
 };
+/* In core: the dinode's first 20 bytes.  The other block addresses, which only
+ * fs.c wants, are kept outside kernel data (see IPA there). */
 struct inode { u16 ino, ref; u8 lock, valid, text, dev, mnt;	/* mnt: disk mounted here */
 	 u8 dirty;	/* remote: written since taken */
-	 struct dinode d; };
+	 struct {
+		u16 mode, nlink, uid, gid;
+		u32 size, mtime;
+		u32 addr[1];
+	 } d; };
 #define NRFS 4		/* remote mounts: devices NDISK on */
 #define REMOTE(dev) ((dev) >= NDISK)
 
@@ -83,12 +89,20 @@ struct file {
 #define F_RFS 0400	/* a remote mount's server channel */
 #define F_TU 01000	/* tu58d's channel, /dev/tuctl */
 
-/* The FP11's registers, for a process.  Used only if there is one, and
- * kept at the bottom of the process's kernel stack: see proc.c. */
+/* The FP11's registers, for a process.  Used only if there is one. */
 struct fpregs {
 	u16 fps;
 	u16 ac[6][4];
 };
+
+/* What is wanted of a process only while it runs: at the bottom of its kernel
+ * stack, so that it takes no kernel data.  U is the current process's; the
+ * scheduler and interrupt handlers must not use it. */
+struct user {
+	struct fpregs fp;	/* first: low.s knows its address */
+	struct file *of[NOFILE];
+};
+#define U (*(struct user *)(0160000u - KSTKCL * 64u))
 
 struct proc {
 	u8 state;
@@ -105,7 +119,6 @@ struct proc {
 	u16 alarm, tty;		/* tty: minor + 1 */
 	u32 ticks;
 	struct inode *cwd;
-	struct file *of[NOFILE];
 	char comm[DIRSIZ];
 };
 extern struct proc proc[NPROC], *cur;
@@ -144,8 +157,8 @@ void cpuhalt(void);
 void cpuboot(u16 click, u16 dev);	/* start the loader staged at click */
 /* mem.c */
 u32 kpa(const void *);
-void pcopy(u32 dst, u32 src, u32 n);
-void pzero(u32 dst, u32 n);
+void pcopy(u32 dst, u32 src, u16 n);
+void pzero(u32 dst, u16 n);
 int devmem(u16 minor, u32 pa, u16 n);	/* read /dev/zero (1), /dev/urandom (2) */
 u16 memalloc(u16 clicks);
 void memfree(u16 click, u16 clicks);
@@ -197,6 +210,7 @@ void biodone(struct buf *);
 void binfo(struct minfo *);
 /* fs.c */
 extern u8 rootdev;	/* disk booted from */
+void iinit(void);
 void fsinit(void);
 void inodeinfo(struct minfo *);
 int fsbusy(int dev);
@@ -233,7 +247,7 @@ void iunlock(struct inode *);
 void iput(struct inode *);
 void iupdate(struct inode *);
 void itrunc(struct inode *);
-struct inode *ialloc(int dev);
+struct inode *ialloc(int dev, int *err);
 int readi(struct inode *, u32 pa, u32 off, u16 n);
 int writei(struct inode *, u32 pa, u32 off, u16 n);
 int access(struct inode *, int mode);
