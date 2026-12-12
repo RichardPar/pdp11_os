@@ -1,5 +1,9 @@
 /* Kernel exerciser used by the tests: fork, pipes, files, memory, faults. */
 #include <libc.h>
+#include <poll.h>
+#include <sys/socket.h>
+#include <sys/dnreq.h>
+#include <netdnet/dn.h>
 
 static volatile int got;
 static void on(int s) { got = s; }
@@ -52,6 +56,81 @@ static void update(const char *name)
 		die("file grew");
 	fclose(f);
 	unlink(name);
+}
+
+/* "stress dnet": a burst over a DECnet link from this node to itself, more than
+ * dnetd queues, to a reader that starts late.  All of it must come with nothing
+ * else happening on the link; and if the sender closes at once, so must the end. */
+#define BURST 8000
+static void burst(int type, int hold)
+{
+	static char m[500], r[1500];
+	struct sockaddr_dn sa;
+	struct dninfo d;
+	struct pollfd p;
+	int l, s, n, i, got = 0, kid, st;
+
+	memset(&sa, 0, sizeof sa);
+	sa.sdn_family = AF_DECnet;
+	sa.sdn_objnum = 200;
+	if ((l = socket(AF_DECnet, type, DNPROTO_NSP)) < 0 ||
+	    bind(l, (struct sockaddr *)&sa, sizeof sa) < 0 || listen(l, 1) < 0)
+		die("listen (is dnetd running?)");
+	if ((kid = fork()) < 0)
+		die("fork");
+	if (kid == 0) {
+		if ((s = accept(l, 0, 0)) < 0)
+			_exit(1);
+		close(l);
+		for (i = 0; i < BURST; i += sizeof m) {
+			for (n = 0; n < (int)sizeof m; n++)
+				m[n] = (i + n) % 251;
+			if (write(s, m, sizeof m) != sizeof m)
+				die("the burst's write");
+		}
+		if (hold)
+			sleep(60);
+		_exit(0);
+	}
+	close(l);
+	if (dnet_info(&d) < 0 || (s = socket(AF_DECnet, type, DNPROTO_NSP)) < 0)
+		die("dnet");
+	sa.sdn_add.a_len = 2;
+	sa.sdn_add.a_addr[0] = d.addr;
+	sa.sdn_add.a_addr[1] = d.addr >> 8;
+	if (connect(s, (struct sockaddr *)&sa, sizeof sa) < 0)
+		die("connect");
+	sleep(2);
+	p.fd = s;
+	p.events = POLLIN;
+	for (;;) {
+		if (hold && got == BURST)
+			break;
+		if (poll(&p, 1, 20000) <= 0) {
+			printf("%s, %s: %d of %d bytes\n", type == SOCK_STREAM ? "stream" : "messages",
+			       hold ? "left open" : "closed", got, BURST);
+			kill(kid, SIGKILL);
+			die(got == BURST ? "the link never closed" : "the burst stuck");
+		}
+		if ((n = read(s, r, sizeof r)) <= 0)
+			break;
+		for (i = 0; i < n; i++, got++)
+			if ((r[i] & 0377) != got % 251)
+				die("the burst's data");
+	}
+	if (got != BURST) {
+		i = n < 0 ? errno : 0;
+		st = 0;
+		waitnb(&st);
+		printf("%s, %s: %d of %d bytes, then %d (%s); the sender's status %o\n",
+		       type == SOCK_STREAM ? "stream" : "messages", hold ? "left open" : "closed",
+		       got, BURST, n, strerror(i), st);
+		die("the burst was cut short");
+	}
+	close(s);
+	kill(kid, SIGKILL);
+	while (wait(&st) != kid)
+		;
 }
 
 /* "stress big dir": a file with a block at each edge of the direct, indirect,
@@ -230,6 +309,13 @@ int main(int argc, char **argv)
 
 	if (argc > 1 && !strcmp(argv[1], "files"))
 		return many();
+	if (argc > 1 && !strcmp(argv[1], "dnet")) {
+		for (i = 0; i < 4; i++)
+			if (argc < 3 || atoi(argv[2]) == i)
+				burst(i & 2 ? SOCK_SEQPACKET : SOCK_STREAM, !(i & 1));
+		printf("stress: dnet passed\n");
+		return 0;
+	}
 	if (argc > 1 && !strcmp(argv[1], "big"))
 		return big(argc > 2 ? argv[2] : "/tmp");
 	if (argc > 1 && !strcmp(argv[1], "inodes"))
