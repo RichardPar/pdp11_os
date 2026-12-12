@@ -14,7 +14,7 @@ failure. Commands marked *(root)* refuse other users or need root's files.
 | [Users and logins](#users-and-logins) | `user passwd su edit config login getty init` |
 | [Disks](#disks) | `mount umount df dd mkfs fsck resizefs tu58d` |
 | [Network hardware](#network-hardware) | `modload modunload lsmod ether` |
-| [TCP/IP](#tcpip) | `netd telnetd httpd ifconfig ping host ntpdate nc` |
+| [TCP/IP](#tcpip) | `netd telnetd httpd ftpd ftp ifconfig ping host ntpdate nc` |
 | [DECnet](#decnet) | `dnetd nmld ncp loop dndir dntype dncopy dndel dnrename sethost ctermd fald` |
 | [X programs](#x-programs) | `xclock xdesk xedit xfilemanager xfract xterm xviewer` |
 | [BASIC](#basic) | `basic`, and the BASIC programs in `/lib/basic` |
@@ -40,7 +40,7 @@ Alphabetically: [`[`](#test), [`basic`](#basic), [`cat`](#cat), [`cctest`](#test
 [`ps`](#ps), [`pwd`](#pwd), [`reboot`](#reboot), [`resizefs`](#resizefs), [`rm`](#rm), [`rmdir`](#mkdir-rmdir),
 [`serseq`](#test-programs), [`sethost`](#sethost), [`sh`](#the-shell), [`sleep`](#sleep), [`sort`](#sort),
 [`stress`](#test-programs), [`su`](#su), [`sync`](#sync),
-[`sysinfo`](#sysinfo), [`tail`](#head-tail), [`tar`](#tar), [`telnetd`](#telnetd), [`httpd`](#httpd),
+[`sysinfo`](#sysinfo), [`tail`](#head-tail), [`tar`](#tar), [`telnetd`](#telnetd), [`httpd`](#httpd), [`ftp`](#ftp), [`ftpd`](#ftpd),
 [`test`](#test), [`tr`](#tr), [`tu58d`](#tu58d), [`umount`](#umount), [`uniq`](#uniq),
 [`unzip`](#zip-unzip), [`user`](#user), [`wc`](#wc), [`who`](#who), [`whoami`](#whoami-id), [`zcat`](#gzip-gunzip-zcat), [`zip`](#zip-unzip), and the
 X programs and [games](#games).
@@ -424,7 +424,7 @@ right, change page; up and down pick a setting; Enter or space change it; `s` sa
 
 - **TCP/IP:** the Ethernet driver (`xu` for a Unibus DELUA/DEUNA, `xq` for a Q-bus
   DEQNA/DELQA, or none), dhcp or a static address, netmask, gateway and name server
-  (`/etc/net`), and whether `netd`, `telnetd` and `httpd` start at boot.
+  (`/etc/net`), and whether `netd`, `telnetd`, `httpd` and `ftpd` start at boot.
 - **DECnet:** whether `dnetd` starts, and this node's `area.node` address and name
   (`/etc/decnet`).
 - **Serial lines:** for each of `console`, `tty0`-`tty7` and `ttyS1`-`ttyS3`, `getty` (a
@@ -610,6 +610,42 @@ may contain `..`. `-f` stays in the foreground and logs each request.
 |---|---|
 | ![The welcome page](images/web-welcome.png) | ![The status page](images/web-status.png) |
 | `/` | `/status` |
+
+### ftpd
+`ftpd [-f] [-P low-high] [port]` *(root)*
+File transfer for users of this system, on port 21 by default. Start it after `netd`. Callers log in
+with their name and password, start in their home directory and have their own permissions there.
+`/etc/ftpusers` lists the names that are not let in, one a line; it starts with `root`. A name with no
+password cannot be used. FTP sends passwords and files as plain text, as telnet does: keep it to a
+network you trust.
+
+A data connection is made only to or from the caller's own address. If `ftpd` is behind a firewall or
+NAT, `-P 2100-2103` keeps the ports of passive ones in that range, to be let through too. Each caller
+takes two of the system's 16 sockets while a file is moving; one who says nothing for 15 minutes is
+cut off. A name longer than 14 characters is refused, as the system would cut it short and could
+replace another file. `-f` stays in the foreground and logs each command.
+
+### ftp
+`ftp [-Ainv] [host [port]]`
+Copy files to and from another machine's FTP server. It connects, asks for a name and password, and
+then takes commands; `help` lists them.
+
+| | |
+|---|---|
+| `ls [name]`, `cd`, `pwd` | look round there; `lcd` changes directory here, `!command` runs one here |
+| `get remote [local]` | fetch a file; `get file -` shows it; `reget` goes on with one that is here in part |
+| `put local [remote]` | send a file; `append` adds to the end of one |
+| `mget *.c`, `mput *.c`, `mdelete *.c` | many files, asking for each unless `prompt` is off |
+| `delete`, `rename`, `mkdir`, `rmdir`, `chmod`, `size` | change things there |
+| `ascii`, `binary` | change line ends, for text, or copy files as they are (the default) |
+| `open`, `user`, `close`, `bye` | connect, log in, disconnect, end |
+
+`^C` gives up a transfer. `-i` does not ask for each file, `-n` does not log in by itself, `-v` shows
+the whole talk with the server, and `-A` has the server open the data connections (active mode), for
+the few that cannot do it the other way. Commands can come from a file; then the status is 1 if one
+failed:
+
+    ftp -n myhost < script      # open with: user name password
 
 ### ifconfig
     ifconfig [eth0]                                       # show

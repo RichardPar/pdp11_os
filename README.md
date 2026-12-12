@@ -218,8 +218,8 @@ Change them with `passwd`. As root, `halt` shuts down cleanly; then type `quit`
 ## Setting up the machine with `config`
 
 `config` (root) is a full-screen editor for the three things most machines need set:
-TCP/IP (the Ethernet driver, dhcp or a static address, and whether `netd`, `telnetd` and
-`httpd` start), DECnet (`dnetd`, this node's address and name) and the serial lines (a
+TCP/IP (the Ethernet driver, dhcp or a static address, and whether `netd`, `telnetd`,
+`httpd` and `ftpd` start), DECnet (`dnetd`, this node's address and name) and the serial lines (a
 login, nothing, or the TU58 on each). Tab changes page, Enter changes a setting, `s`
 saves, `q` quits. It edits `/etc/net`, `/etc/decnet`, `/etc/ttys` and a marked block of
 `/etc/rc` in place, so comments and lines you wrote yourself are kept, and you can still
@@ -400,6 +400,11 @@ memory and disks to who is logged in and what is running. The welcome page
 links to it. `tests/login.py --net --nat --web` fetches both through simh's
 NAT, along with the errors, a directory listing and a second server on
 another root.
+
+`ftpd` lets users of the PDP-11 copy files to and from it, and `ftp` fetches from
+and sends to other machines. `sim/net.ini` forwards only telnet; for FTP from the
+host add `tcp=2121:10.0.2.15:21,tcp=2100:10.0.2.15:2100,tcp=2101:10.0.2.15:2101`
+to its `attach xu` line and start `ftpd -P 2100-2101`; then `ftp -p localhost 2121`.
 
 ### On your LAN, from a wired host
 

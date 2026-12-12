@@ -287,6 +287,7 @@ check: check-host all $O/cctest.host $O/big.img
 	python3 tests/login.py $(SIMH) --net --tcp
 	python3 tests/login.py $(SIMH) --net --nat --telnet
 	python3 tests/login.py $(SIMH) --net --nat --web
+	python3 tests/login.py $(SIMH) --net --nat --ftp
 	python3 tests/login.py $(SIMH) --net --nat --sock
 	python3 tests/login.py $(SIMH) --q22 --net
 	python3 tests/login.py $(SIMH) --q22 --net --ip

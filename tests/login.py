@@ -68,6 +68,16 @@ if '--net' in sys.argv:       # a DELUA, joined to a UDP socket here if simh has
                 ports.append(u.getsockname()[1])
         webport, web2port = ports
         xu = re.sub(r'attach xu .*', f'attach xu nat:tcp={telport}:10.0.2.15:23,tcp={webport}:10.0.2.15:80,tcp={web2port}:10.0.2.15:8080', xu)
+        if '--ftp' in sys.argv:     # ftpd's passive ports have the same numbers outside
+            for ftpd0 in range(20000 + os.getpid() % 10000, 60000, 4):
+                try:
+                    for i in range(4):
+                        with socket.socket() as u:
+                            u.bind(('127.0.0.1', ftpd0 + i))
+                    break
+                except OSError:
+                    pass
+            xu = xu.replace(':10.0.2.15:8080', ':10.0.2.15:21' + ''.join(f',tcp={ftpd0 + i}:10.0.2.15:{ftpd0 + i}' for i in range(4)))
     ini = re.sub(r'(?m)^boot ', xu + 'boot ', ini)
     if '--q22' in sys.argv:   # the Q-bus card, which simh fits unless told not to
         ini = ini.replace(' xu ', ' xq ')
@@ -1494,6 +1504,211 @@ def webtest():
     con.send('halt\r')
     con.expect(rb'system halted')
 
+def ftptest():
+    """ftpd from the host through simh's NAT, ftp to it and to a server of the host's."""
+    global sim
+    import ftplib, io, threading
+    if not wire:
+        return print('skip  ftp: this simh has no Ethernet support')
+    con = sim = Console()
+    con.login('root', 'root')
+    con.expect(rb'# $')
+    con.cmd(f'modload /lib/xu.mod && netd && ftpd -P {ftpd0}-{ftpd0 + 3}', '^$')
+    con.cmd('mkdir /tmp/f; chmod 777 /tmp/f', '^$')
+    def call(user='guest', pw='guest'):
+        for i in range(20):
+            try:
+                f = ftplib.FTP()
+                f.connect('127.0.0.1', web2port, timeout=60)
+                break
+            except (OSError, EOFError):
+                time.sleep(1)
+        if user:
+            f.login(user, pw)
+        return f
+    def no(code, f, *a):
+        try:
+            r = f(*a)
+        except ftplib.Error as e:
+            r = str(e)
+            if r.startswith(code):
+                return True
+        print(r)
+        return False
+    check('ftpd: a wrong password, root and a command before login are refused',
+          no('530', call, 'guest', 'wrong') and no('530', call, 'root', 'root') and no('530', call(None).sendcmd, 'PWD'))
+    f = call()
+    check('ftpd: a user starts at home', f.pwd() == '/home/guest', f.pwd())
+    f.cwd('/tmp/f')
+    every = bytes(range(256)) * 200 + b'\r\r\n\n\r'
+    f.storbinary('STOR every.bin', io.BytesIO(every))
+    got = []
+    f.retrbinary('RETR every.bin', got.append)
+    check('ftpd: 51 KB of every byte goes and comes back', b''.join(got) == every and f.size('every.bin') == len(every))
+    got = []
+    f.retrbinary('RETR every.bin', got.append, rest=50000)
+    check('ftpd: REST', b''.join(got) == every[50000:])
+    f.storbinary('APPE every.bin', io.BytesIO(b'more'))
+    f.storbinary('STOR every.bin', io.BytesIO(b'XY'), rest=10)
+    got = []
+    f.retrbinary('RETR every.bin', got.append)
+    check('ftpd: APPE, and STOR after REST', b''.join(got) == every[:10] + b'XY' + every[12:] + b'more')
+    f.storlines('STOR text', io.BytesIO(b'one\r\ntwo\r\n'))
+    lines = []
+    f.retrlines('RETR text', lines.append)
+    f.voidcmd('TYPE I')
+    check('ftpd: text has LF here and CR LF outside', lines == ['one', 'two'] and f.size('text') == 8, lines)
+    con.cmd('ls -l /tmp/f', r'guest +51\d\d\d .*every\.bin\r*\n.*guest +8 .*text')
+    lines = []
+    f.retrlines('LIST', lines.append)
+    check('ftpd: LIST', len(lines) == 2 and re.match(r'-rw-r--r-- +1 guest +\d+ +51209 \w{3} [ \d]\d \d\d:\d\d every\.bin$', lines[0]), lines)
+    check('ftpd: NLST and patterns', f.nlst() == ['every.bin', 'text'] and f.nlst('*.bin') == ['every.bin']
+          and f.nlst('/tmp/f/t*') == ['/tmp/f/text'] and f.nlst('-a') == ['.', '..', 'every.bin', 'text'])
+    d = dict(f.mlsd())
+    check('ftpd: MLSD', d['text']['size'] == '8' and d['text']['type'] == 'file' and d['.']['type'] == 'cdir'
+          and f.voidcmd('MDTM text') == '213 ' + d['text']['modify'], d)
+    check('ftpd: an empty list', f.nlst('*.none') == [])
+    f.mkd('sub dir')
+    f.rename('text', 'sub dir/t2')
+    f.cwd('sub dir')
+    f.sendcmd('SITE CHMOD 600 t2')
+    con.cmd('ls -l "/tmp/f/sub dir"', r'^-rw-------.* t2')
+    f.delete('t2')
+    f.cwd('..')
+    f.rmd('sub dir')
+    check('ftpd: MKD RNFR RNTO CHMOD DELE RMD CDUP', f.nlst() == ['every.bin'] and f.pwd() == '/tmp/f')
+    e = io.BytesIO(b'x')
+    check('ftpd: the user\'s permissions hold', no('550', f.retrbinary, 'RETR /etc/shadow', print) and no('553', f.storbinary, 'STOR /etc/passwd', e)
+          and no('550', f.delete, '/etc/passwd') and no('550', f.retrbinary, 'RETR /dev/null', print) and no('550', f.cwd, 'every.bin'))
+    check('ftpd: a name of more than 14 characters is refused', no('553', f.storbinary, 'STOR every.binary.old', e) and no('553', f.mkd, 'a' * 15)
+          and no('553', f.rename, 'every.bin', 'b' * 15))
+    check('ftpd: PORT to another machine or a service is refused', no('501', f.sendcmd, 'PORT 10,0,2,9,100,0') and no('501', f.sendcmd, 'EPRT |1|10.0.2.9|9999|')
+          and no('425', f.sendcmd, 'RETR every.bin'))
+    # ABOR in the middle of a file
+    con.cmd('cat /bin/ftp /bin/ftp /bin/ftp /bin/ftp /bin/ftp /bin/ftp /bin/ftp /bin/ftp > /tmp/f/big', '^$')
+    f.voidcmd('TYPE I')
+    s = f.transfercmd('RETR big')
+    s.recv(2000)
+    f.sock.sendall(b'\xff\xf4\xff\xf2ABOR\r\n')
+    s.settimeout(30)
+    n = 0
+    while True:
+        k = len(s.recv(65536))
+        n += k
+        if not k:
+            break
+    s.close()
+    r = f.getmultiline(), f.getmultiline()
+    check('ftpd: ABOR', r[0][:3] == '426' and r[1][:3] == '226' and f.pwd() == '/tmp/f' and n < f.size('big'), (r, n))
+    g = call()
+    check('ftpd: two callers', g.pwd() == '/home/guest' and f.pwd() == '/tmp/f')
+    g.close()
+    check('ftpd: FEAT, SYST and an unknown command', 'MLST' in f.sendcmd('FEAT') and 'UNIX' in f.sendcmd('SYST') and no('502', f.sendcmd, 'WHAT'))
+    f.sock.sendall(b'PWD ' + b'x' * 3000 + b'\r\n')
+    f.getmultiline()
+    check('ftpd: a line too long does no harm', f.pwd() == '/tmp/f')
+    f.quit()
+    # the client, to our own server
+    con.cmd('mkdir /tmp/c; cd /tmp/c; cp /tmp/f/every.bin mine.a; echo text > t.b; echo two > u.b', '^$')
+    con.send('ftp 127.0.0.1\r')
+    con.expect(rb'220 .*ready(?s:.*)Name \(root\): $')
+    con.send('guest\r')
+    con.expect(rb'Password: $')
+    con.send('guest\r')
+    con.expect(rb'guest logged in\.\s+ftp> $')
+    def ftp(c, pat, timeout=60):
+        con.send(c + '\r')
+        check('ftp: ' + c, con.expect(rb'(?s)' + re.escape(c.encode()) + rb'\r*\n(?:\r\d+ KB)*(?:\r +\r)?(' + pat + rb')ftp> $', timeout))
+    ftp('cd /tmp/f', b'')
+    ftp('put mine.a theirs', rb'51209 bytes in .* KB/s\s+')
+    ftp('get theirs back', rb'51209 bytes in .* KB/s\s+')
+    ftp('ls', rb'(?s:.*) theirs\s+')
+    ftp('nlist th*', rb'theirs\s+')
+    ftp('ascii', b'')
+    ftp('put t.b', rb'6 bytes.*')
+    ftp('get t.b -', rb'text\s+')
+    ftp('binary', b'')
+    ftp('size t.b', rb'213 5\s+')
+    ftp('get nosuch', rb'550 nosuch: .*')
+    ftp('!ls', rb'back\s+mine\.a\s+t\.b\s+u\.b\s+')
+    ftp('get theirs a.very.long.name', rb'.*too long.*')
+    ftp('nonsense', rb'.*no such command.*')
+    ftp('prompt', rb'prompt is off\s+')
+    ftp('mput *.b', rb't\.b: 5 bytes.*u\.b: 4 bytes.*')
+    ftp('mdelete *.b', b'')
+    ftp('nlist', rb'big\s+every\.bin\s+theirs\s+')
+    ftp('rename theirs t2', b'')
+    ftp('delete t2', b'')
+    ftp('!cat mine.a | dd bs=1000 count=10 > part', rb'.*')
+    ftp('put mine.a', rb'51209 bytes.*')
+    ftp('reget mine.a part', rb'41209 bytes.*')
+    # ^C in a transfer leaves the connection
+    con.send('get big\r')
+    con.expect(rb'\d+ KB')
+    con.send('\x03')
+    con.expect(rb'given up(?s:.*)ftp> $')
+    ftp('pwd', rb'257 "/tmp/f"\s+')
+    con.send('bye\r')
+    con.expect(rb'# $')
+    f = call()
+    f.cwd('/tmp/f')
+    con.cmd('cp part back /tmp/f', '^$')
+    for n in ('part', 'back'):
+        got = []
+        f.retrbinary('RETR ' + n, got.append)
+        check(f'ftp: {n} is as it was sent', b''.join(got) == every[:10] + b'XY' + every[12:] + b'more')
+    f.quit()
+    # a script, with active data connections
+    def script(name, *ls):
+        con.cmd('rm -f ' + name)
+        for l in ls:
+            con.cmd(f'echo {l} >> {name}')
+    script('s1', 'user guest guest', 'cd /tmp/f', 'get every.bin act', 'put act act2', 'bye')
+    con.cmd("ftp -An 127.0.0.1 < s1; echo status $?",
+            r'(?s)51209 bytes.*51209 bytes.*status 0')
+    script('s2', 'user guest guest', 'get /nosuch', 'bye')
+    con.cmd('ftp -n 127.0.0.1 < s2; echo status $?', r'550(?s:.*)status 1')
+    con.cmd('ftp 127.0.0.1 9 < s2; echo status $?', r'status 1')
+    # a server that gives a wrong address, names with paths, and commands for the terminal
+    serv = socket.socket()
+    serv.bind(('127.0.0.1', 0))
+    serv.listen(2)
+    def server():
+        c = serv.accept()[0]
+        l = c.makefile('rb')
+        say = lambda s: c.sendall(s.encode('latin-1') + b'\r\n')
+        say('220-Hello\r\n250 of these\r\n220 \x1b[31mready')
+        d = None
+        for q in l:
+            q = q.decode().split()
+            if q[0] == 'PASV':
+                d = socket.socket()
+                d.bind(('127.0.0.1', 0))
+                d.listen(1)
+                p = d.getsockname()[1]
+                say(f'227 Here (1,2,3,4,{p >> 8},{p & 255}).')
+            elif q[0] in ('NLST', 'RETR'):
+                say('150 so')
+                k = d.accept()[0]
+                k.sendall(b'../../etc/evil\r\nok.txt\r\n..\r\nmuch.too.long.name\r\n' if q[0] == 'NLST' else b'data of ' + q[1].encode())
+                k.close()
+                d.close()
+                say('226-all\r\n226 done')
+            else:
+                say({'USER': '331 go on', 'QUIT': '221 bye'}.get(q[0], '230 fine'))
+            if q[0] == 'QUIT':
+                break
+        c.close()
+    threading.Thread(target=server, daemon=True).start()
+    script('s3', 'user me pw', 'mget \\*', 'bye')
+    con.cmd('mkdir m; cd m', '^$')
+    out = con.cmd(f'ftp -n 10.0.2.2 {serv.getsockname()[1]} < ../s3; echo status $?', r'(?s)ready.*too long.*status 1')
+    check('ftp: no commands reach the terminal', '\x1b[31m' not in out and '[31mready' in out, out)
+    con.cmd('ls; ls /etc/evil; cat evil ok.txt', r'(?s)^evil\r*\nok\.txt\r*\n.*data of \.\./\.\./etc/evildata of ok\.txt')
+    con.cmd('ps', r'ftpd')
+    con.send('halt\r')
+    con.expect(rb'system halted')
+
 def telnat():
     """Telnet logins by way of simh's NAT, whose TCP is a real one."""
     global sim
@@ -2440,7 +2655,7 @@ api {tmp}/api.sock
     con.expect(rb'system halted')
 
 try:
-    dntest() if '--decnet' in sys.argv else webtest() if '--web' in sys.argv else telnat() if '--telnet' in sys.argv else socktest() if '--sock' in sys.argv else arctest() if '--arc' in sys.argv else ratest() if '--ra' in sys.argv else rptest() if '--rp' in sys.argv else tcptest() if '--tcp' in sys.argv else iptest() if '--ip' in sys.argv else nettest() if '--net' in sys.argv else fscktest() if '--fsck' in sys.argv else texttools() if '--text' in sys.argv else script() if '--script' in sys.argv else tools() if '--tools' in sys.argv else rlboot3() if '--rlboot3' in sys.argv else badboot() if '--badboot' in sys.argv else rl() if '--rl' in sys.argv else upgrade() if '--upgrade' in sys.argv else serial() if kl or both else main()
+    dntest() if '--decnet' in sys.argv else webtest() if '--web' in sys.argv else ftptest() if '--ftp' in sys.argv else telnat() if '--telnet' in sys.argv else socktest() if '--sock' in sys.argv else arctest() if '--arc' in sys.argv else ratest() if '--ra' in sys.argv else rptest() if '--rp' in sys.argv else tcptest() if '--tcp' in sys.argv else iptest() if '--ip' in sys.argv else nettest() if '--net' in sys.argv else fscktest() if '--fsck' in sys.argv else texttools() if '--text' in sys.argv else script() if '--script' in sys.argv else tools() if '--tools' in sys.argv else rlboot3() if '--rlboot3' in sys.argv else badboot() if '--badboot' in sys.argv else rl() if '--rl' in sys.argv else upgrade() if '--upgrade' in sys.argv else serial() if kl or both else main()
     print(f'login test: all {passed} checks passed')
 except AssertionError as e:
     print('FAIL', e)
