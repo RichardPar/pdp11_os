@@ -8,6 +8,7 @@ failure. Commands marked *(root)* refuse other users or need root's files.
 |---|---|
 | [The shell](#the-shell) | `sh` and its builtins |
 | [Files and directories](#files-and-directories) | `ls cat cp mv ln rm mkdir rmdir chmod chown pwd find more` |
+| [Archives](#archives) | `tar gzip gunzip zcat zip unzip lha` |
 | [Text](#text) | `echo grep sort uniq head tail cut tr wc expr test [` |
 | [Processes and the system](#processes-and-the-system) | `ps kill nice nohup sleep cron date sysinfo mem who whoami id env sync halt reboot` |
 | [Users and logins](#users-and-logins) | `user passwd su edit config login getty init` |
@@ -28,9 +29,9 @@ Alphabetically: [`[`](#test), [`basic`](#basic), [`bbs`](#bbs), [`bbsadm`](#bbsa
 [`ctermd`](#ctermd), [`dnrename`](#dnrename), [`fald`](#fald), [`nmld`](#nmld), [`dntype`](#dntype), [`echo`](#echo),
 [`edit`](#edit), [`env`](#env), [`ether`](#ether), [`expr`](#expr),
 [`find`](#find), [`fsck`](#fsck), [`getty`](#init-getty-login),
-[`grep`](#grep), [`halt`](#halt), [`head`](#head-tail), [`host`](#host),
+[`grep`](#grep), [`gzip`, `gunzip`](#gzip-gunzip-zcat), [`halt`](#halt), [`head`](#head-tail), [`host`](#host),
 [`id`](#whoami-id), [`ifconfig`](#ifconfig), [`init`](#init-getty-login),
-[`kill`](#kill), [`ln`](#ln), [`login`](#init-getty-login), [`loop`](#loop),
+[`kill`](#kill), [`lha`](#lha), [`ln`](#ln), [`login`](#init-getty-login), [`loop`](#loop),
 [`ls`](#ls), [`lsmod`](#modload-modunload-lsmod), [`mem`](#mem),
 [`mkdir`](#mkdir-rmdir), [`mkfs`](#mkfs),
 [`modload`](#modload-modunload-lsmod),
@@ -40,9 +41,9 @@ Alphabetically: [`[`](#test), [`basic`](#basic), [`bbs`](#bbs), [`bbsadm`](#bbsa
 [`ps`](#ps), [`pwd`](#pwd), [`reboot`](#reboot), [`resizefs`](#resizefs), [`rm`](#rm), [`rmdir`](#mkdir-rmdir),
 [`serseq`](#test-programs), [`sethost`](#sethost), [`sh`](#the-shell), [`sleep`](#sleep), [`sort`](#sort),
 [`stress`](#test-programs), [`su`](#su), [`sync`](#sync),
-[`sysinfo`](#sysinfo), [`tail`](#head-tail), [`telnetd`](#telnetd), [`httpd`](#httpd),
+[`sysinfo`](#sysinfo), [`tail`](#head-tail), [`tar`](#tar), [`telnetd`](#telnetd), [`httpd`](#httpd),
 [`test`](#test), [`tr`](#tr), [`tu58d`](#tu58d), [`umount`](#umount), [`uniq`](#uniq),
-[`user`](#user), [`wc`](#wc), [`who`](#who), [`whoami`](#whoami-id), and the
+[`unzip`](#zip-unzip), [`user`](#user), [`wc`](#wc), [`who`](#who), [`whoami`](#whoami-id), [`zcat`](#gzip-gunzip-zcat), [`zip`](#zip-unzip), and the
 X programs and [games](#games).
 
 ---
@@ -153,6 +154,65 @@ use `*` and `?`; quote them. `-type` is file, directory or character device.
 Show text a screen at a time: Space for the next screen, Return for the next
 line, `q` or ^C to stop. Keys are read from the terminal, so it works at the
 end of a pipeline.
+
+## Archives
+
+Names on this system have at most 14 characters, and a longer one is cut. These
+programs will not let two files become one that way: the second is reported and
+left out. Nothing is ever extracted outside the current directory (a leading `/`
+is dropped, and a name with `..` refused), and there are no symbolic links.
+Files get back their modes and times.
+
+### tar
+`tar c[vz][f archive] [-C directory] file...`
+`tar r[v]f archive file...`
+`tar t[vz][f archive] [file...]`
+`tar x[opvz][f archive] [-C directory] [file...]`
+Create an archive (`c`), add to the end of one (`r`), list it (`t`) or extract
+from it (`x`). Directories go in with everything in them. `f` names the archive,
+which may be a disk without a file system, such as `/dev/rl1`; without it, or as
+`-`, it is standard input or output. `z` passes it through `gzip`; a file that is
+compressed is recognised without it. `v` names each file, or lists as `ls -l`
+does. Files named are extracted alone; a directory's name is all that is in it,
+and `*` and `?` match, if quoted.
+
+For root, owners and the whole mode are restored, unless `o` is given. Others
+get the mode less the umask, unless `p` is given. Existing files are replaced.
+Archives are in the POSIX (ustar) form; GNU's and POSIX's long names are read.
+
+    tar czf /tmp/home.tgz /home
+    tar xzf /tmp/home.tgz -C /mnt
+
+### gzip, gunzip, zcat
+`gzip [-cdfkntv] [-1 to -9] [file...]`
+`gunzip [-cfktv] [file...]`, `zcat [file...]`
+Compress each file to `file.gz`, or expand `file.gz` to `file` (and `file.tgz` to
+`file.tar`), and remove the first. With no file, or `-`, standard input goes to
+standard output. `-c` writes to standard output and keeps the file, `-k` keeps it,
+`-f` replaces without asking, `-t` only tests, `-v` reports the sizes, `-n` leaves
+out the name and time, `-d` expands. `-1` is the quickest, `-9` the smallest; `-6`
+is usual. `gzip` refuses a file whose name with `.gz` would be over 14 characters:
+use `gzip -c file > short.gz`.
+
+### zip, unzip
+`zip [-jqr] [-0 to -9] archive file...`, `zip -d archive member...`
+`unzip [-lnopqt] archive [member...] [-d directory]`
+`zip` puts files in an archive, replacing those of the same names, or deletes
+some (`-d`). `-r` takes directories with all that is in them, `-j` leaves the
+directories out of the names, `-0` only stores, `-q` is quiet. `.zip` is added to
+a name without a dot. `unzip` extracts, or lists (`-l`), tests (`-t`) or prints
+(`-p`). It asks before replacing a file, unless told always to (`-o`) or never
+(`-n`). Encrypted and zip64 archives cannot be read.
+
+### lha
+`lha {a|c|d}[jq] archive file...`
+`lha {l|x|t|p}[fq] archive [member...]`
+LHA and LHarc archives, `.lzh` or `.lha`. `a` adds files, and directories with all
+that is in them, replacing those of the same names; `c` creates the archive anew;
+`d` deletes members. `l` lists, `x` extracts, `t` tests and `p` prints. `j` leaves
+directories out of the names, `q` is quiet, and `f` replaces files without
+asking. It writes `-lh5-`, and reads `-lh4-`, `-lh5-`, `-lh6-` and what is only
+stored; the older `-lh1-` and the larger `-lh7-` cannot be read.
 
 ## Text
 

@@ -17,6 +17,7 @@ is on and what is fitted. It needs split I/D and 22-bit addressing, so not the
   extra KL11s.
 - **Network:** TCP/IP with telnet logins and a small web server, and DECnet
   Phase IV, on a DEUNA/DELUA (Unibus) or DEQNA/DELQA (Q-bus) Ethernet card.
+- **Archives:** `tar`, `gzip`, `zip` and `lha` files, made and read, to and from other systems
 - **X programs:** a desktop among them, drawing on another machine's screen
   over DECnet.
 
@@ -712,6 +713,7 @@ know that simulator is using another image.
 | `apps/` | applications: the BBS (`apps/bbs`) |
 | `lib/`, `include/`, `cmd/` | C library, headers, programs |
 | `lib/xlib/` | the X protocol, and the widgets the X programs share |
+| `lib/arc/` | what `gzip`, `zip`, `lha` and `tar` share: deflate, inflate, LZH, checks, file names |
 | `lib/lwip/` | lwIP 2.2.1, the TCP/IP stack in `netd` |
 | `etc/` | `manifest` (what goes in the root filesystem), passwd, ttys, motd, net, decnet, dnnodes |
 | `lib/basic/` | the `basic` interpreter |
