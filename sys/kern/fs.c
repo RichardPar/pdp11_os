@@ -28,7 +28,12 @@ static struct fs {
 #define NMNT 8		/* disks mounted at once: the names are kept apart, 32 bytes each */
 static char names[NMNT][32];
 #define SBSIZE 32
-static struct inode inode[NINODE];
+static struct inode inode[NINODE], *ihi = inode;	/* ihi: those from here on have never been used */
+/* The rest of each inode, addr[1] on, outside kernel data: a click apiece,
+ * laid out as on the disk with the part that struct inode has left unused. */
+static u16 iclick;
+#define ADDR(i) (16 + 4 * (i))		/* offset of addr[i] */
+#define NREST (64 - ADDR(1))
 
 /* Copy part of a block to or from kernel memory. */
 static void bget(int dev, u32 blk, u16 off, void *k, u16 n)
@@ -51,6 +56,38 @@ static int mark(int dev, u32 state)
 	fs[dev].state = state;
 	bput(dev, 0, SBSIZE - 4, &fs[dev].state, 4);
 	return bflush(dev);
+}
+
+void iinit(void) { iclick = memalloc(NINODE); }
+
+/* Physical address of an in-core inode's addr[i]. */
+static __attribute__((noinline)) u32 apa(struct inode *ip, int i)
+{
+	return i ? CPA(iclick + (u16)(ip - inode)) + (u16)ADDR(i) : kpa(ip->d.addr);
+}
+
+static u32 iblk(int dev, u16 ino) { return fs[dev].itab + ino / IPB; }
+
+/* Read a local inode from its disk block, or write it there. */
+static __attribute__((noinline)) void isync(struct inode *ip, int write)
+{
+	struct buf *b = bread(ip->dev, iblk(ip->dev, ip->ino));
+	u32 pa = CPA(b->click) + ip->ino % IPB * 64, m = kpa(&ip->d);
+	u16 n = ADDR(1);
+	int i;
+
+	for (i = 0; i < 2; i++) {	/* the part in kernel data, then the rest */
+		if (write)
+			pcopy(pa, m, n);
+		else
+			pcopy(m, pa, n);
+		pa += n;
+		m = apa(ip, 1);
+		n = NREST;
+	}
+	if (write)
+		b->flags |= B_DIRTY;
+	brelse(b);
 }
 
 void fsinit(void)
@@ -99,7 +136,7 @@ void fsreload(void)
 	bflush(rootdev);
 	for (ip = inode; ip < inode + NINODE; ip++)
 		if (ip->ref && ip->dev == rootdev && ip->valid && !ip->lock)
-			bget(rootdev, fs[rootdev].itab + ip->ino / IPB, ip->ino % IPB * 64, &ip->d, 64);
+			isync(ip, 0);
 	bget(rootdev, 0, SBSIZE - 4, &fs[rootdev].state, 4);
 	bget(rootdev, 0, 4, &fs[rootdev].nblocks, 4);	/* resizefs */
 }
@@ -294,7 +331,7 @@ static void bfree(int dev, u32 blk)
 struct inode *iget(int dev, u16 ino)
 {
 	struct inode *ip, *f = 0;
-	for (ip = inode; ip < inode + NINODE; ip++) {
+	for (ip = inode; ip < ihi; ip++) {
 		if (ip->ref && ip->ino == ino && ip->dev == dev) {
 			ip->ref++;
 			return ip;
@@ -302,6 +339,8 @@ struct inode *iget(int dev, u16 ino)
 		if (!ip->ref)
 			f = ip;
 	}
+	if (!f && ihi < inode + NINODE)
+		f = ihi++;
 	if (f) {
 		f->ino = ino;
 		f->dev = dev;
@@ -317,8 +356,6 @@ struct inode *idup(struct inode *ip)
 	return ip;
 }
 
-static u32 iblk(int dev, u16 ino) { return fs[dev].itab + ino / IPB; }
-
 /** @brief Lock an inode, reading it from disk the first time.  May sleep. */
 void ilock(struct inode *ip)
 {
@@ -331,7 +368,7 @@ void ilock(struct inode *ip)
 		if (REMOTE(ip->dev))
 			rfsgetattr(ip);
 		else
-			bget(ip->dev, iblk(ip->dev, ip->ino), ip->ino % IPB * 64, &ip->d, 64);
+			isync(ip, 0);
 		ip->valid = 1;
 	}
 }
@@ -347,11 +384,10 @@ void iunlock(struct inode *ip)
 /** @brief Write the in-core inode back to its block (the buffer is only dirtied). */
 void iupdate(struct inode *ip)
 {
-	if (REMOTE(ip->dev)) {
+	if (REMOTE(ip->dev))
 		rfssetattr(ip);
-		return;
-	}
-	bput(ip->dev, iblk(ip->dev, ip->ino), ip->ino % IPB * 64, &ip->d, 64);
+	else
+		isync(ip, 1);
 }
 
 /**
@@ -383,16 +419,22 @@ void iput(struct inode *ip)
 	ip->ref--;
 }
 
-/* Claim a free inode.  Returned referenced, unlocked, nlink 0. */
-struct inode *ialloc(int dev)
+/* Claim a free inode.  Returned referenced, unlocked, nlink 0.  If it returns 0
+ * for want of a slot in core, and not on the disk, *err is set to say so. */
+struct inode *ialloc(int dev, int *err)
 {
 	struct fs *f = &fs[dev];
 	u16 i, ino = f->last, m;
 	struct inode *ip;
 	struct buf *b;
 
-	if (REMOTE(dev))
-		return (ino = rfsalloc(dev)) ? iget(dev, ino) : 0;
+	if (REMOTE(dev)) {
+		if (!(ino = rfsalloc(dev)))
+			return 0;
+		if (!(ip = iget(dev, ino)))
+			*err = -ENFILE;
+		return ip;
+	}
 	for (i = 0; i < (u16)f->ninodes; i++) {
 		if (++ino >= (u16)f->ninodes)
 			ino = 2;
@@ -410,6 +452,7 @@ struct inode *ialloc(int dev)
 			f->last = ino;
 			if ((ip = iget(dev, ino)))
 				return ip;
+			*err = -ENFILE;
 			m = 0;
 			bput(dev, iblk(dev, ino), ino % IPB * 64, &m, 2);
 			return 0;
@@ -432,9 +475,11 @@ static u32 indir(int dev, u32 blk, u16 i, int alloc)
 
 static u32 slot(struct inode *ip, int i, int alloc)
 {
-	if (!ip->d.addr[i] && alloc)
-		ip->d.addr[i] = balloc(ip->dev);
-	return ip->d.addr[i];
+	u32 a, pa = apa(ip, i);
+	pcopy(kpa(&a), pa, 4);
+	if (!a && alloc && (a = balloc(ip->dev)))
+		pcopy(pa, kpa(&a), 4);
+	return a;
 }
 
 /**
@@ -476,7 +521,7 @@ static void freeind(int dev, u32 blk, int depth)
 
 void itrunc(struct inode *ip)
 {
-	u32 old[12];
+	u32 old[12], pa;
 	int i;
 	if (REMOTE(ip->dev)) {
 		ip->d.size = 0;
@@ -485,8 +530,11 @@ void itrunc(struct inode *ip)
 		rfssetattr(ip);
 		return;
 	}
-	memcpy(old, ip->d.addr, sizeof old);
-	memset(ip->d.addr, 0, sizeof old);
+	pa = apa(ip, 1);
+	old[0] = ip->d.addr[0];
+	ip->d.addr[0] = 0;
+	pcopy(kpa(&old[1]), pa, NREST);
+	pzero(pa, NREST);
 	ip->d.size = 0;
 	ip->d.mtime = now;
 	iupdate(ip);		/* drop references before freeing blocks */

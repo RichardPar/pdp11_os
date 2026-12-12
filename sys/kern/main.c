@@ -84,6 +84,7 @@ void kmain(u16 tclicks, u16 dev)
 	if (!QBUS)
 		*(volatile u16 *)0172516 |= 040;	/* Unibus map on */
 	binit();
+	iinit();
 	rpinit();
 	rainit();
 	rlinit();

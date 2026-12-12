@@ -705,7 +705,8 @@ know that simulator is using another image.
 ## Design
 
 - Kernel: split I/D, 22-bit mapping. D pages 0-3 data, 4-5 copy windows,
-  6 the current process's 4 KB kernel stack, 7 the I/O page.
+  6 the current process's 4 KB kernel stack, with its open file table and FP11
+  registers at the bottom, 7 the I/O page.
 - One kernel for all machines: at boot it probes for a Unibus map, the 11/70's
   memory size register and the disk controllers' extended address registers,
   and does without whichever is missing.

@@ -12,7 +12,7 @@ OUT = sys.argv[1]
 DATE = sys.argv[2] if len(sys.argv) > 2 else ''
 
 # Commands that belong to the maintainer's section.
-ADMIN = set('''mount umount mkfs fsck init getty login netd telnetd httpd dnetd nmld ctermd
+ADMIN = set('''cron mount umount mkfs fsck init getty login netd telnetd httpd dnetd nmld ctermd
 fald modload modunload lsmod ether ifconfig halt reboot user dnmount'''.split())
 TITLES = {0: 'Introduction', 1: 'Commands', 2: 'System calls', 3: 'Library',
           4: 'Special files', 5: 'File formats', 6: 'Games', 8: 'System maintenance'}
@@ -221,7 +221,7 @@ DESC = {
     'ctermd': 'CTERM terminal server', 'dnetd': 'DECnet daemon',
     'ether': 'try the Ethernet driver', 'fald': 'DECnet file access server',
     'fsck': 'check and repair a file system', 'halt': 'stop the system',
-    'httpd': 'web server', 'ifconfig': 'configure the network interface',
+    'cron': 'run commands at set times', 'httpd': 'web server', 'ifconfig': 'configure the network interface',
     'init': 'process control initialization, login', 'mkfs': 'make a file system',
     'modload': 'load and unload a kernel module', 'mount': 'mount a file system',
     'netd': 'TCP/IP stack', 'nmld': 'DECnet network management listener',

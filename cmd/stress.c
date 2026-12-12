@@ -54,7 +54,127 @@ static void update(const char *name)
 	unlink(name);
 }
 
-int main(void)
+#define NFD 32		/* the kernel's NOFILE */
+
+/* Process k's file i, for writing (its name is also its contents). */
+static void fname(char *s, int k, int i)
+{
+	sprintf(s, "/tmp/o%05d%c%02d", getpid(), 'a' + k, i);
+}
+
+/* Open every descriptor left on a different file, each long enough to need
+ * an indirect block if big; check them through a child's copies; remove them.
+ * Returns how many there were. */
+static int files(int k, int big)
+{
+	char name[24], b[24];
+	int fd[NFD], n, i, st, p;
+
+	for (n = 0;; n++) {
+		fname(name, k, n);
+		if ((i = open(name, O_RDWR | O_CREAT | O_TRUNC, 0600)) < 0)
+			break;
+		if (n == NFD)
+			die("too many descriptors");
+		fd[n] = i;
+		if (write(i, name, sizeof name) != sizeof name ||
+		    (big && (lseek(i, 5000L, SEEK_SET) != 5000 || write(i, name, sizeof name) != sizeof name)))
+			die("write one of many");
+	}
+	if (errno != EMFILE)
+		die("open many");
+	unlink(name);		/* O_CREAT made it before there was no descriptor */
+	if ((p = fork()) < 0)
+		die("fork with files");
+	if (p == 0) {
+		for (i = 0; i < n; i++) {
+			fname(name, k, i);
+			sprintf(name + 6, "%05d%c%02d", getppid(), 'a' + k, i);
+			if (lseek(fd[i], big ? 5000L : 0L, SEEK_SET) < 0 ||
+			    read(fd[i], b, sizeof b) != sizeof b || strcmp(b, name))
+				_exit(1);
+			close(fd[i]);
+		}
+		_exit(0);
+	}
+	while (wait(&st) != p)
+		;
+	if (st)
+		die("many files, in a child");
+	if (big)
+		sleep(5);		/* while the others have theirs */
+	for (i = 0; i < n; i++) {
+		if (lseek(fd[i], 0L, SEEK_SET) || read(fd[i], b, sizeof b) != sizeof b)
+			die("many files");
+		fname(name, k, i);
+		if (strcmp(b, name) || close(fd[i]) || unlink(name))
+			die("many files, at the end");
+	}
+	return n;
+}
+
+/* "stress inodes": children fill the kernel's inode table; what is said then. */
+static int fill(void)
+{
+	char name[24];
+	int i, j, e = 0, st, p[2];
+
+	if (pipe(p) < 0)
+		die("pipe");
+	for (i = 0; i < 8; i++)
+		if (fork() == 0) {
+			for (j = 0; j < NFD; j++) {
+				fname(name, i, j);
+				if (open(name, O_RDWR | O_CREAT | O_EXCL, 0600) < 0)
+					break;
+			}
+			e = errno;
+			if (e != EMFILE)
+				write(p[1], &e, sizeof e);
+			sleep(5);
+			while (j-- > 0) {
+				close(j + 5);	/* 0-2 and the pipe come first */
+				fname(name, i, j);
+				unlink(name);
+			}
+			_exit(0);
+		}
+	close(p[1]);
+	for (j = 0; read(p[0], &i, sizeof i) == sizeof i; j++)
+		if (i != ENFILE)
+			e = i;
+	while (wait(&st) > 0)
+		;
+	errno = e;
+	if (e || !j)
+		die("full inode table");
+	printf("stress: inode table full, %s\n", strerror(ENFILE));
+	return 0;
+}
+
+/* "stress files": more files at once than one process can have. */
+static int many(void)
+{
+	struct minfo m;
+	int i, st, bad = 0;
+
+	for (i = 0; i < 5; i++)
+		if (fork() == 0)
+			_exit(files(i, 1) < NFD - 4);
+	sleep(3);
+	getmem(&m);
+	for (i = 0; i < 5; i++) {
+		if (wait(&st) < 0)
+			die("wait many");
+		bad |= st;
+	}
+	printf("stress: %u files and %u inodes in use\n", m.files, m.inodes);
+	if (bad)
+		die("many files in many processes");
+	return 0;
+}
+
+int main(int argc, char **argv)
 {
 	static char buf[512];
 	char name[16];
@@ -62,6 +182,12 @@ int main(void)
 	unsigned total = 0;
 	long sz;
 
+	if (argc > 1 && !strcmp(argv[1], "files"))
+		return many();
+	if (argc > 1 && !strcmp(argv[1], "inodes"))
+		return fill();
+	if (files(0, 0) < NFD - 4)
+		die("few descriptors");
 	for (i = 0; i < 100; i++) {		/* process turnover */
 		if ((n = fork()) < 0)
 			die("fork");

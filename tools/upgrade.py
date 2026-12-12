@@ -11,7 +11,7 @@ import glob, os, struct, subprocess, sys, time
 import mkfs
 
 BLK, FSBASE = 512, 256
-KEEP = {'/etc/passwd', '/etc/shadow', '/etc/motd', '/etc/issue', '/etc/rc', '/etc/net',
+KEEP = {'/etc/passwd', '/etc/shadow', '/etc/motd', '/etc/issue', '/etc/rc', '/etc/crontab', '/etc/net',
         '/etc/decnet', '/etc/dnnodes'}
 DROP = {'/etc/utmp'}
 # Settings files as an earlier build shipped them: if unedited, take the new.

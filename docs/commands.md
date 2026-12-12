@@ -9,7 +9,7 @@ failure. Commands marked *(root)* refuse other users or need root's files.
 | [The shell](#the-shell) | `sh` and its builtins |
 | [Files and directories](#files-and-directories) | `ls cat cp mv ln rm mkdir rmdir chmod chown pwd find more` |
 | [Text](#text) | `echo grep sort uniq head tail cut tr wc expr test [` |
-| [Processes and the system](#processes-and-the-system) | `ps kill nice nohup sleep date sysinfo mem who whoami id env sync halt reboot` |
+| [Processes and the system](#processes-and-the-system) | `ps kill nice nohup sleep cron date sysinfo mem who whoami id env sync halt reboot` |
 | [Users and logins](#users-and-logins) | `user passwd su edit config login getty init` |
 | [Disks](#disks) | `mount umount df dd mkfs fsck resizefs tu58d` |
 | [Network hardware](#network-hardware) | `modload modunload lsmod ether` |
@@ -22,7 +22,7 @@ failure. Commands marked *(root)* refuse other users or need root's files.
 | [Test programs](#test-programs) | `stress cctest serseq` |
 
 Alphabetically: [`[`](#test), [`basic`](#basic), [`cat`](#cat), [`cctest`](#test-programs),
-[`chmod`](#chmod), [`chown`](#chown), [`config`](#config), [`cp`](#cp-mv), [`cut`](#cut),
+[`chmod`](#chmod), [`chown`](#chown), [`config`](#config), [`cp`](#cp-mv), [`cron`](#cron), [`cut`](#cut),
 [`date`](#date), [`dd`](#dd), [`df`](#df), [`dncopy`](#dncopy), [`dndel`](#dndel), [`dndir`](#dndir), [`dnetd`](#dnetd),
 [`ctermd`](#ctermd), [`dnrename`](#dnrename), [`fald`](#fald), [`nmld`](#nmld), [`dntype`](#dntype), [`echo`](#echo),
 [`edit`](#edit), [`env`](#env), [`ether`](#ether), [`expr`](#expr),
@@ -250,6 +250,29 @@ the current directory if its output was a terminal. It does not wait: write
 
 ### sleep
 `sleep seconds`
+
+### cron
+`cron [-f]` *(root)*, `cron -t [file]`
+Run commands at set times, from `/etc/crontab`. Nothing starts it by itself: put `cron` in
+`/etc/rc`. `-f` stays in the foreground. `-t` only checks the table, or another file, and
+says what is wrong with it.
+
+Each line of the table is five time fields, a user, and a command, which `sh` runs as that user
+in the user's home directory. Lines beginning `#` are comments.
+
+    # minute hour day-of-month month day-of-week user command
+    0 3 * * * root df >> /root/disks
+    */15 8-18 * * mon-fri guest date >> /tmp/times
+
+A field is `*`, a number, a range `1-5`, a range with a step `*/15` or `0-30/10`, or a list of
+these separated by commas. Months and days of the week may be names (`jan`, `mon`); Sunday is 0
+or 7. If both days are given, neither beginning `*`, the command runs on either. Times are UTC, as `date`
+shows them. There may be 40 commands, of up to 159 characters each.
+
+What a command writes goes to the console unless it is redirected, and so do `cron`'s own
+messages. `cron` sees within a minute that the table has changed; it ignores a table that does
+not belong to root or that others may write. When the clock is set by more than 5 minutes the
+times passed over are not made up.
 
 ### date
 `date`, `date YYYYMMDDhhmm[ss]` *(root to set)*
@@ -969,7 +992,8 @@ console, a serial line or a telnet window) and need no FPU.
 ## Test programs
 
 `stress` exercises the kernel (fork, pipes, files, memory, faults) for the
-test suite. `cctest` checks the compiler for the code-generation bugs that
+test suite; `stress files` has five processes hold about 145 files open at
+once. `cctest` checks the compiler for the code-generation bugs that
 `tools/patches/` fixes; its output must match the host build's.
 
 `serseq send|recv line count [delay]` tests a serial line for lost characters.

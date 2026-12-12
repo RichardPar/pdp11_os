@@ -571,7 +571,7 @@ again:
 		linklost = dapbroken = 0;
 		if (setjmp(failed)) {
 			int i;
-			for (i = 3; i < 20; i++)	/* what the failure left open */
+			for (i = 3; i < 32; i++)	/* what the failure left open */
 				if (i != ch && (i != fd || dapbroken))
 					close(i);
 			if (dapbroken) {	/* the link is out of step: a new one */

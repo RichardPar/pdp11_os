@@ -2,4 +2,5 @@
 # Interrupt it with ^C if it hangs.  For example, to mount a pack:
 #	modload /lib/xu.mod && netd && telnetd && httpd	(Q-bus: xq.mod)
 #	dnetd		(DECnet, after modload; see /etc/decnet)
+#	cron		(commands at set times; see /etc/crontab)
 #	fsck -p /dev/rl0 && mount /dev/rl0 /mnt

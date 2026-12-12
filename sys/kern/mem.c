@@ -139,10 +139,10 @@ u32 kpa(const void *p)
  * The windows are never used by interrupt handlers nor held across a sleep,
  * so no locking is needed.
  */
-void pcopy(u32 dst, u32 src, u32 n)
+void pcopy(u32 dst, u32 src, u16 n)
 {
 	while (n) {
-		u16 k = n > 8128 ? 8128 : (u16)n;
+		u16 k = n > 8128 ? 8128 : n;
 		KDSA[4] = (u16)(dst >> 6);
 		KDSA[5] = (u16)(src >> 6);
 		memcpy((void *)(WDST + ((u16)dst & 077)),
@@ -153,10 +153,10 @@ void pcopy(u32 dst, u32 src, u32 n)
 	}
 }
 
-void pzero(u32 dst, u32 n)
+void pzero(u32 dst, u16 n)
 {
 	while (n) {
-		u16 k = n > 8128 ? 8128 : (u16)n;
+		u16 k = n > 8128 ? 8128 : n;
 		KDSA[4] = (u16)(dst >> 6);
 		memset((void *)(WDST + ((u16)dst & 077)), 0, k);
 		dst += k;

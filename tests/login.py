@@ -837,6 +837,29 @@ def tools():
     con.cmd('rm /nofile; echo $?', r'no such(?s:.*)1\r*\n')
     g.cmd('exit', r'')
     g.cmd('rm -rf /etc /bin/ls; ls /etc/passwd /bin/ls', r'(?s)denied.*/etc/passwd.*/bin/ls')
+    # cron: the clock is set to just before the minute it is to act on, a Wednesday
+    con.cmd('cron -t', r'^0 commands')
+    con.cmd("echo '61 * * * * root date' > /tmp/ct; echo '* * * * * nobody date' >> /tmp/ct; "
+            "echo '*/5 8-18/2 1,15 jan-mar mon-fri root date' >> /tmp/ct; cron -t /tmp/ct; echo $?",
+            r'line 1: bad time\r*\n.*line 2: no such user\r*\n1 command\r*\n1\r*\n')
+    con.cmd('cp /etc/crontab /tmp/ct; chown guest /tmp/ct; cron -t /tmp/ct', "must be root's")
+    con.cmd('i=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx; rm /tmp/ct; echo "* * * * * root echo $i$i$i$i$i$i$i$i$i" > /tmp/ct; cron -t /tmp/ct',
+            r'line 1: too long\r*\n0 commands')
+    g.cmd('cron', 'not permitted')
+    con.cmd('date 20270106115950', 'Jan')
+    con.cmd("echo '0 12 * * wed guest id > /tmp/c1; pwd >> /tmp/c1; echo $USER $PATH >> /tmp/c1' > /etc/crontab; "
+            "echo '1 12 6 1 sun root echo either > /tmp/c2' >> /etc/crontab; "
+            "echo '0-5 12 * * thu root echo wrong > /tmp/c3' >> /etc/crontab; "
+            "echo '0 12 * * * root echo from cron' >> /etc/crontab; cron", '^$')
+    con.cmd('cron', 'already running')
+    con.expect(rb'from cron', 40)
+    con.send('\r')
+    con.expect(rb'# $')
+    con.cmd('sleep 3; cat /tmp/c1', r'^uid=10\(guest\) gid=10.*\n/home/guest\r*\nguest /bin\r*\n$')
+    con.cmd("echo '30 18 * * * root echo again >> /tmp/c4' >> /etc/crontab; sleep 70; cat /tmp/c2; ls /tmp/c3 /tmp/c4",
+            r'^either\r*\n(?s:.*)c3(?s:.*)c4', 120)
+    con.cmd('date 20270106182955; sleep 20; cat /tmp/c4', r'\nagain\r*\n$')      # the clock jumps; once only
+    con.cmd('ps', r'(?s)^(?!.*cron.*cron).*cron')                  # and nothing is left unreaped
     # more
     con.cmd('i=0123456789; echo $i$i$i$i$i$i$i$i > /tmp/l; cat /tmp/l /tmp/l /tmp/l /tmp/l /tmp/l > /tmp/5', '^$')
     con.send('cat /tmp/5 /tmp/5 /tmp/5 /tmp/5 /tmp/5 /tmp/5 | more\r')
@@ -854,7 +877,12 @@ def tools():
     con.expect(rb'\r# $')
     con.cmd('more /tmp/hi | cat', '^echo scripted')
     con.cmd('stress', 'all passed')
-    con.cmd('mem', r'processes')
+    out = con.cmd('stress files', 'files and', 180)
+    n = [int(x) for x in re.findall(r'(\d+) (?:files|inodes)', out)]
+    check('over 140 files open at once', len(n) == 2 and min(n) >= 140, out)
+    con.cmd('stress inodes', 'inode table full, ', 180)
+    con.cmd('ls /tmp', r'^(?!(?s:.*)\bo\d)')
+    con.cmd('mem', r'open files +\d+ of 200(?s:.*)inodes +\d+ of 180')
     con.send('halt\r')
     con.expect(rb'system halted')
     time.sleep(0.5)
