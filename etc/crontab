@@ -1,4 +1,4 @@
-# Commands cron runs, at times in UTC.  Start cron from /etc/rc.
+# Commands cron runs, at times in UTC.  /etc/rc starts cron.
 # minute hour day-of-month month day-of-week user command
 # (*, 5, 1-5, 0,30 and */10; months and days may be names: jan, mon)
 #0 3 * * * root df >> /root/disks

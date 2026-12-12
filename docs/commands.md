@@ -253,8 +253,8 @@ the current directory if its output was a terminal. It does not wait: write
 
 ### cron
 `cron [-f]` *(root)*, `cron -t [file]`
-Run commands at set times, from `/etc/crontab`. Nothing starts it by itself: put `cron` in
-`/etc/rc`. `-f` stays in the foreground. `-t` only checks the table, or another file, and
+Run commands at set times, from `/etc/crontab`. `/etc/rc` starts it at boot;
+an `/etc/rc` kept from before that needs the line `cron` added. `-f` stays in the foreground. `-t` only checks the table, or another file, and
 says what is wrong with it.
 
 Each line of the table is five time fields, a user, and a command, which `sh` runs as that user

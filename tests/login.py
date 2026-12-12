@@ -839,6 +839,7 @@ def tools():
     g.cmd('rm -rf /etc /bin/ls; ls /etc/passwd /bin/ls', r'(?s)denied.*/etc/passwd.*/bin/ls')
     # cron: the clock is set to just before the minute it is to act on, a Wednesday
     con.cmd('cron -t', r'^0 commands')
+    con.cmd('ps', r' cron\r*\n')                                   # /etc/rc started it
     con.cmd("echo '61 * * * * root date' > /tmp/ct; echo '* * * * * nobody date' >> /tmp/ct; "
             "echo '*/5 8-18/2 1,15 jan-mar mon-fri root date' >> /tmp/ct; cron -t /tmp/ct; echo $?",
             r'line 1: bad time\r*\n.*line 2: no such user\r*\n1 command\r*\n1\r*\n')
@@ -846,13 +847,13 @@ def tools():
     con.cmd('i=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx; rm /tmp/ct; echo "* * * * * root echo $i$i$i$i$i$i$i$i$i" > /tmp/ct; cron -t /tmp/ct',
             r'line 1: too long\r*\n0 commands')
     g.cmd('cron', 'not permitted')
-    con.cmd('date 20270106115950', 'Jan')
+    con.cmd('date 20270106115930', 'Jan')
     con.cmd("echo '0 12 * * wed guest id > /tmp/c1; pwd >> /tmp/c1; echo $USER $PATH >> /tmp/c1' > /etc/crontab; "
             "echo '1 12 6 1 sun root echo either > /tmp/c2' >> /etc/crontab; "
             "echo '0-5 12 * * thu root echo wrong > /tmp/c3' >> /etc/crontab; "
-            "echo '0 12 * * * root echo from cron' >> /etc/crontab; cron", '^$')
+            "echo '0 12 * * * root echo from cron' >> /etc/crontab", '^$')
     con.cmd('cron', 'already running')
-    con.expect(rb'from cron', 40)
+    con.expect(rb'from cron', 60)
     con.send('\r')
     con.expect(rb'# $')
     con.cmd('sleep 3; cat /tmp/c1', r'^uid=10\(guest\) gid=10.*\n/home/guest\r*\nguest /bin\r*\n$')
