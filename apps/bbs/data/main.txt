@@ -1,0 +1,14 @@
+
+|11---- |15@BBS@|11 ----
+@PICTURE@
+
+|07Node @NODE@, time left: @LEFT@
+
+  |15M|07  Message areas        |15W|07  Who is on
+  |15E|07  Private mail         |15P|07  Page another node
+  |15F|07  Files                |15C|07  Chat room
+  |15D|07  Doors: games         |15U|07  Callers of this BBS
+  |15B|07  Bulletins            |15Y|07  Your settings
+  |15S|07  Manage the BBS (sysop only)
+  |15G|07  Goodbye
+

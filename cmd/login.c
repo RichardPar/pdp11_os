@@ -27,10 +27,14 @@ int main(int argc, char **argv)
 	signal(SIGQUIT, SIG_IGN);
 	signal(SIGALRM, late);
 	alarm(60);
-	if (getpass("Password: ", pw, sizeof pw) < 0)
-		return 1;
-	ok = pwcheck(argv[1], pw) & getpwnam(argv[1], &p);
-	memset(pw, 0, sizeof pw);
+	if (pwopen(argv[1]))		/* never the superuser, whatever the file says */
+		ok = getpwnam(argv[1], &p) && p.uid != 0;
+	else {
+		if (getpass("Password: ", pw, sizeof pw) < 0)
+			return 1;
+		ok = pwcheck(argv[1], pw) & getpwnam(argv[1], &p);
+		memset(pw, 0, sizeof pw);
+	}
 	if (!ok) {
 		fdprintf(1, "Login incorrect\n");
 		sleep(2);

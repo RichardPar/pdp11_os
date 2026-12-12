@@ -9,6 +9,12 @@ One line a user, colon-separated:
 The passwords are in
 .BR /etc/shadow ,
 readable by root only, as salted, iterated SHA-256.
+The word
+.B open
+in place of a hash lets the user log in without a password; never uid 0.
+.B bbsadm \-i
+sets it for the user
+.BR bbs .
 .TP
 .B /etc/ttys
 The lines

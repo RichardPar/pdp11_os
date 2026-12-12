@@ -16,13 +16,14 @@ failure. Commands marked *(root)* refuse other users or need root's files.
 | [Network hardware](#network-hardware) | `modload modunload lsmod ether` |
 | [TCP/IP](#tcpip) | `netd telnetd httpd ifconfig ping host ntpdate nc` |
 | [DECnet](#decnet) | `dnetd nmld ncp loop dndir dntype dncopy dndel dnrename sethost ctermd fald` |
+| [The BBS](#the-bbs) | `bbs bbsadm bbsxfer` |
 | [X programs](#x-programs) | `xclock xdesk xedit xfilemanager xfract xterm xviewer` |
 | [BASIC](#basic) | `basic`, and the BASIC programs in `/lib/basic` |
 | [Compiling C](#compiling-c) | `cc`, with its assembler and linker |
 | [Games](#games) | `snake g2048 life blackjack hangman wump` |
 | [Test programs](#test-programs) | `stress cctest serseq` |
 
-Alphabetically: [`[`](#test), [`basic`](#basic), [`cat`](#cat), [`cctest`](#test-programs),
+Alphabetically: [`[`](#test), [`basic`](#basic), [`bbs`](#bbs), [`bbsadm`](#bbsadm), [`bbsxfer`](#bbsxfer), [`cat`](#cat), [`cctest`](#test-programs),
 [`chmod`](#chmod), [`chown`](#chown), [`config`](#config), [`cp`](#cp-mv), [`cron`](#cron), [`cut`](#cut),
 [`date`](#date), [`dd`](#dd), [`df`](#df), [`dncopy`](#dncopy), [`dndel`](#dndel), [`dndir`](#dndir), [`dnetd`](#dnetd),
 [`ctermd`](#ctermd), [`dnrename`](#dnrename), [`fald`](#fald), [`nmld`](#nmld), [`dntype`](#dntype), [`echo`](#echo),
@@ -424,7 +425,8 @@ right, change page; up and down pick a setting; Enter or space change it; `s` sa
 
 - **TCP/IP:** the Ethernet driver (`xu` for a Unibus DELUA/DEUNA, `xq` for a Q-bus
   DEQNA/DELQA, or none), dhcp or a static address, netmask, gateway and name server
-  (`/etc/net`), and whether `netd`, `telnetd` and `httpd` start at boot.
+  (`/etc/net`), and whether `netd`, `telnetd`, `httpd`
+  and the [BBS](#the-bbs) start at boot.
 - **DECnet:** whether `dnetd` starts, and this node's `area.node` address and name
   (`/etc/decnet`).
 - **Serial lines:** for each of `console`, `tty0`-`tty7` and `ttyS1`-`ttyS3`, `getty` (a
@@ -585,10 +587,14 @@ itself. It reads `/etc/net`: the address (or `dhcp`), netmask, gateway and
 optionally a DNS server, one to a line. `-f` stays in the foreground.
 
 ### telnetd
-`telnetd [-f] [port]` *(root)*
+`telnetd [-f] [-b] [-u user] [-l program] [port]` *(root)*
 Telnet logins, on port 23 by default. Each connection gets a free
 pseudo-terminal (`ttyp0` and up) and a login. Logging out closes the
 connection; losing the connection hangs up the session.
+
+`-l` runs a program on each terminal in place of the login, and `-u` runs it as that user.
+`-b` offers the client binary transmission both ways, which file transfers need. The
+[BBS](#the-bbs) uses all three.
 
 ### httpd
 `httpd [-f] [-c config] [-p port] [-r root]` *(root)*
@@ -799,6 +805,107 @@ traces to a file.
 
     dndir 'PDPOS"guest guest"::/tmp/*'       # from another pdp11_os
     $ DIRECTORY PDPOS"guest guest"::[TMP]    ! from VMS
+
+## The BBS
+
+A bulletin board for several callers at once, over telnet, DECnet and serial lines, in the
+manner of RemoteAccess or Synchronet: message areas, private mail, file areas, a chat room,
+pages between nodes, and the games as doors. Callers have accounts of its own, not in
+`/etc/passwd`, and never get a shell. The source is in `apps/bbs`.
+
+It does nothing until root sets it up:
+
+    bbsadm -i                       # asks for the sysop's name and password
+    modload /lib/xu.mod && netd     # for telnet; or use config
+    telnetd -b -u bbs -l /bin/bbs 2323
+
+`bbsadm -i` adds the user `bbs` and makes `/bbs`, where everything is kept. The name `bbs`
+then logs in **without a password**, wherever there is a login: a serial line, telnet to port
+23, or DECnet's `SET HOST` with [`ctermd`](#ctermd) running. All that name gets is the BBS, which asks for its
+own name and password. `user lock bbs` closes that way in and `user unlock bbs` opens it.
+[`config`](#config) has a setting that starts the telnet service at boot.
+
+There are 16 sockets in the whole system, so about 11 callers can be on over the network at
+once. `SET HOST` has no file transfer: DECnet callers can list files and view text ones.
+
+### bbs
+`bbs`
+The caller's side. Menus are single keys; `?` shows the menu again. It asks the terminal its
+size, and uses colour if it gets an answer.
+
+Messages are written a line at a time, long lines being wrapped. On a line of its own, `/s`
+saves, `/a` abandons, `/l` lists, `/e 3` edits line 3, `/d 3` deletes it, `/i 3` inserts before
+it, `/q` quotes the message being answered, and `/h` is help. In the chat room `/w` is who is on
+and `/q` leaves.
+
+Files go by XMODEM, XMODEM-1K and YMODEM, and downloads also by YMODEM-g, the fastest, for
+connections that lose nothing. `telnetd` needs `-b` for uploads.
+
+### bbsadm
+`bbsadm` *(root, or a sysop from the BBS)*, `bbsadm -i` *(root)*, `bbsadm -m` *(root)*
+The sysop's program. With no option it is full screen: Tab, left and right or `1` to `8` change
+the page, up and down pick a line, the bottom line lists the keys, `q` quits. Callers of level 200
+and up have it at `S` in the main menu.
+
+| | |
+|---|---|
+| Nodes | who is on and doing what, as it changes; page a caller, call them to the chat room, disconnect them |
+| Users | levels, minutes a day, passwords; lock, delete |
+| Messages | areas, the levels to read and write them, how many messages they keep; read and delete |
+| Files | areas, and the files in them; approve uploads |
+| Doors | programs callers may run, their level and time limit |
+| Texts | the menus, the welcome and up to five bulletins, in `edit` |
+| Settings | the name, new callers, time and idle limits, room to keep on the disk, wrong passwords that lock a name |
+| Log | the latest calls, and the day's totals |
+
+**Wrong passwords** lock a name: five of them, over any number of calls, or as many as "Wrong passwords
+to lock" in Settings says (0: never). The right password starts the count again. A locked name has an
+`L` after its level in Users, where `L` opens it, as does a new password from `P`. A caller who is on
+at the time is not cut off. If it is the sysop's own name, run `bbsadm` as root.
+
+A file area is a directory, anywhere on the system that the user `bbs` may read: `S` in its list adds
+the files that are there, so a disk of files can be mounted and offered.
+
+Uploads are taken where `bbs` may also write in the area's directory. They wait in a **holding
+directory**, `/bbs/hold/NN` for area NN, and are marked `*` in the sysop's list; callers do not see
+them. `Y` moves one to the area's directory and into the list, and `D` deletes it. A sysop's own
+uploads go straight in. There must be room for them on the disk with `/bbs`.
+
+A **`FILE_ID.DIZ`** in an area's directory describes the area: its text, 10 lines at most, is shown
+above the list. Those inside archives are not looked for.
+
+A **`FILES.BBS`** there, as on shareware CD-ROMs, describes the files: `S` takes the description of
+each file in the list that has none. A line is a file's name and its description; lines starting
+with a blank, `|` or `+` go on from it. A count of downloads in brackets, or a size and a date,
+before the description are left out. What is longer than the list's last column is shown below the
+file, up to 8 lines. `Enter` on a file puts your own words in its place; to have it from
+`FILES.BBS` again, make them empty and press `S`.
+
+Neither file is listed itself, and callers cannot upload them.
+
+In the texts `|00` to `|15` set the colour, and `@BBS@`, `@SYSOP@`, `@USER@`, `@NODE@`, `@DATE@` and
+`@LEFT@` are filled in.
+
+Terminals that know ANSI also get **pictures**, in colour: the welcome, the goodbye and a heading for
+each menu. To put in your own, save one from any ANSI editor as `/bbs/text/welcome.ans`, or `main`,
+`messages`, `mail`, `files`, `goodbye`, `newuser` or `bulletin1` to `bulletin5`; it takes the place
+of the line `@PICTURE@` in the text of that name, and of what is above that line. The BBS finds out
+what characters the terminal has and translates the picture, for SyncTERM and UTF-8 terminals alike.
+Other terminals get the text alone.
+
+**Doors run as the user `bbs`**, which can read and write everything in `/bbs`. Offer games, never
+a shell, an editor, or a program that can start one or open any file.
+
+`-m` is the upkeep, for [`cron`](#cron): it deletes the oldest messages past each area's number, shortens
+the log, and clears what broken uploads left.
+
+    30 4 * * * root bbsadm -m
+
+`-i` can be run again: it puts back what is missing and changes nothing else.
+
+### bbsxfer
+`bbsxfer s x|1|y|g file...`, `bbsxfer r x|1|y base kb`
+The file transfers, which `bbs` starts. It can also send a file from the shell: `bbsxfer s y file`.
 
 ## X programs
 

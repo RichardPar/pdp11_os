@@ -1,0 +1,9 @@
+
+|11---- Messages ----|07
+@PICTURE@
+
+  |15A|07  Change area          |15L|07  List messages
+  |15N|07  New in this area     |15R|07  Read from a number
+  |15S|07  New in all areas     |15P|07  Post a message
+                          |15Q|07  Back to the main menu
+

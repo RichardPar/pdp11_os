@@ -131,6 +131,27 @@ int pwcheck(const char *user, const char *pw)
 	return ok;
 }
 
+/* Does user log in without a password?  Only if the hash in /etc/shadow is the
+ * word "open" (bbsadm -i does that for the user bbs, whose shell asks for
+ * itself).  pwcheck() refuses such a user: the word is no hash. */
+int pwopen(const char *user)
+{
+	char line[120], *p;
+	int fd = open("/etc/shadow", O_RDONLY), ok = 0;
+	if (fd < 0)
+		return 0;
+	while (fdgetline(fd, line, sizeof line) >= 0) {
+		p = line;
+		if (strcmp(field(&p), user))
+			continue;
+		field(&p);
+		ok = !strcmp(field(&p), "open");
+		break;
+	}
+	close(fd);
+	return ok;
+}
+
 int getpass(const char *prompt, char *b, int max)
 {
 	int f = gtty(0), n;

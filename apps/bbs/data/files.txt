@@ -1,0 +1,11 @@
+
+|11---- Files ----|07
+@PICTURE@
+
+  |15L|07  List the files       |15D|07  Download
+  |15V|07  View a text file     |15U|07  Upload
+  |15A|07  Change area          |15Q|07  Back to the main menu
+
+  Downloads and uploads need a terminal program with Xmodem or Ymodem.
+  DECnet's SET HOST has neither: view text files there.
+

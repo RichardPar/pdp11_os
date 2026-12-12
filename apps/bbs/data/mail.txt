@@ -1,0 +1,8 @@
+
+|11---- Private mail ----|07
+@PICTURE@
+
+  |15N|07  Read new mail        |15W|07  Write to somebody
+  |15R|07  Read from a number   |15L|07  List your mail
+  |15Q|07  Back to the main menu
+

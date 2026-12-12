@@ -51,7 +51,7 @@ static void list(void)
 			st = "no login";
 			if (shadow(f[0], s, sizeof s)) {
 				split(s, g, 3);
-				st = g[2][0] == '!' ? "locked" : "ok";
+				st = g[2][0] == '!' ? "locked" : strcmp(g[2], "open") ? "ok" : "open";
 			}
 		}
 		printf("%-8s %5s %-16s %-8s %s\n", f[0], f[2], f[5], st, f[4]);
