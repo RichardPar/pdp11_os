@@ -101,7 +101,7 @@ static void dump(const char *dir, const u8 *m, int n)
 }
 static const char *node;
 
-/* ---- characteristics: physical 1-12, logical 1-17, handler 1-10 ---- */
+/* ---- characteristics: physical 1-12, logical 1-17, handler 1-11 ---- */
 
 #define K_BOOL 1
 #define K_INT 2
@@ -113,7 +113,7 @@ static const char *node;
 struct chr {
 	u8 len, v[16];
 };
-static struct chr phys[13], logl[18], hand[11];
+static struct chr phys[13], logl[18], hand[12];
 static u8 attr[256];
 
 static struct chr *chrof(u16 sel)
@@ -123,7 +123,7 @@ static struct chr *chrof(u16 sel)
 		return &phys[id];
 	if (cls == 1 && id >= 1 && id <= 17)
 		return &logl[id];
-	if (cls == 2 && id >= 1 && id <= 10)
+	if (cls == 2 && id >= 1 && id <= 11)
 		return &hand[id];
 	return 0;
 }
@@ -146,7 +146,7 @@ static int kind(u16 sel)
 	case 2:
 		if (id == 2) return K_COMPOUND;
 		if (id == 8) return K_INT;
-		if (id == 10) return K_BITMAP1;
+		if (id == 10 || id == 11) return K_BITMAP1;	/* 11 is RSX-11M-PLUS's own */
 		if (id >= 1 && id <= 9) return K_BOOL;
 		break;
 	}
@@ -206,7 +206,7 @@ static void initchars(const char *type)
 	setbool(&hand[7], 1);		/* output escapes */
 	setint(&hand[8], 0);		/* input count state */
 	setbool(&hand[9], 0);		/* auto prompt */
-	hand[10].len = 1, hand[10].v[0] = 0;	/* error processing */
+	hand[10].len = hand[11].len = 1;	/* error processing: none */
 	/* Control characters echo as ^X, with their special functions;
 	 * everything else echoes as itself. */
 	for (i = 0; i < 256; i++)
@@ -566,9 +566,20 @@ static void startread(const u8 *m, int n)
 		complete(C_TIMEOUT, 0, 0);
 }
 
+/* A count of new lines is a CR and then that many LFs, less one that the
+ * last write's newline flag has already made. */
+static void newlines(unsigned n)
+{
+	term1(CR);
+	if (n && skiplf)
+		n--, skiplf = 0;
+	while (n--)
+		term1(LF);
+}
+
 static void dowrite(const u8 *m, int n)
 {
-	unsigned fl, pp, qq, i;
+	unsigned fl, pp, qq;
 	u8 pre, post;
 	int lost = 0;
 	if (n < 5)
@@ -585,8 +596,7 @@ static void dowrite(const u8 *m, int n)
 		lost = 1;
 	else {
 		if (pp == 1)
-			for (i = 0; i < pre; i++)
-				term1(LF);
+			newlines(pre);
 		if (pp == 2)
 			term1(pre);
 		if (skiplf && n && m[0] == LF)
@@ -594,8 +604,7 @@ static void dowrite(const u8 *m, int n)
 		skiplf = 0;
 		term(m, n);
 		if (qq == 1)
-			for (i = 0; i < post; i++)
-				term1(LF);
+			newlines(post);
 		if (qq == 2)
 			term1(post);
 		if (fl & 0x04) {	/* a newline at the end */
