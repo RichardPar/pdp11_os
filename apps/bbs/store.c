@@ -132,7 +132,7 @@ static void undone(const char *new, const char *path)
 static const struct { const char *key; void *v; char type; } keys[] = {
 	{"name", cfg.name, sizeof cfg.name}, {"sysop", cfg.sysop, sizeof cfg.sysop},
 	{"newusers", &cfg.newusers, 0}, {"newlevel", &cfg.newlevel, 0},
-	{"minutes", &cfg.mins, 0}, {"idle", &cfg.idle, 0},
+	{"minutes", &cfg.mins, 0}, {"idle", &cfg.idle, 0}, {"maxfail", &cfg.maxfail, 0},
 	{"minfree", &cfg.minfree, 1}, {"maxupload", &cfg.maxup, 1},
 };
 #define NKEY ((int)(sizeof keys / sizeof keys[0]))
@@ -143,7 +143,7 @@ void cfgload(void)
 	int fd, i;
 	strcpy(cfg.name, "TeleHog 2");
 	strcpy(cfg.sysop, "Sysop");
-	cfg.newusers = 1, cfg.newlevel = 10, cfg.mins = 60, cfg.idle = 5;
+	cfg.newusers = 1, cfg.newlevel = 10, cfg.mins = 60, cfg.idle = 5, cfg.maxfail = 5;
 	cfg.minfree = 500, cfg.maxup = 0;
 	if ((fd = open("config", O_RDONLY)) < 0 && (fd = open("config.new", O_RDONLY)) < 0)
 		return;
@@ -243,6 +243,8 @@ int finduser(const char *name, struct user *u)
 	close(fd);
 	return -1;
 }
+
+int shut(const struct user *u) { return cfg.maxfail > 0 && u->fails >= cfg.maxfail; }
 
 int adduser(struct user *u)
 {

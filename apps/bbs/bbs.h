@@ -25,7 +25,8 @@
 struct user {
 	char name[NAMESZ], salt[10], hash[66], from[NAMESZ];
 	u8 level, flags;
-	u8 rows, pad;
+	u8 rows;
+	u8 fails;			/* wrong passwords since the last right one */
 	u16 calls, posts, ups, downs;
 	u16 mins;			/* a day; 0: the BBS's setting */
 	u16 used;			/* minutes used on day */
@@ -97,6 +98,7 @@ struct node {
 struct cfg {
 	char name[40], sysop[NAMESZ];
 	int newusers, newlevel, mins, idle;
+	int maxfail;			/* wrong passwords that close a name; 0: any number */
 	long minfree, maxup;		/* KB */
 };
 
@@ -119,6 +121,7 @@ int cfgsave(void);
 void logmsg(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 void clean(char *s);			/* printable ASCII only, no blanks at the ends */
 int finduser(const char *name, struct user *u);		/* record number or -1 */
+int shut(const struct user *u);		/* closed by wrong passwords? */
 int adduser(struct user *u);
 void setpass(struct user *u, const char *pw);
 int chkpass(const struct user *u, const char *pw);

@@ -94,7 +94,7 @@ static const char *const texts[] = {"welcome.txt", "main.txt", "messages.txt", "
 
 static const char *const sname[] = {"Name of the BBS", "Sysop (gets mail to \"sysop\")", "New callers may join (1 or 0)",
 	"Level of a new caller", "Minutes a day (0: no limit)", "Idle minutes allowed (0: any)",
-	"KB to keep free on the disk", "Largest upload, KB (0: any)"};
+	"KB to keep free on the disk", "Largest upload, KB (0: any)", "Wrong passwords to lock (0: no)"};
 
 /* What rows the page has. */
 static void gather(void)
@@ -206,7 +206,7 @@ static void drawrow(int r)
 		break;
 	case P_USERS:
 		if (rget("users.dat", i, &x, sizeof x))
-			sprintf(l, "%-23s %3u%c %5u %5u  %-15s  %s", x.name, x.level, x.flags & U_LOCK ? 'L' : ' ',
+			sprintf(l, "%-23s %3u%c %5u %5u  %-15s  %s", x.name, x.level, x.flags & U_LOCK || shut(&x) ? 'L' : ' ',
 				x.calls, x.posts, dstr(x.last, b), x.from);
 		break;
 	case P_MSGS:
@@ -241,6 +241,7 @@ static void drawrow(int r)
 		case 5: sprintf(l + 32, "%d", cfg.idle); break;
 		case 6: sprintf(l + 32, "%ld", cfg.minfree); break;
 		case 7: sprintf(l + 32, "%ld", cfg.maxup); break;
+		case 8: sprintf(l + 32, "%d", cfg.maxfail); break;
 		}
 		break;
 	}
@@ -344,8 +345,12 @@ static int change(int n, void (*f)(struct user *, const void *), const void *arg
 	return ok;
 }
 static void chlevel(struct user *x, const void *a) { x->level = ((const u16 *)a)[0], x->mins = ((const u16 *)a)[1]; }
-static void chlock(struct user *x, const void *a) { (void)a; x->flags ^= U_LOCK; }
-static void chpass(struct user *x, const void *a) { setpass(x, a); }
+static void chlock(struct user *x, const void *a)	/* a: to lock it? */
+{
+	x->flags = a ? x->flags | U_LOCK : x->flags & ~U_LOCK;
+	x->fails = 0;
+}
+static void chpass(struct user *x, const void *a) { setpass(x, a), x->fails = 0; }
 
 static void kick(int uno)		/* off with them, if they are on */
 {
@@ -393,10 +398,11 @@ static void users(int c)
 			status(change(idx[sel], chpass, b) ? "%s has a new password." : "%s could not be changed.", x.name);
 		break;
 	case 'l':
-		change(idx[sel], chlock, 0);
-		if (!(x.flags & U_LOCK))
+		i = !(x.flags & U_LOCK || shut(&x));
+		change(idx[sel], chlock, i ? &x : 0);
+		if (i)
 			kick(idx[sel]);
-		status("%s %s.", x.name, x.flags & U_LOCK ? "unlocked" : "locked");
+		status("%s %s.", x.name, i ? "locked" : "unlocked");
 		break;
 	case 'd':
 		if (sure("Delete this caller, and their mail?")) {
@@ -908,6 +914,7 @@ static void settings(int c)
 	case 5: cfg.idle = numfield("Minutes", cfg.idle, 0, 1440); break;
 	case 6: cfg.minfree = numfield("KB", cfg.minfree, 0, 1000000000L); break;
 	case 7: cfg.maxup = numfield("KB", cfg.maxup, 0, 1000000000L); break;
+	case 8: cfg.maxfail = numfield("Wrong passwords", cfg.maxfail, 0, 250); break;
 	}
 	status(cfgsave() ? "Saved; it holds for the calls that begin now." : "It could not be saved.");
 }

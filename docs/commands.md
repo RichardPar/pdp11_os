@@ -855,8 +855,13 @@ and up have it at `S` in the main menu.
 | Files | areas, and the files in them; approve uploads |
 | Doors | programs callers may run, their level and time limit |
 | Texts | the menus, the welcome and up to five bulletins, in `edit` |
-| Settings | the name, new callers, time and idle limits, room to keep on the disk |
+| Settings | the name, new callers, time and idle limits, room to keep on the disk, wrong passwords that lock a name |
 | Log | the latest calls, and the day's totals |
+
+**Wrong passwords** lock a name: five of them, over any number of calls, or as many as "Wrong passwords
+to lock" in Settings says (0: never). The right password starts the count again. A locked name has an
+`L` after its level in Users, where `L` opens it, as does a new password from `P`. A caller who is on
+at the time is not cut off. If it is the sysop's own name, run `bbsadm` as root.
 
 A file area is a directory, anywhere on the system that the user `bbs` may read: `S` in its list adds
 the files that are there, so a disk of files can be mounted and offered.

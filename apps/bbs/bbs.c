@@ -522,6 +522,33 @@ static int join(void)
 	return uno;
 }
 
+/* Count a wrong password for user no, or forget them after a right one: 1 if the
+ * name is closed.  That stops new calls only: one that is on goes on, or anybody
+ * could end it from outside. */
+static int tried(int no, int right)
+{
+	struct user x;
+	int r = 1;
+	if (!lock("users"))
+		return 1;
+	if (rget("users.dat", no, &x, sizeof x)) {
+		if (right && !shut(&x)) {
+			if (x.fails) {
+				x.fails = 0;
+				rput("users.dat", no, &x, sizeof x);
+			}
+		} else if (!right && x.fails < 255) {
+			x.fails++;
+			rput("users.dat", no, &x, sizeof x);
+			if (cfg.maxfail && x.fails == cfg.maxfail)
+				logmsg("%d %s: closed after %d wrong passwords", node + 1, x.name, x.fails);
+		}
+		r = shut(&x);
+	}
+	unlock("users");
+	return r;
+}
+
 static int login(void)
 {
 	char n[NAMESZ], pw[24];
@@ -543,6 +570,13 @@ static int login(void)
 		ask("|14Password:|07 ", pw, sizeof pw, A_HIDE);
 		memset(&u, 0, sizeof u);
 		no = finduser(n, &u);
+		/* whether the password is right is not said once the name is closed */
+		if (no >= 0 && (shut(&u) || tried(no, chkpass(&u, pw)))) {
+			out("There were too many wrong passwords for this name: ask the sysop.\n");
+			memset(&u, 0, sizeof u);
+			sleep(2);
+			return 0;
+		}
 		if (!chkpass(&u, pw) || no < 0) {	/* the same work for an unknown name */
 			logmsg("%d wrong name or password for %s", node + 1, n);
 			out("Wrong name or password.\n");
