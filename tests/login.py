@@ -1954,6 +1954,16 @@ def ctermd(con, api):
     if ok:
         os.write(fd, b'echo over cterm; who\r')
         check('ctermd: commands run, echoed and answered', want(rb'echo over cterm; who\r*\n+over cterm\r*\n(?s:.*)root +ttyp\d'))
+        # bursts of more than dnetd queues, with nothing typed after: the end must come by itself
+        con.cmd('cat' + ' /etc/rc' * 8 + ' > /tmp/b1; cat' + ' /tmp/b1' * 4 + ' > /tmp/burst; rm /tmp/b1', '^$')
+        check('ctermd: 8 KB to send', int(con.cmd('cat /tmp/burst | wc').split()[2]) > 8000)
+        for i in range(20):
+            os.write(fd, b'cat /tmp/burst; echo done%d.\r' % i)
+            ok = want(rb'\ndone%d\.' % i, 30)
+            if not ok:
+                break
+        check('ctermd: long output arrives whole, unprompted', ok, f'round {i}')
+        con.cmd('rm /tmp/burst', '^$')
         os.write(fd, b'exit\r')
         check('ctermd: logging out ends the session', want(rb'DISCONNECTED', 30))
     try:
@@ -2238,6 +2248,9 @@ api {tmp}/api.sock
         check('20 seconds take 20 seconds', 19 < took[-1] < 22, took)
         con.cmd('sysinfo | grep clock', rf'KW11-L line clock, {hz} Hz')
         check('nothing dropped or resent', re.search(r'resent 0 times, dropped 0', out), out)
+        if only in (None, 'burst'):         # after that check: this node to itself drops some
+            for i in range(4):
+                con.cmd(f'stress dnet {i}', 'dnet passed', 120)
         # dnetd watches its worker: kill the worker and it comes back, finds the router and answers
         ps = con.cmd('ps')
         procs = [l.split() for l in ps.splitlines() if l.rstrip().endswith('dnetd')]

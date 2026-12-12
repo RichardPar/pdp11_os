@@ -83,6 +83,7 @@ struct link {
 	u16 nxt;		/* next new segment number */
 	u8 qb[NQ], qn, sent;	/* buffers, oldest first; how many sent */
 	int credit;		/* the peer's flow control allowance */
+	u8 more;		/* the socket has data there was no room for: see out() */
 	u16 tries;
 	u32 rtime;		/* when to resend */
 	u16 rto;
@@ -889,7 +890,9 @@ static int queuemsg(struct link *l, const u8 *d, int n)
 	return 1;
 }
 
-/* Data from the socket, made into segments. */
+/* Data from the socket, made into segments.  What finds no room stays in the
+ * socket, which asks for attention only when something is written to it: so
+ * l->more has work() come back, when acknowledgements may have made room. */
 static void out(int k)
 {
 	struct link *l = &L[k];
@@ -897,6 +900,7 @@ static void out(int k)
 	struct buf *b;
 	int r, n, segs;
 
+	l->more = 0;
 	if (l->kind != K_LINK || l->state != DL_RUN || l->dead)
 		return;
 	for (;;) {
@@ -905,14 +909,18 @@ static void out(int k)
 		if (l->type == SOCK_SEQPACKET) {
 			n = st.next - 10;
 			segs = n ? (n + l->segsize - 1) / l->segsize : 1;
-			if (l->qn + segs > NQ || nfree() < segs)
+			if (l->qn + segs > NQ || nfree() < segs) {
+				l->more = 1;
 				break;
+			}
 			if ((r = sock(SOCK_PULL, ctl, msg, sizeof msg, k, 0)) < 10)
 				break;
 			queuemsg(l, msg + 10, r - 10);
 		} else {
-			if (l->qn >= NQ || nfree() < 1)
+			if (l->qn >= NQ || nfree() < 1) {
+				l->more = 1;
 				break;
+			}
 			if ((r = sock(SOCK_PULL, ctl, msg, l->segsize, k, 0)) <= 0)
 				break;
 			b = &B[l->qb[l->qn++] = bget()];
@@ -1194,10 +1202,10 @@ static void connectin(u16 from, u8 *p, u16 n)
 			r.family = AF_DECnet;
 			r.a = L[j].peer;
 			r.a.node = L[j].node;
+			if (!L[j].defer)
+				confirm(j);	/* first: they may write at once */
 			reply(k, 0, j + 1, &r, sizeof r);
 		}
-		if (!L[j].defer)
-			confirm(j);
 	}
 }
 
@@ -1719,9 +1727,9 @@ static void request(int k)
 			sa.family = AF_DECnet;
 			sa.a = L[i].peer;
 			sa.a.node = L[i].node;
-			reply(k, 0, i + 1, &sa, sizeof sa);
 			if (!L[i].defer)
-				confirm(i);
+				confirm(i);	/* first: they may write at once */
+			reply(k, 0, i + 1, &sa, sizeof sa);
 			return;
 		} else if (q->a)
 			r = -EAGAIN;
@@ -1966,16 +1974,19 @@ static void work(void)
 		kpoll(p, 2, nloop ? 0L : 200L);
 		nowms = clock_ms();
 		ethinput();
-		for (i = 0; i < nloop; i++)	/* to this node: as if received */
-			nspin(me, loopq[i].d, loopq[i].len);
-		if (i) {
-			n = nloop - i;	/* more may have come meanwhile */
-			memmove(loopq, loopq + i, n * sizeof loopq[0]);
-			nloop = n;
+		/* To this node: as if received.  Each leaves the queue before it is
+		 * looked at, or a full window would leave no room for its acks. */
+		for (i = nloop; i; i--) {
+			n = loopq[0].len;
+			memcpy(frame, loopq[0].d, n);
+			memmove(loopq, loopq + 1, --nloop * sizeof loopq[0]);
+			nspin(me, frame, n);
 		}
 		ev = (unsigned)sock(SOCK_EVENTS, ctl);
 		for (k = 0; k < NS; k++)
-			if (ev & 1u << k)
+			/* unasked: one with more to send, or closed by its owner
+			 * and to be disconnected once all is acknowledged */
+			if (ev & 1u << k || L[k].more || (L[k].closing && L[k].state == DL_RUN))
 				service(k);
 		timers();
 	}
