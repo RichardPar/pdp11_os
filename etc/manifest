@@ -96,6 +96,7 @@
 /etc/decnet 0644 0 0 f:etc/decnet
 /etc/dnnodes 0644 0 0 f:etc/dnnodes
 /etc/rc 0644 0 0 f:etc/rc
+/etc/crontab 0644 0 0 f:etc/crontab
 /etc/ttys 0644 0 0 f:etc/ttys
 /etc/motd 0644 0 0 f:etc/motd
 /etc/issue 0644 0 0 f:etc/issue
