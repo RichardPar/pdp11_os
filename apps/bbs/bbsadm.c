@@ -543,13 +543,11 @@ static int scandir(int area, const char *dir)
 		for (i = 0; i < n / (int)sizeof de[0]; i++) {
 			memset(&f, 0, sizeof f);
 			memcpy(f.name, de[i].d_name, DIRSIZ);
-			if (!de[i].d_ino || !fileok(f.name))
+			if (!de[i].d_ino || !fileok(f.name) || special(f.name))
 				continue;
 			sprintf(p, "%s/%s", dir, f.name);
 			if (stat(p, &st) < 0 || !S_ISREG(st.st_mode) || access(p, R_OK) < 0)
 				continue;
-			if (!strncmp(f.name, "up", 2) && strchr(f.name, '.') && alive(atoi(f.name + 2)))
-				continue;	/* arriving now */
 			for (k = 0; rget(fdat(area), k, &x, sizeof x); k++)
 				if (x.flags & F_USED && !strcmp(x.name, f.name))
 					break;
@@ -578,16 +576,137 @@ static void upd(int i, const struct fent *f)	/* one the caller's side may have c
 	unlock("files");
 }
 
+/* The entry for this file in the list, if it says nothing about it: its number or -1. */
+static int undescribed(int area, const char *name, struct fent *f)
+{
+	static struct fent b[8];
+	int fd = open(fdat(area), O_RDONLY), n, i, k = 0, found = -1;
+	if (fd < 0)
+		return -1;
+	while (found < 0 && (n = read(fd, b, sizeof b) / (int)sizeof b[0]) > 0)
+		for (i = 0; i < n; i++, k++)
+			if (b[i].flags & F_USED && !b[i].desc[0] && !strcasecmp(b[i].name, name)) {
+				*f = b[i];
+				found = k;
+				break;
+			}
+	close(fd);
+	return found;
+}
+
+/* A column of a FILES.BBS that is a size or a date, and the blanks after it. */
+static char *column(char *p, int date)
+{
+	char *q = p;
+	int digits = 0, marks = 0;
+	for (; *q && *q != ' '; q++)
+		if (*q >= '0' && *q <= '9')
+			digits++;
+		else if (date && (*q == '-' || *q == '/' || *q == '.'))
+			marks++;
+		else if (date || (*q != ',' && *q != 'K' && *q != 'k'))
+			return 0;
+	if (!digits || (date && marks != 2))
+		return 0;
+	while (*q == ' ')
+		q++;
+	return q;
+}
+
+/* Keep what FILES.BBS said about a file. */
+static int describe(int area, int n, struct fent *f, char *text)
+{
+	char *e = strchr(text, '\n');
+	int len;
+	if (e)
+		*e = 0;
+	len = strlen(text);
+	snprintf(f->desc, sizeof f->desc, "%s", text);
+	clean(f->desc);
+	if (!f->desc[0])		/* a first line of line characters, say */
+		strcpy(f->desc, "(below)");
+	if (e)
+		*e = '\n';
+	upd(n, f);
+	aboutput(area, n, f, e || len > 34 || strcmp(f->desc, text) ? text : "");
+	return 1;
+}
+
+/* Take descriptions from a FILES.BBS in the directory, for files that have none:
+ * how many.  A line is a name and a description, with perhaps a count of
+ * downloads in brackets, or a size and a date, between them; lines that start
+ * with a blank, | or + go on from the one before.  All else is decoration. */
+static int filesbbs(int area, const char *dir)
+{
+	static struct rd r;
+	static char l[256], text[ABOUTSZ];
+	struct fent f;
+	char p[90], *q, *d;
+	int n = -1, len, lines = 0, done = 0;
+
+	if (!infile(p, dir, "FILES.BBS") || rdopen(&r, p) < 0)
+		return 0;
+	while ((len = rdline(&r, l, sizeof l)) >= 0 && !memchr(l, 032, len)) {
+		plain(l, sizeof l);
+		if (strchr(" |+", l[0])) {	/* blank lines too, which end it */
+			for (q = l; *q == ' '; q++)
+				;
+			if (*q == '|' || *q == '+')
+				for (q++; *q == ' '; q++)
+					;
+			len = strlen(text);
+			if (!*q) {
+				if (n >= 0)
+					done += describe(area, n, &f, text);
+				n = -1;
+			} else if (n >= 0 && lines < 8 && len + 2 < ABOUTSZ) {
+				snprintf(text + len, sizeof text - len, "%s%.70s", len ? "\n" : "", q);
+				lines++;
+			}
+			continue;
+		}
+		if (n >= 0)
+			done += describe(area, n, &f, text);
+		n = -1;
+		if ((q = strchr(l, ' ')))
+			*q++ = 0;
+		else
+			q = l + strlen(l);
+		if (!fileok(l) || (n = undescribed(area, l, &f)) < 0)
+			continue;
+		while (*q == ' ')
+			q++;
+		if (*q == '[' || *q == '(') {
+			for (d = q + 1; *d == ' ' || (*d >= '0' && *d <= '9'); d++)
+				;
+			if (d > q + 1 && (*d == ']' || *d == ')'))
+				for (q = d + 1; *q == ' '; q++)
+					;
+		} else if ((d = column(q, 0)) && (d = column(d, 1)))
+			q = d;
+		snprintf(text, sizeof text, "%.70s", q);
+		lines = 1;
+	}
+	if (n >= 0)
+		done += describe(area, n, &f, text);
+	rdclose(&r);
+	return done;
+}
+
 static void areafiles(int c)
 {
 	struct fent f;
 	char p[90];
-	int n;
+	const char *why;
+	int n, d;
 	if (c == 's') {
 		n = scandir(inarea, fa.path);
+		d = filesbbs(inarea, fa.path);
 		fcount(inarea);
 		if (n < 0)
 			status("%s cannot be read.", fa.path);
+		else if (d)
+			status("%d files added, %d described by FILES.BBS.", n, d);
 		else
 			status("%d files added.", n);
 		return;
@@ -597,9 +716,18 @@ static void areafiles(int c)
 	switch (c) {
 	case '\n':
 		field("About", f.desc, sizeof f.desc);
+		aboutput(inarea, idx[sel], &f, "");	/* this is instead of it */
 		upd(idx[sel], &f);
 		break;
 	case 'y':
+		if (!(f.flags & F_NEW)) {
+			status("%s is in the list already.", f.name);
+			break;
+		}
+		if ((why = release(inarea, fa.path, f.name))) {
+			status("No: %s.", why);
+			break;
+		}
 		f.flags &= ~F_NEW;
 		upd(idx[sel], &f);
 		logmsg("sysop: approved %s", f.name);
@@ -607,12 +735,16 @@ static void areafiles(int c)
 		break;
 	case 'd':
 		if (sure("Delete the file itself?")) {
-			sprintf(p, "%s/%s", fa.path, f.name);
+			if (f.flags & F_NEW)
+				strcpy(p, holdpath(inarea, f.name));
+			else
+				sprintf(p, "%s/%s", fa.path, f.name);
 			if (unlink(p) < 0 && errno != ENOENT) {
 				status("%s: %s", f.name, strerror(errno));
 				return;
 			}
 			f.flags = 0;
+			aboutput(inarea, idx[sel], &f, "");
 			upd(idx[sel], &f);
 			status("%s deleted.", f.name);
 		}
@@ -670,10 +802,13 @@ static void fareas(int c)
 		sel = top = 0;
 		break;
 	case 'd':
-		if (sure("Drop this area?  (Its files stay on the disk.)")) {
+		if (pending(i))
+			status("Uploads wait in it: approve or delete them first.");
+		else if (sure("Drop this area?  (Its files stay on the disk.)")) {
 			memset(&a, 0, sizeof a);
 			rput("fareas.dat", i, &a, sizeof a);
 			unlink(fdat(i));
+			unlink(aboutdat(i));
 			status("Dropped.");
 		}
 		break;
@@ -727,21 +862,6 @@ static void doors(int c)
 		}
 		break;
 	}
-}
-
-static int copy(const char *from, const char *to)
-{
-	int a = open(from, O_RDONLY), b, ok;
-	if (a < 0)
-		return 0;
-	if ((b = open(to, O_WRONLY | O_CREAT | O_TRUNC, 0600)) < 0) {
-		close(a);
-		return 0;
-	}
-	ok = copyfd(a, b) >= 0;
-	close(a);
-	close(b);
-	return ok;
 }
 
 static void edtext(int c)
@@ -798,7 +918,6 @@ static void upkeep(void)
 {
 	static struct dirent de[16];
 	struct area a;
-	struct farea f;
 	struct stat st;
 	char p[90];
 	int i, n, k, fd, in, to, went = 0;
@@ -821,18 +940,16 @@ static void upkeep(void)
 		}
 		unlock("log");
 	}
-	for (i = 0; i < MAXFAREA; i++) {	/* what broken uploads left */
-		if (!rget("fareas.dat", i, &f, sizeof f) || !f.used || (fd = open(f.path, O_RDONLY)) < 0)
-			continue;
+	for (i = 0; i < MAXFAREA; i++)
+		fcount(i);
+	if ((fd = open("hold", O_RDONLY)) >= 0) {	/* what broken uploads left */
 		while ((n = read(fd, de, sizeof de)) > 0)
 			for (k = 0; k < n / (int)sizeof de[0]; k++)
-				if (de[k].d_ino && !strncmp(de[k].d_name, "up", 2) && de[k].d_name[2] >= '0' &&
-				    de[k].d_name[2] <= '9' && !alive(atoi(de[k].d_name + 2))) {
-					sprintf(p, "%s/%.14s", f.path, de[k].d_name);
+				if (de[k].d_ino && !strncmp(de[k].d_name, "up", 2) && !alive(atoi(de[k].d_name + 2))) {
+					sprintf(p, "hold/%.14s", de[k].d_name);
 					unlink(p);
 				}
 		close(fd);
-		fcount(i);
 	}
 	if ((fd = open("lock", O_RDONLY)) >= 0) {
 		while ((n = read(fd, de, sizeof de)) > 0)

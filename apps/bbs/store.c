@@ -636,6 +636,110 @@ int fileok(const char *s)
 	return n >= 1 && n <= DIRSIZ;
 }
 
+int copy(const char *from, const char *to)
+{
+	int a = open(from, O_RDONLY), b, ok;
+	if (a < 0)
+		return 0;
+	if ((b = open(to, O_WRONLY | O_CREAT | O_TRUNC, 0600)) < 0) {
+		close(a);
+		return 0;
+	}
+	ok = copyfd(a, b) >= 0;
+	close(a);
+	close(b);
+	return ok;
+}
+
+/* Uploads wait for the sysop out of reach, in hold/NN for area NN. */
+char *holdpath(int area, const char *name)
+{
+	static char p[32];
+	sprintf(p, "hold/%02d%s%.14s", area, *name ? "/" : "", name);
+	return p;
+}
+
+const char *release(int area, const char *dir, const char *name)
+{
+	char to[90], *from = holdpath(area, name);
+	if (access(from, R_OK) < 0)
+		return "it is not in the holding directory";
+	sprintf(to, "%s/%s", dir, name);
+	if (access(to, F_OK) == 0)
+		return "the area's directory has one of that name";
+	if (link(from, to) < 0 && !copy(from, to)) {	/* a copy, to another disk */
+		unlink(to);
+		return "it cannot be written to the area's directory";
+	}
+	unlink(from);
+	return 0;
+}
+
+int special(const char *s)
+{
+	return !strcasecmp(s, "FILE_ID.DIZ") || !strcasecmp(s, "FILEID.DIZ") || !strcasecmp(s, "FILES.BBS");
+}
+
+int infile(char *path, const char *dir, const char *name)
+{
+	char *p;
+	sprintf(path, "%s/%s", dir, name);
+	if (access(path, R_OK) == 0)
+		return 1;
+	for (p = strrchr(path, '/'); *p; p++)
+		if (*p >= 'A' && *p <= 'Z')
+			*p += 'a' - 'A';
+	return access(path, R_OK) == 0;
+}
+
+/* What is not ASCII stays: such files are in the PC's characters. */
+void plain(char *s, int max)
+{
+	char *d = s;
+	int w = 0;
+	for (; *s; s++) {
+		if (*s == 033 && s[1] == '[') {
+			for (s += 2; *s && (u8)*s < '@'; s++)
+				;
+			if (!*s)
+				break;
+			continue;
+		}
+		if (*s == '\t')
+			*s = ' ';
+		if ((u8)*s >= ' ' && *s != 127 && w < max)
+			d[w++] = *s;
+	}
+	while (w && d[w - 1] == ' ')
+		w--;
+	d[w] = 0;
+}
+
+char *aboutdat(int area)
+{
+	static char p[16];
+	sprintf(p, "files/%02d.txt", area);
+	return p;
+}
+int aboutget(int area, int n, const struct fent *f, char *text)
+{
+	struct about a;
+	if (!rget(aboutdat(area), n, &a, sizeof a) || strncmp(a.name, f->name, sizeof a.name) || !a.text[0])
+		return 0;
+	memcpy(text, a.text, ABOUTSZ);
+	return 1;
+}
+void aboutput(int area, int n, const struct fent *f, const char *text)
+{
+	struct about a;
+	if (!*text && !aboutget(area, n, f, a.text))
+		return;
+	memset(&a, 0, sizeof a);
+	strcpy(a.name, f->name);
+	strncpy(a.text, text, ABOUTSZ - 1);
+	rput(aboutdat(area), n, &a, sizeof a);
+}
+
 int fadd(int area, struct fent *f)
 {
 	char path[16];

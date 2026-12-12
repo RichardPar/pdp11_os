@@ -3777,8 +3777,33 @@ DESCRIPTION
        A file area is a directory, anywhere on the system that
        the user bbs may read: S in its  list  adds  the  files
        that  are  there, so a disk of files can be mounted and
-       offered. Uploads, where bbs may also write, wait  until
-       the sysop approves them with y.
+       offered.
+
+       Uploads are taken where  bbs  may  also  write  in  the
+       area's directory. They wait in a **holding directory**,
+       /bbs/hold/NN  for  area  NN,  and  are  marked * in the
+       sysop's list; callers do not see them. Y moves  one  to
+       the  area's  directory and into the list, and D deletes
+       it. A sysop's own uploads go straight in. There must be
+       room for them on the disk with /bbs.
+
+       A **FILE_ID.DIZ** in an area's directory describes  the
+       area:  its  text,  10 lines at most, is shown above the
+       list. Those inside archives are not looked for.
+
+       A **FILES.BBS** there, as  on  shareware  CD-ROMs,  de‐
+       scribes the files: S takes the description of each file
+       in  the list that has none. A line is a file's name and
+       its description; lines starting with a blank, | or + go
+       on from it. A count of downloads in brackets, or a size
+       and a date, before the description are left  out.  What
+       is  longer  than  the list's last column is shown below
+       the file, up to 8 lines. Enter on a file puts your  own
+       words  in  its  place; to have it from FILES.BBS again,
+       make them empty and press S.
+
+       Neither file is listed itself, and callers  cannot  up‐
+       load them.
 
        In  the  texts  |00  to  |15 set the colour, and @BBS@,
        @SYSOP@, @USER@, @NODE@, @DATE@ and @LEFT@  are  filled

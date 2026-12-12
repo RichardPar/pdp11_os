@@ -425,6 +425,12 @@ static void glyph(int c)
 	}
 }
 
+void pcline(const char *s)
+{
+	while (*s)
+		glyph((u8)*s++);
+}
+
 /* Open file's picture, or the one shipped: -1 if there is none, or no way to show it. */
 static int picopen(const char *file)
 {

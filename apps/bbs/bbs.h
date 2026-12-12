@@ -72,7 +72,12 @@ struct fent {
 	u8 flags, pad;
 };
 #define F_USED 1
-#define F_NEW 2				/* waits for the sysop */
+#define F_NEW 2				/* waits for the sysop, in hold/NN */
+
+/* files/NN.txt: for the same entry in NN.dat, what FILES.BBS says when it is
+ * more than fits there, or nothing; it is for a file of this name.  256 bytes. */
+#define ABOUTSZ 240
+struct about { char name[16], text[ABOUTSZ]; };
 
 /* doors.dat: 128 bytes each */
 struct door { char name[32], cmd[88]; u8 level, used; u16 mins; u8 spare[4]; };
@@ -99,6 +104,7 @@ _Static_assert(sizeof(struct user) == 256, "user");
 _Static_assert(sizeof(struct area) == 64, "area");
 _Static_assert(sizeof(struct msg) == 128 && sizeof(struct mhead) == 128, "msg");
 _Static_assert(sizeof(struct farea) == 96 && sizeof(struct fent) == 96, "file");
+_Static_assert(sizeof(struct about) == 256, "about");
 _Static_assert(sizeof(struct door) == 128, "door");
 _Static_assert(sizeof(struct node) == 64, "node");
 
@@ -131,6 +137,15 @@ int nodeget(int n, struct node *);	/* 1 if somebody is on it */
 int nodeflag(int n, int flag);
 int nodepage(int n, const char *from, const char *text);
 int fileok(const char *name);		/* a name an upload may have */
+int copy(const char *from, const char *to);	/* 1 if it worked */
+char *holdpath(int area, const char *name);	/* where an upload waits; name "": the directory */
+const char *release(int area, const char *dir, const char *name);	/* from there to dir; 0 or what is wrong */
+int special(const char *name);		/* FILE_ID.DIZ or FILES.BBS, which are about files */
+int infile(char *path, const char *dir, const char *name);	/* name in capitals or small letters */
+void plain(char *s, int max);		/* no control characters or escape sequences */
+char *aboutdat(int area);
+int aboutget(int area, int n, const struct fent *f, char *text);	/* text: ABOUTSZ */
+void aboutput(int area, int n, const struct fent *f, const char *text);	/* "": none */
 int fadd(int area, struct fent *f);	/* new entry: its number or -1 */
 void fcount(int area);
 long diskfree(const char *path);	/* KB */
@@ -142,6 +157,7 @@ long diskfree(const char *path);	/* KB */
 #define K_LEFT 0x104
 #define K_NONE 0x1ff			/* the time given has passed */
 extern int color, rows, nlines;
+void pcline(const char *s);		/* print it, in the PC's characters */
 extern volatile int gone;		/* hung up, or told to go */
 extern void (*ontick)(void);		/* each second spent waiting for a key */
 extern void (*onbye)(void);		/* clean up before leaving */

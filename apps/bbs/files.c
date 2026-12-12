@@ -32,20 +32,58 @@ static char *size(u32 n)
 	return b;
 }
 
+/* A FILE_ID.DIZ in the directory describes the area: its first 10 lines.  0 if
+ * the caller has seen enough. */
+static int heading(void)
+{
+	static struct rd r;
+	char p[90], l[160];
+	int k, n, ok = 1;
+
+	if ((!infile(p, fa.path, "FILE_ID.DIZ") && !infile(p, fa.path, "FILEID.DIZ")) || rdopen(&r, p) < 0)
+		return 1;
+	out("\n");
+	for (k = 0; ok && k < 10 && (n = rdline(&r, l, sizeof l)) >= 0 && !memchr(l, 032, n); k++) {
+		plain(l, 72);
+		out("  |03");
+		pcline(l);
+		out("|07\n");
+		ok = more();
+	}
+	rdclose(&r);
+	return ok;
+}
+
 static void list(void)
 {
 	struct fent f;
-	char d[24];
+	char d[24], t[ABOUTSZ], *p, *q;
 	int i, any = 0;
 	nlines = 0;
+	if (!heading())
+		return;
 	out("\n|11 No  Name            Size  Date       Gets  About|07\n");
 	for (i = 1; rget(dat(), i - 1, &f, sizeof f); i++) {
 		if (!entry(i, &f))
 			continue;
 		any = 1;
-		out("|15%3d|07  %-14s %5s  %.9s %5u  %.34s\n", i, f.name, size(f.size), dstr(f.date, d), f.downs, f.desc);
+		out("|15%3d|07  %-14s %5s  %.9s %5u  %.34s\n", i, f.name, size(f.size), dstr(f.date, d), f.downs,
+		    aboutget(area, i - 1, &f, t) ? "" : f.desc);
 		if (!more())
 			return;
+		if (!aboutget(area, i - 1, &f, t))
+			continue;
+		for (p = t; *p; p = q) {	/* too much for the line: below it */
+			if ((q = strchr(p, '\n')))
+				*q++ = 0;
+			else
+				q = p + strlen(p);
+			out("       |03");
+			pcline(p);
+			out("|07\n");
+			if (!more())
+				return;
+		}
 	}
 	if (!any)
 		out("No files here yet.\n");
@@ -148,26 +186,33 @@ static void download(void)
 	usave();
 }
 
-/* bbsxfer has left file k of this upload as upPID.K in the area's directory.
- * Give it its name there and an entry in the list. */
+/* bbsxfer has left file k of this upload as hold/upPID.K.  It goes to the area's
+ * holding directory under its name, with an entry in the list, and from there to
+ * the area when the sysop approves it: at once, if this is the sysop. */
 static void take(int k, const char *name)
 {
 	struct fent f;
 	struct stat st;
 	char tmp[90], b[20];
+	const char *why;
 
-	sprintf(tmp, "%s/up%u.%d", fa.path, (unsigned)getpid(), k);
+	sprintf(tmp, "hold/up%u.%d", (unsigned)getpid(), k);
 	if (stat(tmp, &st) < 0)
 		return;
+	if (special(name)) {		/* they describe the whole area */
+		out("%s is for the sysop to put there: it is not kept.\n", name);
+		unlink(tmp);
+		return;
+	}
 	memset(&f, 0, sizeof f);
 	strncpy(b, name, sizeof b - 1);
 	b[sizeof b - 1] = 0;
 	for (;;) {
-		if (!fileok(b) || !strncmp(b, "up", 2))
-			out("%s cannot be its name here: use 1 to 14 letters, digits and . _ -, not starting with \"up\".\n", b);
+		if (!fileok(b) || special(b))
+			out("%s cannot be its name here: use 1 to 14 letters, digits and . _ -.\n", b);
 		else {
 			strcpy(f.name, b);
-			if (link(tmp, path(&f)) == 0)
+			if (access(path(&f), F_OK) < 0 && link(tmp, holdpath(area, b)) == 0)
 				break;
 			out("There is a %s already.\n", b);
 		}
@@ -180,9 +225,15 @@ static void take(int k, const char *name)
 	f.size = st.st_size;
 	f.date = time(0);
 	strcpy(f.by, u.name);
-	f.flags = F_USED | (u.level >= SYSOP ? 0 : F_NEW);
+	f.flags = F_USED | F_NEW;
+	if (u.level >= SYSOP) {
+		if ((why = release(area, fa.path, f.name)))
+			out("It waits with the other uploads: %s.\n", why);
+		else
+			f.flags = F_USED;
+	}
 	if (fadd(area, &f) < 0) {
-		unlink(path(&f));
+		unlink(f.flags & F_NEW ? holdpath(area, f.name) : path(&f));
 		out("|12It could not be added.|07\n");
 		return;
 	}
@@ -219,7 +270,13 @@ static void upload(void)
 		out("You may not upload here.\n");
 		return;
 	}
-	kb = diskfree(fa.path) - cfg.minfree;
+	if (access(fa.path, W_OK) < 0) {
+		out("This area takes no uploads.\n");
+		return;
+	}
+	mkdir("hold", 0700);
+	mkdir(holdpath(area, ""), 0700);
+	kb = diskfree(".") - cfg.minfree;
 	if (cfg.maxup && kb > cfg.maxup)
 		kb = cfg.maxup;
 	if (kb <= 0) {
@@ -232,7 +289,7 @@ static void upload(void)
 	if (*pr != 'y' && (!ask("|14Its name:|07 ", name, sizeof name, 0)))
 		return;
 	out("Up to %ld KB.  Start sending now.  ^X three times stops it.\n", kb);
-	sprintf(base, "%s/up%u", fa.path, (unsigned)getpid());
+	sprintf(base, "hold/up%u", (unsigned)getpid());
 	sprintf(room, "%ld", kb);
 	av[0] = "bbsxfer", av[1] = "r", av[2] = pr, av[3] = base, av[4] = room;
 	av[5] = 0;

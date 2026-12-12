@@ -520,6 +520,7 @@ def bbs_session(simh, tmp, disk):
             con.send(s + '\r')
         con.expect(rb'ready(?s:.*)# $')
         con.cmd('cp /etc/motd /bbs/files/area1/motd.txt; cp /bin/snake /bin/basic /bin/life /bbs/files/area1; chown bbs /bbs/files/area1/*')
+        con.cmd("echo 'Programs and texts for the PDP-11' > /bbs/files/area1/FILE_ID.DIZ; chown bbs /bbs/files/area1/*")
         con.cmd('modload /lib/xu.mod && netd && telnetd -b -u bbs -l /bin/bbs 2323', settle=3)
         def join(name, where):
             c = Caller(port)
