@@ -10,7 +10,7 @@
 #define WORK 16384u			/* bytes; a block slice or link counts */
 #define SLICE (WORK * 8L)
 #define LSLICE (WORK / 2)
-#define MAXSIZE ((9 + 128 + 128L * 128) * 512)
+#define MAXSIZE ((9 + 128 + 128L * 128 + 128L * 128 * 128) * 512)
 #define T_REG 1
 #define T_DIR 2
 #define T_CHR 3
@@ -27,7 +27,7 @@ static char *dev;
 static unsigned nprob, ninodes, nfiles;
 static u32 nblocks, itab, data, nused;
 static u8 *work, *st;
-static u32 sb[128], ind[2][128], mapb[128];
+static u32 sb[128], ind[3][128], mapb[128];
 static struct dinode ib[8];
 static u32 ibn;
 static struct dirent db[32], cb[32];
@@ -214,7 +214,7 @@ static void blocks(void)
 			if ((stget(i) & TYPE) != T_REG && (stget(i) & TYPE) != T_DIR)
 				continue;
 			d = geti(i);
-			for (k = ch = 0; k < 11; k++)
+			for (k = ch = 0; k < 12; k++)
 				ch |= ptr(i, &d->addr[k], k < 9 ? 0 : k - 8);
 			if (ch)
 				puti();
@@ -266,8 +266,8 @@ static u32 dmap(unsigned ino, unsigned n)	/* disk block of file block n */
 		rdb(d->addr[9], mapb);
 		b = mapb[n];
 	} else {
-		n -= 128;
-		if (!range(d->addr[10]))
+		/* no directory is so big that it needs the triple indirect block */
+		if ((n -= 128) >= 128 * 128 || !range(d->addr[10]))
 			return 0;
 		rdb(d->addr[10], mapb);
 		if (!range(b = mapb[n >> 7]))

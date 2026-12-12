@@ -32,14 +32,20 @@ An inode holds
 .nf
 	u16 mode, nlink, uid, gid;
 	u32 size, mtime;
-	u32 addr[12];	/* 9 direct, indirect, double indirect, spare */
+	u32 addr[12];	/* 9 direct, indirect, double indirect, triple */
 .fi
 .PP
 For a device,
 .I addr[0]
 is the major number in its high byte and the minor in its low.
-A file has at most 9 direct blocks, 128 through the indirect block and
-128\(mu128 through the double indirect; it can reach about 8 MB.
+A file has at most 9 direct blocks, 128 through the indirect block,
+128\(mu128 through the double indirect and 128\(mu128\(mu128 through the
+triple indirect: 1082200576 bytes, about 1 GB.
+Blocks never written are holes, which take no space and read as zeros.
+Systems from before the triple indirect block stop at 8459264 bytes.
+They must not be given a disk with a bigger file on it: their
+.I fsck
+would mark the rest of the file free.
 A directory is a file of 16-byte entries, a 16-bit inode number (0 for a
 free entry) and a name of at most 14 bytes, null-padded.
 The first two entries are

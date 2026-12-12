@@ -54,6 +54,52 @@ static void update(const char *name)
 	unlink(name);
 }
 
+/* "stress big dir": a file with a block at each edge of the direct, indirect,
+ * double and triple indirect blocks, and the last there can be. */
+static int big(const char *dir)
+{
+	static const long at[] = { 0, 8, 9, 136, 137, 264, 265, 16520, 16521, 16522, 16648, 16649,
+		32904, 32905, 100000, 2113672 };
+	char name[64], b[16], w[16];
+	struct dfree d0, d1;
+	struct stat st;
+	int fd, i, n = sizeof at / sizeof at[0];
+
+	sprintf(name, "%.40s/big%05d", dir, getpid());
+	if (stat(dir, &st) < 0 || getdf(st.st_dev, &d0) < 0)
+		die("getdf");
+	if ((fd = open(name, O_RDWR | O_CREAT | O_EXCL, 0600)) < 0)
+		die("create big");
+	for (i = 0; i < n; i++) {
+		memset(w, 0, sizeof w);
+		sprintf(w, "block %ld", at[i]);
+		if (lseek(fd, at[i] * 512 + 496, SEEK_SET) < 0 || write(fd, w, 16) != 16)
+			die("write big");
+	}
+	if (fstat(fd, &st) < 0 || st.st_size != 1082200576L)
+		die("size of big");
+	if (write(fd, w, 16) != -1 || errno != EFBIG)
+		die("past the biggest");
+	for (i = 0; i < n; i++) {
+		memset(w, 0, sizeof w);
+		sprintf(w, "block %ld", at[i]);
+		if (lseek(fd, at[i] * 512 + 496, SEEK_SET) < 0 || read(fd, b, 16) != 16 || memcmp(b, w, 16))
+			die("read big");
+	}
+	for (i = 0; i < 16; i++)
+		w[i] = 0;
+	if (lseek(fd, 50000L * 512, SEEK_SET) < 0 || read(fd, b, 16) != 16 || memcmp(b, w, 16))
+		die("a hole");
+	close(fd);
+	if ((fd = open(name, O_RDWR | O_TRUNC)) < 0 || fstat(fd, &st) < 0 || st.st_size || read(fd, b, 1) != 0)
+		die("truncate big");
+	close(fd);
+	if (unlink(name) < 0 || stat(dir, &st) < 0 || getdf(st.st_dev, &d1) < 0 || d0.nfree != d1.nfree)
+		die("space of big");
+	printf("stress: big file passed\n");
+	return 0;
+}
+
 #define NFD 32		/* the kernel's NOFILE */
 
 /* Process k's file i, for writing (its name is also its contents). */
@@ -184,6 +230,8 @@ int main(int argc, char **argv)
 
 	if (argc > 1 && !strcmp(argv[1], "files"))
 		return many();
+	if (argc > 1 && !strcmp(argv[1], "big"))
+		return big(argc > 2 ? argv[2] : "/tmp");
 	if (argc > 1 && !strcmp(argv[1], "inodes"))
 		return fill();
 	if (files(0, 0) < NFD - 4)

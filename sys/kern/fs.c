@@ -4,7 +4,8 @@
  *
  * Layout (blocks relative to FSBASE): superblock, free-block bitmap, inodes
  * (8 per block, inode 1 = root), data.  An inode has 9 direct blocks, one
- * indirect and one double indirect, which is about 8 MB a file.
+ * indirect, one double indirect and one triple indirect, which is about 1 GB
+ * a file.
  *
  * Inodes and directories on a remote mount (dev >= NDISK) are forwarded to
  * the server in rfs.c.
@@ -14,6 +15,7 @@
 #define MAGIC 0x50444631UL
 #define NDIRECT 9
 #define NIND (BLK / 4)
+#define MAXBLK (NDIRECT + NIND + (u32)NIND * NIND + (u32)NIND * NIND * NIND)	/* in a file */
 #define IPB (BLK / 64)
 
 static struct fs {
@@ -489,18 +491,18 @@ static u32 slot(struct inode *ip, int i, int alloc)
  */
 static u32 bmap(struct inode *ip, u32 n, int alloc)
 {
-	u32 b;
+	u32 b, span = NIND;	/* span: blocks reached through slot i */
+	int i = NDIRECT, sh = 0;
+
 	if (n < NDIRECT)
 		return slot(ip, (int)n, alloc);
-	n -= NDIRECT;
-	if (n < NIND)
-		return (b = slot(ip, NDIRECT, alloc)) ? indir(ip->dev, b, (u16)n, alloc) : 0;
-	n -= NIND;
-	if (n >= (u32)NIND * NIND)
-		return 0;
-	if (!(b = slot(ip, NDIRECT + 1, alloc)) || !(b = indir(ip->dev, b, (u16)(n >> 7), alloc)))
-		return 0;
-	return indir(ip->dev, b, (u16)n & 127, alloc);
+	for (n -= NDIRECT; n >= span; n -= span, span <<= 7, sh += 7, i++)
+		if (i == NDIRECT + 2)
+			return 0;
+	/* 7 bits of n choose a block at each level, the top ones first */
+	for (b = slot(ip, i, alloc); b && sh >= 0; sh -= 7)
+		b = indir(ip->dev, b, (u16)(n >> sh) & (NIND - 1), alloc);
+	return b;
 }
 
 static void freeind(int dev, u32 blk, int depth)
@@ -517,6 +519,10 @@ static void freeind(int dev, u32 blk, int depth)
 			bfree(dev, a);
 	}
 	bfree(dev, blk);
+	if (resched) {		/* a big file takes a while: let others run */
+		cur->intr = 0;	/* quiesce() must wait for the rest */
+		sched();
+	}
 }
 
 void itrunc(struct inode *ip)
@@ -541,8 +547,8 @@ void itrunc(struct inode *ip)
 	for (i = 0; i < NDIRECT; i++)
 		if (old[i])
 			bfree(ip->dev, old[i]);
-	freeind(ip->dev, old[NDIRECT], 0);
-	freeind(ip->dev, old[NDIRECT + 1], 1);
+	for (i = 0; i < 3; i++)
+		freeind(ip->dev, old[NDIRECT + i], i);
 }
 
 /**
@@ -598,8 +604,11 @@ int writei(struct inode *ip, u32 pa, u32 off, u16 n)
 		k = BLK - o;
 		if (k > n - done)
 			k = n - done;
-		if (!(blk = bmap(ip, off >> 9, 1)))
+		if (!(blk = bmap(ip, off >> 9, 1))) {
+			if (off >= MAXBLK * BLK)
+				err = -EFBIG;
 			break;
+		}
 		if (k == BLK) {		/* all of it is replaced: no need to read it */
 			b = getblk(ip->dev, blk);
 			b->flags = (b->flags & ~B_ERR) | B_VALID;

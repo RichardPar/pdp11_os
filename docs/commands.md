@@ -993,7 +993,8 @@ console, a serial line or a telnet window) and need no FPU.
 
 `stress` exercises the kernel (fork, pipes, files, memory, faults) for the
 test suite; `stress files` has five processes hold about 145 files open at
-once. `cctest` checks the compiler for the code-generation bugs that
+once, `stress inodes` fills the inode table, and `stress big [dir]` makes a file of the
+greatest size, mostly holes, in `/tmp` or `dir`. `cctest` checks the compiler for the code-generation bugs that
 `tools/patches/` fixes; its output must match the host build's.
 
 `serseq send|recv line count [delay]` tests a serial line for lost characters.

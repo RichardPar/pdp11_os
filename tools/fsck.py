@@ -49,6 +49,8 @@ for t in range(0, ninodes, 8):
                 tree(x, 0, t + i, blks)
             tree(a[9], 1, t + i, blks)
             tree(a[10], 2, t + i, blks)
+            if a[11]:               # not spelt out when empty: 2 million blocks
+                tree(a[11], 3, t + i, blks)
         inodes[t + i] = (mode, nl, longs(e[8:12])[0], blks)
 
 links, todo, seen = {}, [1], {1}

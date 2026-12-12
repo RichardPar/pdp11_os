@@ -55,10 +55,10 @@ struct frame { u16 no, usp, r5, r4, r3, r2, r1, r0, pc, ps; };
 struct dinode {		/* 64 bytes on disk */
 	u16 mode, nlink, uid, gid;
 	u32 size, mtime;
-	u32 addr[12];	/* 9 direct, indirect, double, spare; addr[0] = rdev */
+	u32 addr[12];	/* 9 direct, indirect, double, triple; addr[0] = rdev */
 };
 /* In core: the dinode's first 20 bytes.  The other block addresses, which only
- * fs.c wants, are kept outside kernel data (see IPA there). */
+ * fs.c wants, are kept outside kernel data (see apa() there). */
 struct inode { u16 ino, ref; u8 lock, valid, text, dev, mnt;	/* mnt: disk mounted here */
 	 u8 dirty;	/* remote: written since taken */
 	 struct {
