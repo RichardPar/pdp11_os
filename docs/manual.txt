@@ -3750,30 +3750,31 @@ SYNOPSIS
        cron [-f] (root), cron -t [file]
 
 DESCRIPTION
-       Run commands at set times, from  /etc/crontab.  Nothing
-       starts  it  by itself: put cron in /etc/rc. -f stays in
-       the foreground. -t only checks the  table,  or  another
-       file, and says what is wrong with it.
+       Run commands at set times, from  /etc/crontab.  /etc/rc
+       starts  it  at  boot;  an /etc/rc kept from before that
+       needs the line cron added. -f stays in the  foreground.
+       -t  only  checks  the  table, or another file, and says
+       what is wrong with it.
 
        Each line of the table is five time fields, a user, and
-       a  command,  which  sh  runs as that user in the user's
+       a command, which sh runs as that  user  in  the  user's
        home directory. Lines beginning # are comments.
 
               # minute hour day-of-month month day-of-week user command
               0 3 * * * root df >> /root/disks
               */15 8-18 * * mon-fri guest date >> /tmp/times
 
-       A field is *, a number, a range 1-5,  a  range  with  a
-       step  */15  or 0-30/10, or a list of these separated by
-       commas. Months and days of the week may be names  (jan,
+       A  field  is  *,  a number, a range 1-5, a range with a
+       step */15 or 0-30/10, or a list of these  separated  by
+       commas.  Months and days of the week may be names (jan,
        mon); Sunday is 0 or 7. If both days are given, neither
        beginning *, the command runs on either. Times are UTC,
-       as  date shows them. There may be 40 commands, of up to
+       as date shows them. There may be 40 commands, of up  to
        159 characters each.
 
-       What a command writes goes to the console unless it  is
-       redirected,  and  so  do cron's own messages. cron sees
-       within a minute that the table has changed; it  ignores
+       What  a command writes goes to the console unless it is
+       redirected, and so do cron's own  messages.  cron  sees
+       within  a minute that the table has changed; it ignores
        a table that does not belong to root or that others may
        write. When the clock is set by more than 5 minutes the
        times passed over are not made up.
@@ -3789,17 +3790,17 @@ SYNOPSIS
        ctermd [-f] (root)
 
 DESCRIPTION
-       Logins  from  other  nodes:  SET  HOST  PDPOS from VMS,
-       pnw-sethost PDPOS from PathNoWorks,  sethost  from  an‐
-       other   pdp11_os.   Start   it   after  dnetd:  modload
-       /lib/xu.mod && dnetd && netd && ctermd. It  listens  on
-       object  42  (CTERM), and gives each connection a pseudo
-       terminal with a login, as telnetd  does.  The  terminal
+       Logins from other  nodes:  SET  HOST  PDPOS  from  VMS,
+       pnw-sethost  PDPOS  from  PathNoWorks, sethost from an‐
+       other  pdp11_os.  Start   it   after   dnetd:   modload
+       /lib/xu.mod  &&  dnetd && netd && ctermd. It listens on
+       object 42 (CTERM), and gives each connection  a  pseudo
+       terminal  with  a  login, as telnetd does. The terminal
        sends what is typed a character at a time, and echo and
        line editing are done here, so it behaves as a terminal
-       attached  to  this system. Logging out returns the user
-       to the other node.  -f stays in the foreground. A  node
-       that  does  not  know  this one by name can use its ad‐
+       attached to this system. Logging out returns  the  user
+       to  the other node.  -f stays in the foreground. A node
+       that does not know this one by name  can  use  its  ad‐
        dress: SET HOST 63.152.
 
 PDP-11 OS                        December 2026                       CTERMD(8)
@@ -3811,10 +3812,10 @@ NAME
 
 DESCRIPTION
        Up  to  8  disks  can  be  mounted  at  once.  Devices:
-       /dev/rp0-/dev/rp7  (RP04/05/06;  rp0  only if it is not
-       the      root),      /dev/rl0-/dev/rl3       (RL01/02),
+       /dev/rp0-/dev/rp7 (RP04/05/06; rp0 only if  it  is  not
+       the       root),      /dev/rl0-/dev/rl3      (RL01/02),
        /dev/rk0-/dev/rk7   (RK05),   /dev/ra0-/dev/ra7   (MSCP
-       disks: UDA50, UD33, RQDX3 and the like).  /dev/root  is
+       disks:  UDA50,  UD33, RQDX3 and the like). /dev/root is
        the disk the system booted from.
 
 PDP-11 OS                        December 2026                        DISKS(8)
@@ -3828,11 +3829,11 @@ SYNOPSIS
        dnetd [-f] (root)
 
 DESCRIPTION
-       DECnet  Phase  IV, as an endnode. It gives the card the
+       DECnet Phase IV, as an endnode. It gives the  card  the
        address AA-00-04-00-xx-xx for this node, finds the des‐
-       ignated router from its hellos, notes every  node  that
-       says  hello on the Ethernet, runs the logical links for
-       every program's DECnet sockets, and answers loop  tests
+       ignated  router  from its hellos, notes every node that
+       says hello on the Ethernet, runs the logical links  for
+       every  program's DECnet sockets, and answers loop tests
        itself (MIRROR, object 25). It starts nmld. -f stays in
        the foreground.
 
@@ -3863,35 +3864,35 @@ SYNOPSIS
        fald [-f] [-d tracefile] [-g guest] (root)
 
 DESCRIPTION
-       The  file  access  listener  (FAL, object 17), so other
-       nodes can reach  this  one's  files:  DIRECTORY,  TYPE,
-       COPY,  DELETE and RENAME from VMS, the pnw-dir/pnw-copy
-       tools from PathNoWorks, and dndir,  dncopy  and  `mount
-       'PDPOS::dir'  from  another  pdp11_os.  Start  it after
-       dnetd`. A connection must give an  account,  PDPOS"user
-       password"::,  which  is checked as login checks it. VMS
-       sends both in capitals, so the name is taken  in  lower
-       case  and the password either as sent or in lower case.
-       The connection then runs as that user, from their  home
-       directory,  so  their own permissions apply. Without an
-       account it is refused, unless -g names  an  account  to
+       The file access listener (FAL,  object  17),  so  other
+       nodes  can  reach  this  one's  files: DIRECTORY, TYPE,
+       COPY, DELETE and RENAME from VMS, the  pnw-dir/pnw-copy
+       tools  from  PathNoWorks,  and dndir, dncopy and `mount
+       'PDPOS::dir' from  another  pdp11_os.  Start  it  after
+       dnetd`.  A  connection must give an account, PDPOS"user
+       password"::, which is checked as login checks  it.  VMS
+       sends  both  in capitals, so the name is taken in lower
+       case and the password either as sent or in lower  case.
+       The  connection then runs as that user, from their home
+       directory, so their own permissions apply.  Without  an
+       account  it  is  refused, unless -g names an account to
        use.
 
-       Names  may  be  Unix  paths (/tmp/a.txt, or notes/a.txt
-       from home) or VMS ones ([TMP]A.TXT;1 from  /,  [.NOTES]
-       from  home).  A  device  and version are ignored, names
-       match in any case, and * and % are  wildcards.  A  name
-       longer  than  14  characters keeps its extension and is
-       shortened before it, as dncopy  does.  VMS  gets  names
+       Names may be Unix  paths  (/tmp/a.txt,  or  notes/a.txt
+       from  home)  or VMS ones ([TMP]A.TXT;1 from /, [.NOTES]
+       from home). A device and  version  are  ignored,  names
+       match  in  any  case, and * and % are wildcards. A name
+       longer than 14 characters keeps its  extension  and  is
+       shortened  before  it,  as  dncopy does. VMS gets names
        back in its own form ([ETC], MOTD.;1, SUB.DIR;1), since
        it parses them. Text files go as a record a line. Other
-       files  go  as  512-byte records with the exact size, so
-       they come back byte for byte. Files that come from  VMS
+       files go as 512-byte records with the  exact  size,  so
+       they  come back byte for byte. Files that come from VMS
        are  made  into  Unix  ones:  variable-length  and  VFC
-       records become lines, and  the  disk  blocks  VMS  COPY
+       records  become  lines,  and  the  disk blocks VMS COPY
        sends to a node it takes for VMS are unpacked. VMS DIF‐
-       FERENCES  finds  a VFC text file and an image unchanged
-       after a round trip. -f  stays  in  the  foreground  and
+       FERENCES finds a VFC text file and an  image  unchanged
+       after  a  round  trip.  -f  stays in the foreground and
        traces; -d traces to a file.
 
               dndir 'PDPOS"guest guest"::/tmp/*'       # from another pdp11_os
@@ -3909,10 +3910,10 @@ SYNOPSIS
 
 DESCRIPTION
        Check a filesystem. Without options it only reports. -y
-       repairs  it; -p repairs it only if it was not unmounted
-       or shut down cleanly. The pack  must  not  be  mounted.
-       /dev/root  can be checked while running but is repaired
-       only at boot, by init. Lost files  go  to  /lost+found.
+       repairs it; -p repairs it only if it was not  unmounted
+       or  shut  down  cleanly.  The pack must not be mounted.
+       /dev/root can be checked while running but is  repaired
+       only  at  boot,  by init. Lost files go to /lost+found.
        Status 0 no problems left, 1 problems left, 2 could not
        check.
 
@@ -3927,8 +3928,8 @@ SYNOPSIS
        halt (root)
 
 DESCRIPTION
-       Stop  every  other  process,  flush  and mark the disks
-       clean, and halt the CPU.  In simh, then type quit.  Al‐
+       Stop every other process,  flush  and  mark  the  disks
+       clean,  and halt the CPU.  In simh, then type quit. Al‐
        ways halt before stopping the simulator.
 
 PDP-11 OS                        December 2026                         HALT(8)
@@ -3942,17 +3943,17 @@ SYNOPSIS
        httpd [-f] [-c config] [-p port] [-r root] (root)
 
 DESCRIPTION
-       A  web server: HTTP/1.0 GET and HEAD only. Start it af‐
-       ter netd. It serves the files under its document  root,
-       /www  by default, and /status, a page made for each re‐
-       quest that shows the system,  memory,  disks,  network,
-       logged-in  users and processes. That page reloads every
+       A web server: HTTP/1.0 GET and HEAD only. Start it  af‐
+       ter  netd. It serves the files under its document root,
+       /www by default, and /status, a page made for each  re‐
+       quest  that  shows  the system, memory, disks, network,
+       logged-in users and processes. That page reloads  every
        30 seconds.  /etc/httpd holds the settings, one a line:
-       port 80, root /www and user guest, the user whose  per‐
-       missions  it  reads files with once it has the port. -p
-       and -r override the first two; -c  names  another  set‐
+       port  80, root /www and user guest, the user whose per‐
+       missions it reads files with once it has the  port.  -p
+       and  -r  override  the first two; -c names another set‐
        tings file. A directory gives its index.html, or a list
-       of  its  files. No path may contain ... -f stays in the
+       of its files. No path may contain ... -f stays  in  the
        foreground and logs each request.  /www holds a welcome
        page and style.css, which the status page uses too.
 
@@ -3976,8 +3977,8 @@ SYNOPSIS
        ifconfig eth0 address [netmask m] [gw g] [dns d]      # (root)
 
 DESCRIPTION
-       Show or change the  interface,  through  netd.  Changes
-       last  until  netd stops; /etc/net holds the settings it
+       Show  or  change  the  interface, through netd. Changes
+       last until netd stops; /etc/net holds the  settings  it
        starts with.
 
 PDP-11 OS                        December 2026                     IFCONFIG(8)
@@ -3985,16 +3986,16 @@ PDP-11 OS                        December 2026                     IFCONFIG(8)
 INIT(8)                     System Manager's Manual                    INIT(8)
 
 NAME
-       init, getty, login -  process  control  initialization,
+       init,  getty,  login  - process control initialization,
        login
 
 DESCRIPTION
        /etc/init is process 1. It runs /etc/rc at boot, starts
-       /etc/getty  on each line in /etc/ttys whose hardware is
-       fitted, and starts it again when  the  user  logs  out.
-       getty  prints /etc/issue (\l becomes the line name) and
-       reads a name;  login  asks  for  the  password,  prints
-       /etc/motd,  sets  HOME, USER, SHELL, PATH and TERM, and
+       /etc/getty on each line in /etc/ttys whose hardware  is
+       fitted,  and  starts  it  again when the user logs out.
+       getty prints /etc/issue (\l becomes the line name)  and
+       reads  a  name;  login  asks  for  the password, prints
+       /etc/motd, sets HOME, USER, SHELL, PATH and  TERM,  and
        starts the shell. These are not run by hand.
 
 PDP-11 OS                        December 2026                         INIT(8)
@@ -4008,10 +4009,10 @@ SYNOPSIS
        mkfs [-f] device (root)
 
 DESCRIPTION
-       Make an empty filesystem on a pack. It refuses  a  pack
-       that  already has one unless given -f, which erases it.
-       On an MSCP disk (/dev/ra0-/dev/ra7) it fills the  whole
-       drive  as  one  filesystem, whatever its size; a write-
+       Make  an  empty filesystem on a pack. It refuses a pack
+       that already has one unless given -f, which erases  it.
+       On  an MSCP disk (/dev/ra0-/dev/ra7) it fills the whole
+       drive as one filesystem, whatever its  size;  a  write-
        protected or empty drive is refused ("write protected",
        "drive not ready").
 
@@ -4020,18 +4021,18 @@ PDP-11 OS                        December 2026                         MKFS(8)
 MODLOAD(8)                  System Manager's Manual                 MODLOAD(8)
 
 NAME
-       modload, modunload, lsmod - load and  unload  a  kernel
+       modload,  modunload,  lsmod  - load and unload a kernel
        module
 
 SYNOPSIS
        modload file (root), modunload (root), lsmod
 
 DESCRIPTION
-       Load  a  driver  module  into the kernel, remove it, or
-       show the loaded one with its size. There are  two  mod‐
+       Load a driver module into the  kernel,  remove  it,  or
+       show  the  loaded one with its size. There are two mod‐
        ules: /lib/xu.mod, for the DEUNA/DELUA Ethernet card of
-       Unibus  machines,  and /lib/xq.mod, for the DEQNA/DELQA
-       of Q-bus machines. One module can be loaded at a  time.
+       Unibus machines, and /lib/xq.mod, for  the  DEQNA/DELQA
+       of  Q-bus machines. One module can be loaded at a time.
        A module fits only the kernel it was built with.
 
 PDP-11 OS                        December 2026                      MODLOAD(8)
@@ -4047,28 +4048,28 @@ SYNOPSIS
        mount [-t] 'NODE::dir' directory       # (root) another DECnet node's files
 
 DESCRIPTION
-       List  what  is mounted, or mount a disk on a directory,
+       List what is mounted, or mount a disk on  a  directory,
        given by its full path.
 
-       A source with :: mounts a directory  on  another  node,
-       through  its  file  server  (FAL), with NODE"user pass‐
-       word"::dir where the node wants an account; see  Remote
-       files.  Every  program  then works on those files as on
-       local ones. /lib/dnmount serves the mount until  it  is
+       A  source  with  :: mounts a directory on another node,
+       through its file server  (FAL),  with  NODE"user  pass‐
+       word"::dir  where the node wants an account; see Remote
+       files. Every program then works on those  files  as  on
+       local  ones.  /lib/dnmount serves the mount until it is
        unmounted:
 
-       •  A  directory  is  listed  when  it is looked in, and
+       •  A directory is listed when  it  is  looked  in,  and
           again after 30 seconds, to see what changed there.
 
-       •  A file is fetched whole when it  is  first  read  or
-          written.  If  it  was written, it is sent back whole
+       •  A  file  is  fetched  whole when it is first read or
+          written. If it was written, it is  sent  back  whole
           when the last program using it closes it.
 
-       •  Text files (records) arrive as lines and go back  as
-          records,  as with dncopy. rm deletes on the node and
+       •  Text  files (records) arrive as lines and go back as
+          records, as with dncopy. rm deletes on the node  and
           mv renames there.
 
-       •  Directories cannot be made or removed. Names  longer
+       •  Directories  cannot be made or removed. Names longer
           than 14 characters are shortened, keeping the exten‐
           sion, with ~2 and so on where two would be the same.
 
@@ -4089,13 +4090,13 @@ SYNOPSIS
        netd [-f] (root)
 
 DESCRIPTION
-       The  TCP/IP stack (lwIP). It runs every program's sock‐
-       ets, and answers ping itself. It  reads  /etc/net:  the
-       address  (or  dhcp),  netmask, gateway and optionally a
+       The TCP/IP stack (lwIP). It runs every program's  sock‐
+       ets,  and  answers  ping itself. It reads /etc/net: the
+       address (or dhcp), netmask, gateway  and  optionally  a
        DNS server, one to a line. -f stays in the foreground.
 
 NOTES
-       Load the card's module first:  modload  /lib/xu.mod  &&
+       Load  the  card's  module first: modload /lib/xu.mod &&
        netd && telnetd, as root or in /etc/rc.  On a Q-bus ma‐
        chine it is /lib/xq.mod.
 
@@ -4110,17 +4111,17 @@ SYNOPSIS
        nmld [-f] (root; dnetd starts it)
 
 DESCRIPTION
-       Network  management  (NML, object 19), read only: other
-       nodes can ask this one what it is called. Phase IV  has
-       no  name  broadcast.  A node learns a name from its own
+       Network management (NML, object 19), read  only:  other
+       nodes  can ask this one what it is called. Phase IV has
+       no name broadcast. A node learns a name  from  its  own
        node database, or by asking the node itself, as cppdec‐
-       net does for its neighbours with  node  @neighbours  in
-       its  configuration.  VMS asks with TELL 63.152 SHOW EX‐
-       ECUTOR, TELL PDPOS SHOW KNOWN NODES or SHOW  NODE,  and
+       net  does  for  its neighbours with node @neighbours in
+       its configuration. VMS asks with TELL 63.152  SHOW  EX‐
+       ECUTOR,  TELL  PDPOS SHOW KNOWN NODES or SHOW NODE, and
        PathNoWorks with pnw-ncp tell. It answers READ NODE for
-       the  executor, for KNOWN, ACTIVE, ADJACENT and SIGNIFI‐
-       CANT NODES, and for one node by address or  name,  from
-       /etc/decnet  and  /etc/dnnodes. Anything else is an un‐
+       the executor, for KNOWN, ACTIVE, ADJACENT and  SIGNIFI‐
+       CANT  NODES,  and for one node by address or name, from
+       /etc/decnet and /etc/dnnodes. Anything else is  an  un‐
        recognized function.
 
 PDP-11 OS                        December 2026                         NMLD(8)
@@ -4149,9 +4150,9 @@ SYNOPSIS
        telnetd [-f] [port] (root)
 
 DESCRIPTION
-       Telnet logins, on port 23 by default.  Each  connection
+       Telnet  logins,  on port 23 by default. Each connection
        gets a free pseudo-terminal (ttyp0 and up) and a login.
-       Logging  out  closes the connection; losing the connec‐
+       Logging out closes the connection; losing  the  connec‐
        tion hangs up the session.
 
 PDP-11 OS                        December 2026                      TELNETD(8)
@@ -4166,55 +4167,55 @@ SYNOPSIS
        tu58d [ -nt ] -f image0 [ image1 ]
 
 DESCRIPTION
-       Tu58d serves the  drives  /dev/tu0  and  /dev/tu1  (see
-       tu(4)).   It  reads each transfer the kernel wants from
-       /dev/tuctl and does it on the  drive,  using  RSP,  the
-       TU58's  serial protocol, over line (default /dev/ttyS3,
-       a KL11), and gives the kernel the answer.   A  transfer
-       that  fails,  or  whose  packets  are damaged, is tried
-       three times, the drive being initialised between  them,
-       before  it is reported.  Unit 0 and unit 1 of the drive
+       Tu58d  serves  the  drives  /dev/tu0  and /dev/tu1 (see
+       tu(4)).  It reads each transfer the kernel  wants  from
+       /dev/tuctl  and  does  it  on the drive, using RSP, the
+       TU58's serial protocol, over line (default  /dev/ttyS3,
+       a  KL11),  and gives the kernel the answer.  A transfer
+       that fails, or whose  packets  are  damaged,  is  tried
+       three  times, the drive being initialised between them,
+       before it is reported.  Unit 0 and unit 1 of the  drive
        are tu0 and tu1.
 
    Line speed
-       -b (default 38400) does not set the speed of the  line.
-       The  speed  is  set by the TU58's own switch and by the
-       interface: the  jumpers  or  switches  of  a  KL11/DL11
-       board,  or the simulator.  The KL11 has no speed regis‐
+       -b  (default 38400) does not set the speed of the line.
+       The speed is set by the TU58's own switch  and  by  the
+       interface:  the  jumpers  or  switches  of  a KL11/DL11
+       board, or the simulator.  The KL11 has no speed  regis‐
        ter, so the kernel cannot set it, and a DZ11, which has
-       one, is not programmed by the kernel and  reaches  only
+       one,  is  not programmed by the kernel and reaches only
        19200 baud, too slow for a TU58 at its usual 38400.  -b
        only tells tu58d what the speed is, so that it can work
-       out  how  long  to  wait for the drive to answer before
-       trying again.  Give it the real speed:  too  low  makes
-       the  waits  needlessly  long,  too high may make a slow
+       out how long to wait for the  drive  to  answer  before
+       trying  again.   Give  it the real speed: too low makes
+       the waits needlessly long, too high  may  make  a  slow
        line time out too soon.
 
        Under simh the KL11 receives only about 60 characters a
-       second, which is too slow for the drive's replies;  use
+       second,  which is too slow for the drive's replies; use
        a DZ11 line, for example -l /dev/tty7, for testing.
 
-       With  -f  the  cartridges  are  image  files, of 262144
-       bytes, instead of a drive, which is useful for  testing
-       and  makes /dev/tu0 an ordinary disk in a file; no line
+       With -f the  cartridges  are  image  files,  of  262144
+       bytes,  instead of a drive, which is useful for testing
+       and makes /dev/tu0 an ordinary disk in a file; no  line
        is used.
 
-       Tu58d goes into the background unless -n is  given;  -t
-       prints  each  packet  and result on the standard error.
+       Tu58d  goes  into the background unless -n is given; -t
+       prints each packet and result on  the  standard  error.
        Only the super-user can run it.
 
    Setting it up
-       Nothing starts tu58d for you.   /etc/ttys  lists  ttyS3
-       (and  every  other  line) by default, so init(8) runs a
-       getty(8) on it, which would read the  drive's  replies.
-       Take  the  line  out of /etc/ttys, and start tu58d from
+       Nothing  starts  tu58d  for you.  /etc/ttys lists ttyS3
+       (and every other line) by default, so  init(8)  runs  a
+       getty(8)  on  it, which would read the drive's replies.
+       Take the line out of /etc/ttys, and  start  tu58d  from
        /etc/rc, which init runs before it starts the gettys:
 
             tu58d &
 
-       Nothing restarts tu58d if it dies: transfers then  fail
-       until  it  is  started again.  The drive is initialised
-       when tu58d starts, and again after a  failed  transfer;
+       Nothing  restarts tu58d if it dies: transfers then fail
+       until it is started again.  The  drive  is  initialised
+       when  tu58d  starts, and again after a failed transfer;
        an unanswered initialisation is reported at the start.
 
 FILES
@@ -4224,14 +4225,14 @@ SEE ALSO
        tu(4), mount(8), mkfs(8), tty(4)
 
 DIAGNOSTICS
-       tu58d:  the drive does not answer on line is printed if
-       the drive does not reply to initialisation; it will  be
+       tu58d: the drive does not answer on line is printed  if
+       the  drive does not reply to initialisation; it will be
        tried again with each transfer.
 
 BUGS
-       The  break  that  a  TU58  expects to start with is not
+       The break that a TU58 expects  to  start  with  is  not
        sent, only the two initialisation characters.  The line
-       is not checked to be a free one.   Only  a  cartridge's
+       is  not  checked  to be a free one.  Only a cartridge's
        blocks, not its seek or bad block table, are used.
 
 
@@ -4246,7 +4247,7 @@ SYNOPSIS
        umount device, umount directory, umount NODE::dir (root)
 
 DESCRIPTION
-       Unmount  a  disk. Always do this before removing a pack
+       Unmount a disk. Always do this before removing  a  pack
        or stopping the simulator.
 
 PDP-11 OS                        December 2026                       UMOUNT(8)
