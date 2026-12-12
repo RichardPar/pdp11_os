@@ -15,7 +15,8 @@ LIBBIN := dnmount
 PLAIN  := $(filter-out $(ETCBIN) $(SUID) $(LIBBIN),$(CMDS))
 FSFILES = $(foreach c,$(ETCBIN),/etc/$c:0755=$O/cmd/$c) \
           $(foreach c,$(SUID),/bin/$c:04755=$O/cmd/$c) \
-          $(foreach c,$(PLAIN),/bin/$c:0755=$O/cmd/$c) /bin/mv:0755=$O/cmd/cp /bin/tail:0755=$O/cmd/head '/bin/[:0755=$O/cmd/test' \
+          $(foreach c,$(PLAIN),/bin/$c:0755=$O/cmd/$c) /bin/mv:0755=$O/cmd/cp /bin/tail:0755=$O/cmd/head \
+          /bin/gunzip:0755=$O/cmd/gzip /bin/zcat:0755=$O/cmd/gzip /bin/unzip:0755=$O/cmd/zip '/bin/[:0755=$O/cmd/test' \
           /bin/modunload:0755=$O/cmd/modload /bin/lsmod:0755=$O/cmd/modload /bin/loop:0755=$O/cmd/ncp \
           $(foreach c,dndir dntype dndel dnrename,/bin/$c:0755=$O/cmd/dncopy) \
           $(foreach c,$(LIBBIN),/lib/$c:0755=$O/cmd/$c) \
@@ -110,6 +111,16 @@ $O/cmd/xfract: $O/cmd/xfract.o $(FRACTOBJ) $(XOBJ) $O/lib/crt/crt0.o $O/libc.a
 	$(LD) -z -Ttext 0 -e _start -s -o $@ $O/lib/crt/crt0.o $< $(FRACTOBJ) $(XOBJ) $O/libc.a $(LIBGCC)
 $(XCMDS:%=$O/cmd/%): $O/cmd/%: $O/cmd/%.o $(XOBJ) $O/lib/crt/crt0.o $O/libc.a
 	$(LD) -z -Ttext 0 -e _start -s -o $@ $O/lib/crt/crt0.o $< $(XOBJ) $O/libc.a $(LIBGCC)
+
+# the archivers, with what they share
+ACMDS := gzip zip lha tar
+ARCOBJ := $(patsubst %.c,$O/%.o,$(wildcard lib/arc/*.c))
+$(ARCOBJ) $(ACMDS:%=$O/cmd/%.o): lib/arc/arc.h
+$O/libarc.a: $(ARCOBJ)
+	rm -f $@
+	$(AR) rcs $@ $^
+$(ACMDS:%=$O/cmd/%): $O/cmd/%: $O/cmd/%.o $O/libarc.a $O/lib/crt/crt0.o $O/libc.a
+	$(LD) -z -Ttext 0 -e _start -s -o $@ $O/lib/crt/crt0.o $< $O/libarc.a $O/libc.a $(LIBGCC)
 
 $O/cmd/%: $O/cmd/%.o $O/lib/crt/crt0.o $O/libc.a
 	$(LD) -z -Ttext 0 -e _start -s -o $@ $O/lib/crt/crt0.o $< $O/libc.a $(LIBGCC)
@@ -265,6 +276,7 @@ check: check-host all $O/cctest.host $O/big.img
 	python3 tests/login.py $(SIMH) --ra
 	python3 tests/login.py $(SIMH) --ra --q22
 	python3 tests/login.py $(SIMH) --rl --tools
+	python3 tests/login.py $(SIMH) --rl --arc
 	python3 tests/login.py $(SIMH) --script
 	python3 tests/login.py $(SIMH) --text
 	python3 tests/login.py $(SIMH) --rl --fsck

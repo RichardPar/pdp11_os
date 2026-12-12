@@ -1616,6 +1616,162 @@ def rptest():
         rc, out = hostfsck(f'{tmp}/{f}')
         check(f'fsck {f}', rc == 0, out)
 
+def arctest():
+    """gzip, zip, lha and tar, against the host's own: a pack of files and of
+    archives made here, and the archives the system makes read back here."""
+    global sim
+    import gzip, io, shutil, struct, tarfile, zipfile, zlib
+    sys.path.insert(0, 'tools')
+    import mkfs, upgrade
+    rd = lambda f: open(f, 'rb').read()
+    when = 1000000000                       # 2001-09-09 01:46:40, an even second for zip
+    src = {'src/cmds': rd('docs/commands.md'), 'src/netd': rd('build/cmd/netd'), 'src/rand': os.urandom(21000),
+           'src/empty': b'', 'src/one': b'x', 'src/zero': bytes(50000), 'src/sub/deep/stress.c': rd('cmd/stress.c')}
+    def mktar(fmt, files, extra=()):
+        o = io.BytesIO()
+        with tarfile.open(fileobj=o, mode='w', format=fmt) as t:
+            for i in list(extra) + [tarfile.TarInfo(n) for n in files]:
+                i.mtime = when
+                if i.isreg():
+                    i.size = len(files.get(i.name, b''))
+                t.addfile(i, io.BytesIO(files.get(i.name, b'')))
+        return o.getvalue()
+    def mkzip(files, how):
+        o = io.BytesIO()
+        with zipfile.ZipFile(o, 'w') as z:
+            for n, d in files.items():
+                i = zipfile.ZipInfo(n, (2001, 9, 9, 1, 46, 40))
+                i.external_attr = 0o100644 << 16
+                i.compress_type = how
+                z.writestr(i, d)
+            z.comment = b'a comment'
+        return o.getvalue()
+    def crc16(d):
+        c = 0
+        for x in d:
+            c ^= x
+            for _ in range(8):
+                c = c >> 1 ^ (0xa001 if c & 1 else 0)
+        return c
+    def lhhead(level, path, d):             # MS-DOS's, stored
+        dos = (21 << 9 | 9 << 5 | 9) << 16 | 1 << 11 | 46 << 5 | 20
+        dir, _, name = path.rpartition('/')
+        if level == 0:
+            name, ext = path.replace('/', '\\'), b''
+        else:
+            dn = dir.replace('/', '\xff').encode('latin1') + b'\xff'
+            ext = b'\2' + dn + b'\0\0'
+        h = b'-lh0-' + struct.pack('<IIIBBB', len(d) + len(ext), len(d), dos, 32, level, len(name))
+        h += name.encode() + struct.pack('<H', crc16(d)) + (b'M' + struct.pack('<H', len(ext)) if level else b'')
+        return bytes([len(h), sum(h) & 255]) + h + ext + d
+    few = {k: v for k, v in src.items() if k in ('src/one', 'src/sub/deep/stress.c')}
+    link = tarfile.TarInfo('link')
+    link.type, link.linkname = tarfile.SYMTYPE, '/etc/passwd'
+    long = 'src/a_directory_na/' * 6
+    data = {**src,
+            'h.tgz': gzip.compress(mktar(tarfile.GNU_FORMAT, src)), 'h.tar': mktar(tarfile.PAX_FORMAT, {**few, long + 'x': b'long'}),
+            'g.tar': mktar(tarfile.GNU_FORMAT, {long + 'y': b'long too'}),
+            'evil.tar': mktar(tarfile.USTAR_FORMAT, {'../up': b'bad', '/abs': b'made relative', 'ok': b'ok'}, [link]),
+            'cut.tar': mktar(tarfile.USTAR_FORMAT, {'configuration1': b'1', 'configuration-2': b'2', 'configuration-3': b'3'}),
+            'h.zip': mkzip(src, zipfile.ZIP_DEFLATED), 's.zip': mkzip(few, zipfile.ZIP_STORED),
+            'evil.zip': mkzip({'../up': b'bad', 'ok': b'ok'}, zipfile.ZIP_DEFLATED),
+            'h0.lzh': b''.join(lhhead(0, *x) for x in few.items()) + b'\0',
+            'h1.lzh': b''.join(lhhead(1, *x) for x in few.items()) + b'\0',
+            'two.gz': gzip.compress(b'first\n', 9, mtime=0) + gzip.compress(b'second\n', 1, mtime=0)}
+    bad = bytearray(gzip.compress(src['src/cmds']))
+    bad[9000] ^= 0x55
+    data['bad.gz'], data['short.gz'] = bytes(bad), bytes(gzip.compress(src['src/cmds'])[:9000])
+    tree = {'/': (1, 0o40755, 0, 0, when, b'')}
+    for n, d in data.items():
+        parts = n.split('/')
+        for k in range(1, len(parts)):
+            tree.setdefault('/' + '/'.join(parts[:k]), (0, 0o40755, 0, 0, when, b''))
+        tree['/' + n] = (0, 0o100755 if n == 'src/netd' else 0o100644, 10, 10, when, d)
+    upgrade.build(tree, f'{tmp}/arc.fs', upgrade.Image('build/rlroot.img').size)
+    with open(f'{tmp}/rl0.img', 'r+b') as f:
+        f.seek(256 * 512)
+        f.write(rd(f'{tmp}/arc.fs'))
+
+    con = sim = Console()
+    con.login('root', 'root')
+    con.expect(rb'# $')
+    con.cmd('mount /dev/rl0 /mnt; cd /mnt; mkdir a b c d e f g h i j k', '^$')
+    t = time.time()
+    con.cmd('tar cf t.tar src; ln src/one src/onelink; tar czf t.tgz src; rm src/onelink', '^$', 120)
+    con.cmd('zip -r t src', r'src/cmds \(deflated 5\d%\)(?s:.*)src/rand \(stored\)', 120)
+    con.cmd('lha a t src', r'src/rand  21000 to 21000, stored', 120)
+    con.cmd('gzip -cv src/cmds > c.gz', r'src/cmds: \d+ bytes read, \d+ compressed, 4\d%', 60)
+    con.cmd('gzip -9c < src/netd > n.gz; gzip -1c src/netd > n1.gz; cat src/cmds | gzip | gunzip | wc', rf' {len(src["src/cmds"])} ', 120)
+    print(f'info  making them took {time.time() - t:.0f} s')
+    # each reads its own
+    con.cmd('cd a; tar xf ../t.tar; cd ../b; tar xvf ../t.tgz', r'^src/\r*\n(?s:.*)src/onelink', 120)
+    con.cmd('ls -l src/one', r'^-rw-r--r--  2 guest +1 ')
+    con.cmd('cd ..; unzip -t t', r'testing: src/netd  OK', 60)
+    con.cmd('unzip -q t -d c; cd d; lha xq ../t; cd ..; lha t t src/netd', r'^src/netd  OK\r*\n$', 120)
+    # and the host's
+    con.cmd('tar xf h.tgz -C e; unzip -qd f h; cd g; tar xf ../h.tar; tar xf ../g.tar; cd ../h; unzip ../s.zip; cd ../i; lha x ../h0.lzh; cd ../j; lha x ../h1.lzh; cd ..',
+            r'extracting: src/one', 120)
+    con.cmd('tar tvf h.tgz src/cmds', rf'^-rw-r--r-- +\S+ +{len(src["src/cmds"])} Sep  ?9 01:46:40 2001 src/cmds\r*\n$')
+    con.cmd('zcat two.gz', r'^first\r*\nsecond\r*\n$')
+    # changing archives
+    con.cmd('cp t.zip u.zip; cp t.lzh u.lzh; echo new > src/one; echo more > new; zip u src/one new; zip -d u "src/r*"', r'deleting: src/rand', 120)
+    con.cmd('unzip -l u', r'src/netd(?s:.*)src/one(?s:.*)new(?s:.*) \d+ files')
+    con.cmd('unzip -p u src/one new', r'^new\r*\nmore\r*\n$')
+    con.cmd('lha a u src/one new; lha d u "src/r*"; lha p u src/one new', r'deleted: src/rand\r*\nnew\r*\nmore\r*\n$', 120)
+    con.cmd('cp t.tar u.tar; tar rf u.tar new; tar tf u.tar', r'(?s)src/netd.*new\r*\n$')
+    con.cmd('echo x | unzip s.zip src/one; cat src/one', r'exists: not replaced\r*\nnew')
+    con.cmd('unzip -oq s.zip src/one; cat src/one; echo', r'^x')
+    # in place, and what must be refused
+    con.cmd('cp src/cmds k; cd k; gzip cmds; ls; gunzip cmds; ls; gzip -k cmds; gzip cmds < /dev/null; cd ..',
+            r'^cmds.gz\r*\ncmds\r*\ngzip: cmds.gz: exists: not replaced', 60)
+    con.cmd('echo precious > fourteen_chars; gzip fourteen_chars; cat fourteen_chars', r'longer than the 14(?s:.*)\nprecious')
+    con.cmd('gunzip -t bad.gz; echo $?; gunzip -c short.gz > /dev/null', r'bad.gz: .*(damaged|bad)(?s:.*)\n1\r*\n(?s:.*)short.gz: ends too soon')
+    con.cmd('cd k; tar xf ../evil.tar', r'\.\./up: would go outside(?s:.*)|link: a symbolic link')
+    con.cmd('unzip -q ../evil.zip -d z; ls -l ../up /abs; cat abs ok z/ok; echo', r"up: no such(?s:.*)abs: no such(?s:.*)made relativeokok")
+    con.cmd('tar xf ../cut.tar; cat configuration*; echo; cd ..', r'configuration-3: not extracted: cut to 14')
+    con.cmd('tar tf src/cmds; zip; unzip -l src/cmds; lha l src/cmds', r'not a tar archive(?s:.*)usage: zip(?s:.*)not a zip(?s:.*)not an lha')
+    con.cmd('ls *.tmp', r'\*\.tmp')         # nothing left behind
+    con.cmd('cd /; tar cf - etc 2> /dev/null | tar tf - | grep -v etc/', '^$')
+    con.cmd('cd /mnt; tar cf /dev/rl1 src; cd /; tar tvf /dev/rl1 src/netd; tar xOf x', r'src/netd\r*\n(?s:.*)usage: tar', 60)     # a disk with no file system
+    con.cmd('umount /mnt; fsck /dev/rl0', 'no problems', 60)
+    con.send('halt\r')
+    con.expect(rb'system halted')
+    pack = upgrade.Image(f'{tmp}/rl0.img').files
+    for d, what, want in (('a', 'tar', src), ('b', 'tar through gzip', src), ('c', 'zip', src), ('d', 'lha', src), ('e', "the host's tgz", src),
+                          ('f', "the host's zip", src), ('g', "the host's POSIX tar", {**few, long + 'x': b'long', long + 'y': b'long too'}),
+                          ('h', "the host's stored zip", few), ('i', 'a level 0 lzh', few), ('j', 'a level 1 lzh', few)):
+        for n, w in want.items():
+            f = pack.get(f'/{d}/{n}')
+            check(f'{what}: {n[-20:]}', f and f[5] == w, f and (len(f[5]), len(w)))
+            check(f'{what}: {n[-20:]}: its date', f[4] == when, f[4])
+        if want is src:
+            check(f'{what}: the mode is kept', pack[f'/{d}/src/netd'][1] & 0o777 == (0o755 if d in 'abcd' else 0o644))
+    check('tar run by root keeps owners', pack['/a/src/cmds'][2:4] == (10, 10))
+    out = f'{tmp}/out'
+    os.mkdir(out)
+    for n in ('t.tar', 't.tgz', 't.zip', 't.lzh', 'u.tar', 'u.zip', 'u.lzh', 'c.gz', 'n.gz', 'n1.gz'):
+        open(f'{out}/{n}', 'wb').write(pack['/' + n][5])
+    def host(*c):
+        r = subprocess.run(c, cwd=out, capture_output=True)
+        check(f'the host: {" ".join(c)}', r.returncode == 0, (r.stdout + r.stderr)[-500:])
+        return r.stdout
+    for f, w in (('c.gz', 'src/cmds'), ('n.gz', 'src/netd'), ('n1.gz', 'src/netd')):
+        check(f'the host reads {f}', host('gzip', '-dc', f) == src[w])
+    cmds = [('t.tar', ('tar', 'xf', '../t.tar')), ('t.tgz', ('tar', 'xzf', '../t.tgz')), ('t.zip', ('unzip', '-q', '../t.zip'))]
+    if shutil.which('7z'):
+        cmds += [('t.lzh', ('7z', 'x', '../t.lzh'))]
+    else:
+        print('skip  the host reading .lzh: no 7z')
+    for f, c in cmds:
+        shutil.rmtree(f'{out}/x', True)
+        os.mkdir(f'{out}/x')
+        r = subprocess.run(c, cwd=f'{out}/x', capture_output=True)
+        check(f'the host reads {f}', r.returncode == 0 and all(rd(f'{out}/x/{n}') == w for n, w in src.items()), (r.stdout + r.stderr)[-500:])
+    host('tar', 'tf', 'u.tar')
+    host('unzip', '-tq', 'u.zip')
+    if shutil.which('7z'):
+        host('7z', 't', 'u.lzh')
+
 def ratest():
     """MSCP units: big packs to mount, a locked one, an empty drive."""
     global sim
@@ -2284,7 +2440,7 @@ api {tmp}/api.sock
     con.expect(rb'system halted')
 
 try:
-    dntest() if '--decnet' in sys.argv else webtest() if '--web' in sys.argv else telnat() if '--telnet' in sys.argv else socktest() if '--sock' in sys.argv else ratest() if '--ra' in sys.argv else rptest() if '--rp' in sys.argv else tcptest() if '--tcp' in sys.argv else iptest() if '--ip' in sys.argv else nettest() if '--net' in sys.argv else fscktest() if '--fsck' in sys.argv else texttools() if '--text' in sys.argv else script() if '--script' in sys.argv else tools() if '--tools' in sys.argv else rlboot3() if '--rlboot3' in sys.argv else badboot() if '--badboot' in sys.argv else rl() if '--rl' in sys.argv else upgrade() if '--upgrade' in sys.argv else serial() if kl or both else main()
+    dntest() if '--decnet' in sys.argv else webtest() if '--web' in sys.argv else telnat() if '--telnet' in sys.argv else socktest() if '--sock' in sys.argv else arctest() if '--arc' in sys.argv else ratest() if '--ra' in sys.argv else rptest() if '--rp' in sys.argv else tcptest() if '--tcp' in sys.argv else iptest() if '--ip' in sys.argv else nettest() if '--net' in sys.argv else fscktest() if '--fsck' in sys.argv else texttools() if '--text' in sys.argv else script() if '--script' in sys.argv else tools() if '--tools' in sys.argv else rlboot3() if '--rlboot3' in sys.argv else badboot() if '--badboot' in sys.argv else rl() if '--rl' in sys.argv else upgrade() if '--upgrade' in sys.argv else serial() if kl or both else main()
     print(f'login test: all {passed} checks passed')
 except AssertionError as e:
     print('FAIL', e)

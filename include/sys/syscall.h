@@ -62,4 +62,5 @@
 #define SYS_waitnb 61	/* (int *status): wait() that returns 0 at once if no child has exited */
 #define SYS_sethz 62	/* (hz): the line clock's rate, 50 or 60 (root) */
 #define SYS_reboot 63	/* as halt, but load the system again (root) */
-#define NSYSCALL 64
+#define SYS_utime 64	/* (path, long): sets when it was last modified (owner) */
+#define NSYSCALL 65

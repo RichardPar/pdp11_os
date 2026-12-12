@@ -545,6 +545,14 @@ static struct inode *owned(u16 upath, int rootonly, int *err)
 	}
 	return ip;
 }
+/* An inode from owned(), changed: written and let go. */
+static long changed(struct inode *ip)
+{
+	iupdate(ip);
+	iunlock(ip);
+	iput(ip);
+	return 0;
+}
 static long s_chmod(u16 *a)
 {
 	int err;
@@ -555,10 +563,7 @@ static long s_chmod(u16 *a)
 	/* only members may make a file set-gid */
 	if (cur->euid && cur->egid != ip->d.gid)
 		ip->d.mode &= ~S_ISGID;
-	iupdate(ip);
-	iunlock(ip);
-	iput(ip);
-	return 0;
+	return changed(ip);
 }
 static long s_chown(u16 *a)
 {
@@ -569,10 +574,17 @@ static long s_chown(u16 *a)
 	ip->d.uid = a[1];
 	ip->d.gid = a[2];
 	ip->d.mode &= ~(S_ISUID | S_ISGID);
-	iupdate(ip);
-	iunlock(ip);
-	iput(ip);
-	return 0;
+	return changed(ip);
+}
+/* (path, long): when it was last modified */
+static long s_utime(u16 *a)
+{
+	int err;
+	struct inode *ip = owned(a[0], 0, &err);
+	if (!ip)
+		return err;
+	ip->d.mtime = (u32)a[1] << 16 | a[2];
+	return changed(ip);
 }
 
 static int statout(struct inode *ip, u16 va)
@@ -1031,7 +1043,7 @@ static long (*const sysent[NSYSCALL])(u16 *) = {
 	s_getmem, s_mount, s_umount, s_getmnt,
 	s_execve, s_getdf, s_modload, s_modunload, s_getmod,
 	s_kpoll, s_fcntl, s_sock, s_clock, s_machinfo, s_rfsmount, s_nice,
-	s_waitnb, s_sethz, s_reboot,
+	s_waitnb, s_sethz, s_reboot, s_utime,
 };
 
 void syscall(struct frame *f)
