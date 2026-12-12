@@ -46,10 +46,12 @@ class FS:
         addr = (blks[:9] + [0] * 9)[:9]
         ind = [self.put(b''.join(map(u32, blks[i:i + 128])))
                for i in range(9, len(blks), 128)]
-        if len(ind) > 129:
+        if len(ind) > 1 + 128 + 128 * 128:
             sys.exit('mkfs: file too big')
         addr.append(ind[0] if ind else 0)
-        addr.append(self.put(b''.join(map(u32, ind[1:]))) if ind[1:] else 0)
+        dbl = [self.put(b''.join(map(u32, ind[i:i + 128]))) for i in range(1, len(ind), 128)]
+        addr.append(dbl[0] if dbl else 0)
+        addr.append(self.put(b''.join(map(u32, dbl[1:]))) if dbl[1:] else 0)
         return addr
 
     def add(self, path, mode, uid, gid, addr=(), size=0, mtime=None):

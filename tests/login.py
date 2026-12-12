@@ -1584,12 +1584,37 @@ def rptest():
     sums = [con.cmd(f'wc {f}', None, 240).split()[:3] for f in ('/a/big', '/b/big', '/b/c', '/a/d')]
     check('copies agree', all(x == sums[0] for x in sums) and int(sums[0][2]) > 4000000, sums)
     con.cmd('df', r'rp1 +170207 .*/a\r*\nrp2 +170207 .*/b')
-    con.cmd('umount /a; umount /dev/rp2; fsck /dev/rp1; fsck /dev/rp2', r'rp1: 3 files.*no problems\r*\n.*rp2: 3 files.*no problems', 300)
+    # files over 8 MB, through the triple indirect block
+    con.cmd('stress big /a', 'big file passed', 300)
+    con.cmd('cat /a/big /a/big /a/big /a/big > /a/huge; cp /a/huge /b/huge', '^$', 900)
+    n = int(sums[0][2]) * 4
+    for f in ('/a/huge', '/b/huge'):
+        out = con.cmd(f'wc {f}', None, 600).split()
+        check(f'{f}: {n} bytes', n > 8459264 and int(out[0]) == 4 * int(sums[0][0]) and int(out[2]) == n, out)
+    free = con.cmd('df')
+    con.cmd('cp /b/huge /b/again; rm /b/again', '^$', 600)
+    check('deleting one gives all its space back', con.cmd('df') == free, free)
+    con.cmd('umount /a; umount /dev/rp2; fsck /dev/rp1; fsck /dev/rp2', r'rp1: 4 files.*no problems\r*\n.*rp2: 4 files.*no problems', 300)
     con.cmd('mount /dev/rp1 /a; wc /a/big; umount /a', r'^ +%s ' % sums[0][0], 240)
     con.send('halt\r')
     con.expect(rb'system halted')
     rc, out = hostfsck(disk)
     check('fsck', rc == 0, out)
+    # the same files, read by the host from the packs, and through what upgrade.py does
+    sys.path.insert(0, 'tools')
+    import upgrade
+    packs = [upgrade.Image(f'{tmp}/rp{i}.dsk') for i in (1, 2)]
+    want = packs[0].files['/big'][5] * 4
+    check('the big files are right, byte for byte',
+          len(want) == n and all(p.files['/huge'][5] == want for p in packs))
+    upgrade.build(packs[1].files, f'{tmp}/new.fs', packs[1].size)
+    with open(f'{tmp}/new.img', 'wb') as o, open(f'{tmp}/new.fs', 'rb') as i:
+        o.seek(256 * 512)
+        o.write(i.read())
+    check('and an upgrade keeps them', upgrade.Image(f'{tmp}/new.img').files['/huge'][5] == want)
+    for f in ('rp1.dsk', 'rp2.dsk', 'new.img'):
+        rc, out = hostfsck(f'{tmp}/{f}')
+        check(f'fsck {f}', rc == 0, out)
 
 def ratest():
     """MSCP units: big packs to mount, a locked one, an empty drive."""

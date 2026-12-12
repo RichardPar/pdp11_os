@@ -293,7 +293,7 @@ The boot block starts the controller, brings the unit online and reads the
 loader, as DEC's boot ROMs do; the console ROM must give it the unit in r0.
 The kernel and the loader find the unit's size from the controller, so any size
 of drive works: an RA92 (1.5 GB) was formatted, written to and checked in simh. One
-drive is one filesystem, there are no partitions, and a file is at most 8 MB.
+drive is one filesystem, there are no partitions, and a file is at most 1 GB.
 The image is sized for an RA81, but the first time it boots on a bigger drive,
 `init` runs `resizefs`, which grows the filesystem to the whole drive (see the
 [command reference](docs/commands.md#resizefs)); only a filesystem made on an
@@ -713,7 +713,7 @@ know that simulator is using another image.
 - Processes: shared read-only text (64 KB), up to 56 KB data, 8 KB stack; all
   in memory, no swapping. Limit 64 processes. Not preemptive in the kernel.
 - Disk: block 0 boot, 1-255 kernel, 256 on filesystem (superblock, bitmap,
-  inodes, data; 14-character names; 8 MB maximum file).
+  inodes, data; 14-character names; 1 GB maximum file).
 - Passwords: salted, iterated SHA-256 in `/etc/shadow` (mode 0600).
 
 ## Limits

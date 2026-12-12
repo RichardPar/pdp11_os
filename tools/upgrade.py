@@ -53,6 +53,8 @@ class Image:
                 b += self.blocks(a[9], 1)
             if n > 9 + 128:
                 b += self.blocks(a[10], 2)
+            if n > 9 + 128 + 128 * 128:
+                b += self.blocks(a[11], 3)
             data = b''.join(b[:n])[:size]
         self.files[path] = (ino, mode, uid, gid, mtime, data)
         if kind == DIR:
