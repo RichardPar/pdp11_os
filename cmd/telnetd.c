@@ -3,8 +3,11 @@
  * losing the connection hangs up the session.  There are as many as memory
  * and the process table allow.
  *
- * telnetd [-f] [port]: -f stays in the foreground.  Written with the
- * standard socket and pty calls, but for the system's own utmp record. */
+ * telnetd [-f] [-b] [-u user] [-l program] [port]: -f stays in the
+ * foreground.  -l runs that program on each terminal instead of getty, -u as
+ * that user.  -b offers the client binary transmission, for file transfers.
+ * Written with the standard socket and pty calls, but for the system's own
+ * utmp record. */
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
@@ -19,6 +22,7 @@
 #include <sys/wait.h>
 #include <sys/stat.h>
 #include <sys/abi.h>		/* struct utmp */
+#include <libc.h>		/* getpwnam */
 
 #define IAC 255
 #define DONT 254
@@ -28,10 +32,14 @@
 #define SB 250
 #define IP 244
 #define SE 240
+#define BINARY 0
 #define ECHO 1
 #define SGA 3
 
 static int net, pty;
+static int binary, rawin;		/* -b; the client has agreed to send binary */
+static char *prog, *user;		/* -l, -u */
+static struct passwd pw;
 static unsigned char out[1024];		/* for the client */
 static unsigned outn;
 static unsigned char in[256];		/* for the terminal */
@@ -66,7 +74,7 @@ static void typed(const unsigned char *b, int n)
 		key:
 			if (inn < sizeof in)
 				in[inn++] = c;
-			cr = c == '\r';
+			cr = c == '\r' && !rawin;
 			state = 0;
 			continue;
 		case 1:
@@ -80,6 +88,14 @@ static void typed(const unsigned char *b, int n)
 			verb = c;
 			continue;
 		case 2:		/* we offered to echo and to suppress go-ahead */
+			if (c == BINARY && binary) {	/* offered both ways at the start */
+				if (verb == WILL)
+					rawin = 1;
+				else if (verb == WONT)
+					rawin = 0;
+				state = 0;
+				continue;
+			}
 			if (verb == DO && c != ECHO && c != SGA)
 				option(WONT, c);
 			if (verb == WILL)
@@ -96,7 +112,7 @@ static void typed(const unsigned char *b, int n)
 	}
 }
 
-/* getty on the terminal, as init would start it. */
+/* getty on the terminal, as init would start it; or the program of -l. */
 static void getty(const char *line)
 {
 	char *av[3];
@@ -117,6 +133,21 @@ static void getty(const char *line)
 	signal(SIGINT, SIG_DFL);
 	signal(SIGQUIT, SIG_DFL);
 	signal(SIGPIPE, SIG_DFL);
+	if (prog) {
+		if (user && (setgid(pw.gid) < 0 || setuid(pw.uid) < 0))
+			_exit(1);
+		chdir(user ? pw.home : "/");
+		setenv("PATH", "/bin", 1);
+		setenv("TERM", "vt100", 1);
+		if (user) {
+			setenv("USER", pw.name, 1);
+			setenv("HOME", pw.home, 1);
+		}
+		av[0] = strrchr(prog, '/') ? strrchr(prog, '/') + 1 : prog;
+		av[1] = 0;
+		execv(prog, av);
+		_exit(1);
+	}
 	av[0] = "getty";
 	av[1] = (char *)line + 5;
 	av[2] = 0;
@@ -124,8 +155,8 @@ static void getty(const char *line)
 	_exit(1);
 }
 
-/* Who was logged in there is not any more. */
-static void logout(const char *line)
+/* Who is logged in there: name, or nobody any more. */
+static void account(const char *line, const char *name)
 {
 	struct stat st;
 	struct utmp u;
@@ -133,6 +164,11 @@ static void logout(const char *line)
 	if (stat(line, &st) < 0 || (fd = open("/etc/utmp", O_WRONLY)) < 0)
 		return;
 	memset(&u, 0, sizeof u);
+	if (name) {
+		strncpy(u.name, name, sizeof u.name);
+		strncpy(u.line, line + 5, sizeof u.line);
+		u.time = time(0);
+	}
 	lseek(fd, (long)(st.st_rdev & 0377) * sizeof u, SEEK_SET);
 	write(fd, &u, sizeof u);
 	close(fd);
@@ -150,9 +186,11 @@ static void session(void)
 	}
 	strcpy(line, ptsname(pty));
 	getty(line);
+	if (user)		/* getty's login does this itself */
+		account(line, user);
 	relay();
 	close(pty);		/* hangs up whatever is left */
-	logout(line);
+	account(line, 0);
 }
 
 static void relay(void)
@@ -163,6 +201,10 @@ static void relay(void)
 
 	option(WILL, ECHO);
 	option(WILL, SGA);
+	if (binary) {
+		option(WILL, BINARY);
+		option(DO, BINARY);
+	}
 	for (;;) {
 		p[0].fd = net;
 		p[0].events = (inn < sizeof in - 64 ? POLLIN : 0) | (outn ? POLLOUT : 0);
@@ -209,9 +251,22 @@ int main(int argc, char **argv)
 	while (argc > 1) {
 		if (!strcmp(argv[1], "-f"))
 			fg = 1;
-		else
+		else if (!strcmp(argv[1], "-b"))
+			binary = 1;
+		else if (!strcmp(argv[1], "-l") && argc > 2)
+			prog = argv[2], argc--, argv++;
+		else if (!strcmp(argv[1], "-u") && argc > 2)
+			user = argv[2], argc--, argv++;
+		else if (argv[1][0] < '0' || argv[1][0] > '9') {
+			dprintf(2, "usage: telnetd [-f] [-b] [-u user] [-l program] [port]\n");
+			return 2;
+		} else
 			port = atoi(argv[1]);
 		argc--, argv++;
+	}
+	if (user && (!prog || !getpwnam(user, &pw))) {
+		dprintf(2, prog ? "telnetd: %s: no such user\n" : "telnetd: -u %s needs -l\n", user);
+		return 2;
 	}
 	if ((s = socket(AF_INET, SOCK_STREAM, 0)) < 0) {
 		perror("telnetd: socket");

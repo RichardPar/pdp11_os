@@ -13,7 +13,7 @@ DATE = sys.argv[2] if len(sys.argv) > 2 else ''
 
 # Commands that belong to the maintainer's section.
 ADMIN = set('''cron mount umount mkfs fsck init getty login netd telnetd httpd dnetd nmld ctermd
-fald modload modunload lsmod ether ifconfig halt reboot user dnmount'''.split())
+fald bbsadm modload modunload lsmod ether ifconfig halt reboot user dnmount'''.split())
 TITLES = {0: 'Introduction', 1: 'Commands', 2: 'System calls', 3: 'Library',
           4: 'Special files', 5: 'File formats', 6: 'Games', 8: 'System maintenance'}
 GAMES = set('blackjack g2048 hangman life snake wump'.split())

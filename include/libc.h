@@ -59,6 +59,7 @@ struct passwd { char name[16], home[40], shell[40]; unsigned uid, gid; };
 int getpwnam(const char *, struct passwd *), getpwuid(unsigned, struct passwd *);
 void pwhash(char *out, const char *salt, const char *pw);
 int pwcheck(const char *user, const char *pw);		/* needs root */
+int pwopen(const char *user);	/* logs in without a password; needs root */
 int pwedit(const char *path, int mode, const char *user, const char *line);
 int newpass(const char *user);				/* prompt and store */
 int getpass(const char *prompt, char *buf, int max);

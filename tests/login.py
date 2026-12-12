@@ -1918,6 +1918,53 @@ def falmount(con, fal, odd):
 
 PNWSETHOST = os.environ.get('PNWSETHOST', os.path.expanduser('~/Source/PathNoWorks/build/tools/pnw-sethost/pnw-sethost'))
 
+class SetHost(Line):
+    """SET HOST to us from CPPNOD, with PathNoWorks's pnw-sethost."""
+    def __init__(self, name, api):
+        super().__init__(name)
+        self.pid, self.fd = pty.fork()
+        if self.pid == 0:
+            os.execv(PNWSETHOST, [PNWSETHOST, '--8bit', '-s', api, 'PDPOS'])
+        os.set_blocking(self.fd, False)
+        self.asked = 0
+    def recv(self):
+        try:
+            d = os.read(self.fd, 4096)
+        except OSError:
+            return b''
+        if b'\x1b[6n' in d:
+            self.asked += 1
+            self.send('\x1b[24;%dR' % (80 if self.asked % 2 else 2))
+        return d
+    def send(self, s):
+        os.write(self.fd, s.encode())
+    def close(self):
+        os.kill(self.pid, 9)
+        os.waitpid(self.pid, 0)
+        os.close(self.fd)
+
+def bbsdecnet(con, api):
+    """The BBS over DECnet: two callers with SET HOST, who log in as bbs."""
+    if not os.path.exists(PNWSETHOST):
+        return print(f'skip  BBS over DECnet: {PNWSETHOST} not built')
+    bbsinstall(con)
+    a, b = SetHost('dn ann', api), SetHost('dn bob', api)
+    for c, name in ((a, 'Ann'), (b, 'Bob')):
+        c.do = Caller.do.__get__(c)
+        c.do('login: ', 'bbs\r')
+        bbsjoin(c, name)
+    check('BBS over DECnet: two callers join, with no password for bbs', True)
+    a.do('', 'm', r'General.*\): \S*$', 'p', 'To .*:', '\r', 'Subject:', 'Over DECnet\r', ' 1\x1b.* ', 'hello from CPPNOD\r', ' 2\x1b.* ', '/s\r',
+         'Posted as message 1', 'q', MAIN, 'c', 'Ann has come in', None)
+    b.do('', 'm', r'\): \S*$', 'n', 'hello from CPPNOD', 'q', r'\): \S*$', 'q', MAIN, 'c', 'Bob has come in', 'hi\r')
+    a.do('Bob: hi', '/q\r', MAIN, None)
+    b.do('Ann has left', '/q\r', MAIN, 'g', 'Leave the BBS', 'y', 'DISCONNECTED', None)
+    check('BBS over DECnet: messages, chat, goodbye', True)
+    a.close()
+    time.sleep(5)
+    out = con.cmd('ps -u bbs')
+    check('BBS over DECnet: losing the link frees the node', not re.search(r' bbs\r*\n', out), out)
+
 def ctermd(con, api):
     """Incoming SET HOST: PathNoWorks's pnw-sethost, through cppdecnet, to ctermd."""
     con.cmd('ctermd', '^$')
@@ -2235,6 +2282,7 @@ api {tmp}/api.sock
             falmount(con, fal, odd)
         if only in (None, 'ctermd'):
             ctermd(con, f'{tmp}/api.sock')
+            bbsdecnet(con, f'{tmp}/api.sock')
         if only in (None, 'fald'):
             fald(con, f'{tmp}/api.sock', tmp)
         out = con.cmd('ncp show executor')
@@ -2283,8 +2331,483 @@ api {tmp}/api.sock
     con.send('halt\r')
     con.expect(rb'system halted')
 
+class Caller(Tel):
+    """A BBS caller: a terminal that says its size and takes binary transmission."""
+    def __init__(self, name, port, kind='utf8'):
+        super().__init__(name, port)
+        self.bin = False
+        self.kind, self.asked = kind, 0     # utf8, pc, vt (no colour) or plain (not ANSI)
+    def recv(self):
+        try:
+            self.raw += self.s.recv(4096)
+        except BlockingIOError:
+            pass
+        d, out, i = self.raw, bytearray(), 0
+        while i < len(d):
+            if d[i] != 255:
+                out.append(d[i])
+                i += 1
+            elif i + 1 < len(d) and d[i + 1] == 255:
+                out.append(255)
+                i += 2
+            elif i + 2 < len(d):
+                if d[i + 2] == 0:           # BINARY: yes, both ways
+                    self.s.sendall(bytes([255, {253: 251, 251: 253}[d[i + 1]], 0]))
+                    self.bin = True
+                i += 3
+            else:
+                break
+        self.raw = d[i:]
+        if b'\x1b[6n' in out and self.kind != 'plain':
+            self.asked += 1
+            self.s.sendall(b'\x1b[24;%dR' % (80 if self.asked % 2 else 2 if self.kind == 'utf8' else 4))
+        if b'\x1b[c' in out and self.kind == 'vt':
+            self.s.sendall(b'\x1b[?62;1;6c')
+        return bytes(out)
+    def sendb(self, b):
+        self.s.sendall(b.replace(b'\xff', b'\xff\xff'))
+    def do(self, *steps, timeout=30):
+        """Pairs: wait for this, then send that (None: nothing)."""
+        for pat, s in zip(steps[::2], steps[1::2]):
+            m = self.expect(pat if isinstance(pat, bytes) else pat.encode(), timeout)
+            if s is not None:
+                self.send(s)
+        return m
+    def getc(self, timeout=20):
+        end = time.time() + timeout
+        while not self.buf:
+            if time.time() > end:
+                raise AssertionError(f'{self.name}: nothing comes')
+            self.buf += self.recv()
+            time.sleep(0.001)
+        c, self.buf = self.buf[0], self.buf[1:]
+        return c
+    def getn(self, n, timeout=20):
+        return bytes(self.getc(timeout) for _ in range(n))
+
+def crc16(d):
+    c = 0
+    for b in d:
+        c ^= b << 8
+        for _ in range(8):
+            c = (c << 1 ^ 0x1021 if c & 0x8000 else c << 1) & 0xffff
+    return c
+
+def ysend(c, name, data, spoil=False):
+    """Send a file with YMODEM; spoil: damage a block once."""
+    def want(*w):
+        while (k := c.getc(40)) not in w:
+            pass
+        return k
+    def block(n, d, size):
+        nonlocal spoil
+        d = d.ljust(size, b'\x1a' if n else b'\0')
+        p = bytes([2 if size == 1024 else 1, n & 255, ~n & 255]) + d + struct.pack('>H', crc16(d))
+        if spoil and n == 2:
+            spoil = False
+            c.sendb(p[:500] + b'X' + p[501:])
+            assert want(6, 21) == 21
+        c.sendb(p)
+        assert want(6, 21) == 6, n
+    want(67)
+    block(0, name.encode() + b'\0' + str(len(data)).encode(), 128)
+    want(67)
+    for i in range(0, len(data), 1024):
+        block(i // 1024 + 1, data[i:i + 1024], 1024)
+    c.sendb(b'\4')
+    if want(6, 21) == 21:
+        c.sendb(b'\4')
+        want(6)
+    want(67)
+    block(0, b'', 128)
+
+def yrecv(c, g=False, lose=False):
+    """Receive a YMODEM batch; g: streaming; lose: refuse a block once."""
+    files = []
+    def block():
+        nonlocal lose
+        while True:
+            h = c.getc(30)
+            if h == 4:
+                return None, b''
+            if h not in (1, 2):
+                continue
+            n, m = c.getn(2)
+            size = 1024 if h == 2 else 128
+            d, k = c.getn(size), c.getn(2)
+            assert n == 255 - m and crc16(d) == k[0] << 8 | k[1], (n, m)
+            if lose and n == 1:
+                lose = False
+                c.sendb(b'\x15')
+                continue
+            return n, d
+    go = b'G' if g else b'C'
+    while True:
+        c.sendb(go)
+        n, d = block()
+        assert n == 0, n
+        name, rest = d.split(b'\0', 1)
+        if not name:
+            c.sendb(b'\6')
+            return files
+        size = int(rest.split(b'\0')[0].split()[0])
+        c.sendb((b'' if g else b'\6') + go)
+        data, want = b'', 1
+        while True:
+            n, d = block()
+            if n is None:
+                c.sendb(b'\6')
+                break
+            assert n == want & 255, (n, want)
+            want += 1
+            data += d
+            if not g:
+                c.sendb(b'\6')
+        files.append((name.decode(), data[:size]))
+
+MAIN = r'for the menu\).*: \S*$'
+def bbsinstall(con):
+    con.cmd('bbs', r'not set up here')
+    con.send('bbsadm -i\r')
+    con.expect(rb"sysop's name on the BBS: ")
+    con.send('Operator\r')
+    con.expect(rb'characters: ')
+    con.send('secret\r')
+    con.expect(rb'Again: ')
+    con.send('secret\r')
+    con.expect(rb'The BBS is ready(?s:.*)# $')
+
+def bbsjoin(c, name, pw='pass'):
+    c.do('or NEW:', 'new\r', 'you want:', name + '\r', r'characters\):', pw + '\r', 'Again:', pw + '\r',
+         'calling from', 'a test\r', 'Press a key', ' ', MAIN, None)
+
+def bbson(c, name, pw):
+    c.do('or NEW:', name + '\r', 'Password:', pw + '\r', 'Press a key', ' ', MAIN, None)
+
+def bbstest():
+    """The BBS: several callers over telnet, the sysop on the console."""
+    global sim
+    if not wire:
+        return print('skip  BBS: this simh has no Ethernet support')
+    con = sim = Console()
+    con.login('root', 'root')
+    con.expect(rb'# $')
+    con.cmd(time.strftime('date %Y%m%d%H%M%S', time.gmtime()), 'UTC')
+    bbsinstall(con)
+    check('bbsadm -i sets it up', True)
+    con.cmd('ls -ld /bbs; grep bbs /etc/passwd', r'^drwx------ .*\nbbs:x:')
+    con.cmd('modload /lib/xu.mod && netd && telnetd; telnetd -b -u bbs -l /bin/bbs 8080', '^$')
+    con.cmd('telnetd -u nobody -l /bin/bbs 99', 'no such user')
+    con.cmd('telnetd -q', 'usage')
+    def call(name):
+        return Caller(name, web2port)
+    # each kind of terminal gets the picture it can show
+    art = open('apps/bbs/data/welcome.ans', 'rb').read()
+    for kind, want in (('utf8', art.decode('cp437').encode()), ('pc', art), ('vt', None), ('plain', None)):
+        c = Caller(kind, web2port, kind)
+        out = c.expect(rb'(?s).*Sysop: Operator').group()
+        c.s.close()
+        ok = want in out and b'____' not in out if want else b'____' in out and not re.search(rb'[\x80-\xff]', out.split(b'____')[1])
+        check(f'the welcome on a {kind} terminal', ok, out)
+    a = call('ann')
+    bbsjoin(a, 'Ann')
+    check('a new caller joins', a.bin)
+    b = call('bob')
+    bbsjoin(b, 'Bob')
+    con.cmd('who', r'bbs +ttyp\d(?s:.*)bbs +ttyp\d')
+    con.cmd('ps -u bbs', r' bbs\r*\n(?s:.*) bbs\r*\n')
+    a.send('w')
+    a.do(r' 1.*Ann .*Main menu(?s:.*) 2.*Bob .*Main menu', None, MAIN, None)
+    check('both are on', True)
+    # messages
+    a.do('', 'm', r'General.*\): \S*$', 'p', 'To .*:', '\r', 'Subject:', 'Hello there\r',
+         ' 1\x1b.* ', 'A first line that is so long that it must be wrapped by the editor, as it has more than 75 characters\r',
+         ' 3\x1b.* ', 'Second\x07 line\r', ' 4\x1b.* ', '/d 3\r', 'deleted', '/s\r', 'Posted as message 1', None)
+    check('a message is posted', True)
+    b.do('', 'm', r'General.*\): \S*$', 's', 'Hello there(?s:.*)wrapped by the(?s:.*)75 characters(?s:.*)uit:', 'r',
+         r'Re: Hello there(?s:.*) 1\x1b.* ', '/q\r', 'Quoted: 3 lines', 'I agree |12 |15\r', ' 5\x1b.* ', '/s\r',
+         'Posted as message 2', 'q', r'\): \S*$', 'q', MAIN, None)
+    a.do(r'\): \S*$', 'n', r'answers #1(?s:.*)Ann wrote:(?s:.*)> A first(?s:.*)I agree \|12 \|15', '\r', 'the last', 'q', MAIN, None)
+    check('and answered, with the text quoted', True)
+    # mail, which a third caller cannot see
+    a.do('', 'e', r'Mail.*\): \S*$', 'w', 'To:', 'bob\r', 'Subject:', 'Secret\r', ' 1\x1b.* ', 'psst\r', ' 2', '/s\r', 'Sent: mail 1',
+         'q', MAIN, None)
+    b.do('', 'e', r'\): \S*$', 'n', 'Secret(?s:.*)psst(?s:.*)uit:', 'q', r'\): \S*$', 'q', MAIN, None)
+    c = call('cat')
+    bbsjoin(c, 'Cat')
+    c.do('', 'e', r'\): \S*$', 'r', 'number:', '1\r', 'No more messages', 'l', 'last 20', '\r', r'\): \S*$', 'n', 'No more messages', 'q', MAIN, None)
+    check('mail is private', b'Secret' not in c.buf)
+    # chat and pages
+    a.do('', 'c', 'Ann has come in', None)
+    b.send('c')
+    a.do('Bob has come in', 'hello bob\r')
+    b.do('Ann: hello bob', 'hello ann\r')
+    a.do('Bob: hello ann', None)
+    c.do('', 'p', 'which node', '1\r', 'Say:', 'dinner is ready\r', 'Sent', None)
+    a.do(r'\*\*\* Cat: dinner is ready', '/q\r', MAIN, None)
+    b.do('Ann has left', '/q\r', MAIN, None)
+    check('chat and pages', True)
+    # doors: one played, one with its time up, one hung up on
+    a.do('', 'd', 'Which one', '5\r', 'cave', None)
+    time.sleep(1)
+    a.send('\x03')
+    a.do('Press a key', ' ', 'Which one', '7\r', r'(?i)enterprise|klingon|trek', None)
+    time.sleep(3)
+    a.send('\x03')
+    a.do('Press a key', ' ', 'Which one', '\r', MAIN, None, timeout=60)
+    check('doors: ^C ends a game, and BASIC, without a prompt', True)
+    c.do('', 'd', 'Which one', '1\r', '.', None)
+    time.sleep(2)
+    con.cmd('ps -u bbs', r'snake')
+    c.close()
+    time.sleep(6)
+    out = con.cmd('ps -u bbs')
+    check('hanging up ends the door and frees the node', 'snake' not in out and len(re.findall(r' bbs\r*\n', out)) == 2, out)
+    # the sysop's screens
+    con.send('bbsadm\r')
+    con.expect(rb'\[Nodes\](?s:.*)Ann (?s:.*)Bob ')
+    con.send('2')
+    con.expect(rb'\[Users\](?s:.*)> Operator(?s:.*)Cat ')
+    con.send('\x1b[B')
+    con.expect(rb'> Ann ')
+    con.send('\r')
+    con.expect(rb'Level.*: \S*0')
+    con.send('\x7f\x7f\x7f210\r')
+    con.expect(rb'Minutes')
+    con.send('\r')
+    con.expect(rb'Ann changed')
+    con.send('5')
+    con.expect(rb'\[Doors\](?s:.*)Snake')
+    con.send('a')
+    con.expect(rb'Name:')
+    con.send('Slow\r')
+    con.expect(rb'Command:')
+    con.send('sleep 500\r')
+    con.expect(rb'Level:')
+    con.send('\r')
+    con.expect(rb'Minutes')
+    con.send('\x7f\x7f1\r')
+    con.expect(rb'Saved')
+    con.send('1')
+    con.expect(rb'\[Nodes\](?s:.*)> +1 +Ann(?s:.*) 2 +Bob ')
+    con.send('q')
+    con.expect(rb'# $')
+    check('bbsadm: levels and doors', True)
+    b.do('', 'd', r'10\S*  Slow(?s:.*)Which one', '10\r')
+    b.expect(rb'Time is up', 90)
+    b.do('Press a key', ' ', 'Which one', '\r', MAIN, None)
+    check('a door is stopped when its time is up', True)
+    # the sysop's menu from the BBS: Ann has the level now
+    a.do('', 'y', 'level 210', 'q', MAIN, 's', r'\[Nodes\]', '7', r'\[Settings\](?s:.*)Minutes a day', 'q', MAIN, None)
+    check('a sysop manages it from the BBS', True)
+    # files: every byte value, and runs of what telnet might change
+    odd = bytes(range(256)) * 9 + b'\r\r\0\r\n\xff\xff\0\r' * 300 + os.urandom(3000)
+    b.do('', 'f', r'Which area\?', '1\r', r'General.*\): \S*$', 'u', 'none:', 'y', 'Start sending now.*\n', None)
+    ysend(b, 'odd.bin', odd, spoil=True)
+    b.do('Received', None, 'Describe it:', 'All the bytes\r', 'Thank you', None, r'General.*\): \S*$', 'l', 'No files here yet', None)
+    check('an upload waits for the sysop', True)
+    b.do(r'General.*\): \S*$', 'u', 'none:', 'y', 'Start sending now.*\n', None)
+    ysend(b, '../../passwd', b'x' * 5)
+    b.do('Received', None, 'Describe it:', '\r', r'General.*\): \S*$', 'u', 'none:', 'y', 'Start sending now.*\n', None)
+    ysend(b, '.hid den', b'y' * 5)
+    b.do('cannot be its name', None, 'Name for it', '\r', r'General.*\): \S*$', None)
+    con.cmd('ls -a /bbs/files/area1', r'^(?!(?s:.*)(up\d|hid))(?s:.*)odd\.bin(?s:.*)passwd')
+    con.send('bbsadm\r')
+    con.expect(rb'\[Nodes\]')
+    con.send('4')
+    con.expect(rb'\[Files\](?s:.*)General .* 0 +2 +/bbs/files/area1')
+    con.send('f')
+    con.expect(rb'files in General(?s:.*)odd\.bin +%d\* Bob ' % len(odd))
+    con.send('y')
+    con.expect(rb'odd\.bin is in the list now')
+    con.send('\x1b[B')
+    con.expect(rb'> passwd')
+    con.send('d')
+    con.expect(rb'Delete the file')
+    con.send('y')
+    con.expect(rb'passwd deleted')
+    con.send('q')
+    con.expect(rb'General .* 1 +0 +/bbs')
+    con.send('q')
+    con.expect(rb'# $')
+    check('the sysop approves one and deletes one', True)
+    for what, key, kw in (('YMODEM', 'y', {'lose': True}), ('YMODEM-g', 'g', {'g': True})):
+        b.do('', 'd', 'Download which', '1\r', 'none:', key, 'Start receiving now.*\n', None)
+        got = yrecv(b, **kw)
+        check(f'{what} brings back what was sent', got == [('odd.bin', odd)], [(n, len(d)) for n, d in got])
+        b.do('Done', None, r'General.*\): \S*$', None)
+    b.do('', 'd', 'Download which', '1\r', 'none:', 'y', 'Start receiving now.*\n', None)
+    b.sendb(b'\x18\x18\x18')
+    b.do('did not finish', None, r'General.*\): \S*$', 'l', r'odd\.bin +\d+ .* 2  All the bytes', None, r'\): \S*$', 'q', MAIN, None)
+    check('a download is cancelled', True)
+    # a file bigger than memory allows a program, by way of a directory elsewhere on the disk
+    con.cmd('mkdir /pub; cat /bin/netd /bin/basic /bin/fald /bin/dnetd /bin/xedit > /pub/big; cp /etc/motd /pub/motd; wc /pub/big', None)
+    con.send('bbsadm\r')
+    con.expect(rb'\[Nodes\]')
+    con.send('4')
+    con.expect(rb'\[Files\]')
+    con.send('a')
+    con.expect(rb'Name:')
+    con.send('Big\r')
+    con.expect(rb'Directory:')
+    con.send('\x15/pub\r')
+    con.expect(rb'Level to see')
+    con.send('\r')
+    con.expect(rb'Level to upload')
+    con.send('\r')
+    con.expect(rb'may not write in it')
+    con.send('\x1b[B')
+    con.expect(rb'> +2 Big')
+    con.send('f')
+    con.expect(rb'files in Big')
+    con.send('s')
+    con.expect(rb'2 files added')
+    con.send('qq')
+    con.expect(rb'# $')
+    size = int(con.cmd('wc /pub/big').split()[2])
+    b.do('', 'f', 'Which area', '2\r', r'Big.*\): \S*$', 'd', 'Download which', '1 2\r', 'none:', 'g', 'Start receiving now.*\n', None)
+    t = time.time()
+    got = yrecv(b, g=True)
+    t = time.time() - t
+    check(f'a batch of two, {size} bytes at {size // t / 1000:.1f} KB/s', [(n, len(d)) for n, d in got][0] == ('big', size) and got[1][0] == 'motd', [(n, len(d)) for n, d in got])
+    b.do('Done', None, r'Big.*\): \S*$', 'u', 'none:', 'y', 'Start sending', None)
+    time.sleep(1)
+    b.sendb(b'\x18\x18\x18')
+    b.do(r'Big.*\): \S*$', 'q', MAIN, None)
+    # lrzsz, if this machine has it, for a second opinion
+    if shutil.which('sb') and shutil.which('rb'):
+        b.do('', 'f', 'Which area', '1\r', r'General.*\): \S*$', None)
+        os.mkdir(f'{tmp}/rb')
+        with open(f'{tmp}/lr.bin', 'wb') as f:
+            f.write(odd[::-1])
+        def lrzsz(av, cwd):
+            p = subprocess.Popen(av, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd=cwd)
+            os.set_blocking(p.stdout.fileno(), False)
+            end = time.time() + 90
+            while p.poll() is None and time.time() < end:
+                b.buf += b.recv()
+                if b.buf:
+                    d, b.buf = b.buf, b''
+                    p.stdin.write(d)
+                    p.stdin.flush()
+                d = p.stdout.read()
+                if d:
+                    b.sendb(d)
+                time.sleep(0.005)
+            d = p.stdout.read()         # its last answer, as it ends
+            if d:
+                b.sendb(d)
+            p.kill()
+            return p.wait()
+        b.do('', 'u', 'none:', 'y', 'Start sending now.*\n', None)
+        lrzsz(['sb', '-q', f'{tmp}/lr.bin'], tmp)
+        b.do('Describe it:', 'from lrzsz\r', r'General.*\): \S*$', None)
+        con.cmd('wc /bbs/files/area1/lr.bin', r' %d ' % len(odd))
+        b.do('', 'd', 'Download which', '1\r', 'none:', 'y', 'Start receiving now.*\n', None)
+        lrzsz(['rb', '-q'], f'{tmp}/rb')
+        b.do('Done', None, r'General.*\): \S*$', 'q', MAIN, None)
+        check('lrzsz sends and receives', open(f'{tmp}/rb/odd.bin', 'rb').read() == odd)
+    else:
+        print('skip  lrzsz: not here')
+    # two posting at once
+    for x in (a, b):
+        x.do('', 'm', r'\): \S*$', 'a', 'Which area', '2\r', r'PDP-11.*\): \S*$', None)
+    def many(x, who, n):
+        for i in range(n):
+            x.do('', 'p', 'To .*:', '\r', 'Subject:', f'{who} {i}\r', ' 1\x1b.* ', f'text of {who} {i}\r', ' 2\x1b.* ', '/s\r',
+                 'Posted as message', None, r'PDP-11.*\): \S*$', None, timeout=60)
+    import threading
+    err = []
+    def guard(*w):
+        try:
+            many(*w)
+        except AssertionError as e:
+            err.append(e)
+    ts = [threading.Thread(target=guard, args=w) for w in ((a, 'ann', 25), (b, 'bob', 25))]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    check('two callers post at once', not err, err)
+    raw = con.cmd('cat /bbs/msg/02.t0')
+    check('none is lost or mixed', sorted(raw.split('\r\n')[:-1]) == sorted(f'text of {w} {i}' for w in ('ann', 'bob') for i in range(25)), raw)
+    # a lock whose owner is dead, and a node
+    con.cmd('echo 9999 > /bbs/lock/m02; ls /bbs/lock', 'm02')
+    many(a, 'ann', 1)
+    check('a dead program\'s lock is broken', True)
+    ps = con.cmd('ps -u bbs')
+    pid = [l.split()[0] for l in ps.splitlines() if l.rstrip().endswith(' bbs')][1]
+    con.cmd(f'kill -9 {pid}; sleep 3')
+    d = call('dan')
+    d.do('or NEW:', 'nobody\r', 'Password:', 'x\r', 'Wrong name or password', None, timeout=40)
+    d.do('or NEW:', 'bob\r', 'Password:', 'pass\r', 'Press a key', ' ', MAIN, 'w', r'  2\S*  (Bob|Ann) ', None, MAIN, None)
+    check('the node of a killed session is used again', True)
+    # upkeep, and the area purged to its number
+    d.do('', 'm', r'\): \S*$', 'a', 'Which area', '1\r', r'General.*\): \S*$', 'r', 'number:', '2\r', 'uit:', 'd', 'Delete it', 'y', 'Deleted', 'q', r'\): \S*$', 'q', MAIN, None)
+    con.cmd('bbsadm -m; tail /bbs/log', r'downloaded odd\.bin(?s:.*)upkeep: 1 old messages removed|upkeep: 1 old messages removed')
+    con.cmd('ls /bbs/msg', r'01\.t1')
+    d.do('', 'm', r'\): \S*$', 'r', 'number:', '1\r', 'A first line', 'q', r'\): \S*$', 'q', MAIN, None)
+    check('a purge keeps the rest', True)
+    # the second call under a name ends the first
+    e = call('eve')
+    e.do('or NEW:', 'bob\r', 'Password:', 'pass\r', 'on already', None, 'End that call', 'y', 'Press a key', ' ', MAIN, None, timeout=60)
+    d.do('sysop has ended this call', None)
+    # goodbye, and the connection closes
+    e.do('', 'g', 'Leave the BBS', 'y', 'Thank you for calling', None)
+    e.s.settimeout(15)
+    while e.s.recv(100):
+        pass
+    check('goodbye hangs up', True)
+    # the other ways in: a serial line, and who may not
+    l = Tel('tty0')
+    l.send('\r')
+    l.do = Caller.do.__get__(l)
+    l.do('login: ', 'bbs\r', 'or NEW:', 'ann\r', 'Password:', 'pass\r', 'Press a key|on already', None)
+    check('a serial line logs in as bbs without a password', True)
+    l.close()
+    time.sleep(3)               # hung up by now: the next call is a new one
+    con.cmd('user lock bbs; user list', r'bbs .* locked')
+    l = Tel('tty1')
+    l.do = Caller.do.__get__(l)
+    l.send('\r')
+    l.do('login: ', 'bbs\r', 'Password: ', '\r', 'Login incorrect', None)
+    con.cmd('user unlock bbs', '^bbs unlocked')
+    l.do('login: ', 'guest\r', 'Password: ', 'guest\r', r'\$ $', 'su bbs\r', 'Password', '\r', r'\$ $', 'bbsadm\r', 'only root', None, r'\$ $', 'cat /bbs/users.dat\r', 'denied', None)
+    check('user lock bbs closes it; su and others get nowhere', True)
+    con.cmd("grep -v '^root' /etc/shadow > /tmp/s; echo root:-:open >> /tmp/s; cp /etc/shadow /tmp/o; cp /tmp/s /etc/shadow", '^$')
+    l = Tel('tty2')
+    l.do = Caller.do.__get__(l)
+    l.send('\r')
+    l.do('login: ', 'root\r', 'Login incorrect', None)
+    con.cmd('cp /tmp/o /etc/shadow; rm /tmp/s /tmp/o', '^$')
+    check('the superuser is never let in without a password', True)
+    # config starts it at boot, and reads its own line back
+    for want in ('(changed)', None):
+        con.send('config\r')
+        con.expect(rb'BBS \(port 2323\) +%s' % (b'off' if want else b'on '))
+        if want:
+            for k in ('\r',) + ('\x1b[B',) * 6 + ('\r',) + ('\x1b[B',) * 3 + ('\r', 's'):
+                con.send(k)
+                time.sleep(0.15)
+            con.expect(rb'saved; the changes')
+        con.send('q')
+        con.expect(rb'# $')
+    con.cmd('cat /etc/rc', r'modload /lib/xu\.mod && netd && telnetd -b -u bbs -l /bin/bbs 2323\r*\n')
+    con.send('halt\r')
+    con.expect(rb'system halted')
+    time.sleep(0.5)
+    rc, out = hostfsck(disk)
+    check('fsck', rc == 0, out)
+    sim.p.kill()
+    sim.p.wait()
+    r = subprocess.run([sys.executable, 'tools/upgrade.py', '--force', disk, built], capture_output=True, text=True)
+    check('upgrade.py', r.returncode == 0, r.stdout + r.stderr)
+    sys.path.insert(0, 'tools')
+    import upgrade
+    keep = upgrade.Image(disk).files
+    check('an upgrade keeps the BBS', '/bbs/files/area1/odd.bin' in keep and keep['/bbs/users.dat'][5][:8] == b'Operator' and b'bbs:-:open' in keep['/etc/shadow'][5])
+
+
 try:
-    dntest() if '--decnet' in sys.argv else webtest() if '--web' in sys.argv else telnat() if '--telnet' in sys.argv else socktest() if '--sock' in sys.argv else ratest() if '--ra' in sys.argv else rptest() if '--rp' in sys.argv else tcptest() if '--tcp' in sys.argv else iptest() if '--ip' in sys.argv else nettest() if '--net' in sys.argv else fscktest() if '--fsck' in sys.argv else texttools() if '--text' in sys.argv else script() if '--script' in sys.argv else tools() if '--tools' in sys.argv else rlboot3() if '--rlboot3' in sys.argv else badboot() if '--badboot' in sys.argv else rl() if '--rl' in sys.argv else upgrade() if '--upgrade' in sys.argv else serial() if kl or both else main()
+    bbstest() if '--bbs' in sys.argv else dntest() if '--decnet' in sys.argv else webtest() if '--web' in sys.argv else telnat() if '--telnet' in sys.argv else socktest() if '--sock' in sys.argv else ratest() if '--ra' in sys.argv else rptest() if '--rp' in sys.argv else tcptest() if '--tcp' in sys.argv else iptest() if '--ip' in sys.argv else nettest() if '--net' in sys.argv else fscktest() if '--fsck' in sys.argv else texttools() if '--text' in sys.argv else script() if '--script' in sys.argv else tools() if '--tools' in sys.argv else rlboot3() if '--rlboot3' in sys.argv else badboot() if '--badboot' in sys.argv else rl() if '--rl' in sys.argv else upgrade() if '--upgrade' in sys.argv else serial() if kl or both else main()
     print(f'login test: all {passed} checks passed')
 except AssertionError as e:
     print('FAIL', e)

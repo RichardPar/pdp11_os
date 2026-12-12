@@ -19,7 +19,7 @@ FSFILES = $(foreach c,$(ETCBIN),/etc/$c:0755=$O/cmd/$c) \
           /bin/modunload:0755=$O/cmd/modload /bin/lsmod:0755=$O/cmd/modload /bin/loop:0755=$O/cmd/ncp \
           $(foreach c,dndir dntype dndel dnrename,/bin/$c:0755=$O/cmd/dncopy) \
           $(foreach c,$(LIBBIN),/lib/$c:0755=$O/cmd/$c) \
-          $(foreach m,$(MODS),/lib/$m.mod:0644=$O/$m.mod) $(BCFILES)
+          $(foreach m,$(MODS),/lib/$m.mod:0644=$O/$m.mod) $(BCFILES) $(APPFILES)
 # dnmount and fald are dncopy's DAP, with a server round it
 $O/cmd/dnmount.o $O/cmd/fald.o: cmd/dncopy.c
 MODS   := $(basename $(notdir $(wildcard sys/mod/*.c)))
@@ -34,6 +34,7 @@ INI ?= sim/boot.ini
 all: $O/disk.img $O/rlroot.img $O/rl01root.img $O/raroot.img
 
 include lib/bsdcc/bsdcc.mk
+include apps/apps.mk
 
 $O/cmd/cctest.o: COMMON += -w
 
@@ -114,22 +115,22 @@ $(XCMDS:%=$O/cmd/%): $O/cmd/%: $O/cmd/%.o $(XOBJ) $O/lib/crt/crt0.o $O/libc.a
 $O/cmd/%: $O/cmd/%.o $O/lib/crt/crt0.o $O/libc.a
 	$(LD) -z -Ttext 0 -e _start -s -o $@ $O/lib/crt/crt0.o $< $O/libc.a $(LIBGCC)
 
-$O/root.fs: $(CMDS:%=$O/cmd/%) $(MODS:%=$O/%.mod) $(BCDEPS) tools/mkfs.py $(wildcard etc/* etc/basic/* www/*)
+$O/root.fs: $(CMDS:%=$O/cmd/%) $(MODS:%=$O/%.mod) $(BCDEPS) $(APPDEPS) tools/mkfs.py $(wildcard etc/* etc/basic/* www/*)
 	python3 tools/mkfs.py $@ etc/manifest etc/initial-passwords $(FSFILES)
 $O/disk.img: $O/unix $O/bootblk $O/loader $O/root.fs tools/mkdisk.py
 	python3 tools/mkdisk.py $O/bootblk $O/loader $O/unix $O/root.fs $@
-$O/rlroot.fs: $(CMDS:%=$O/cmd/%) $(MODS:%=$O/%.mod) $(BCDEPS) tools/mkfs.py $(wildcard etc/* etc/basic/* www/*)
+$O/rlroot.fs: $(CMDS:%=$O/cmd/%) $(MODS:%=$O/%.mod) $(BCDEPS) $(APPDEPS) tools/mkfs.py $(wildcard etc/* etc/basic/* www/*)
 	python3 tools/mkfs.py --rl02 $@ etc/manifest etc/initial-passwords $(FSFILES)
 # The same system on a bootable RL02 pack
 $O/rlroot.img: $O/unix $O/rlbootblk $O/loader $O/rlroot.fs tools/mkdisk.py
 	python3 tools/mkdisk.py --rl02 $O/rlbootblk $O/loader $O/unix $O/rlroot.fs $@
 # And on an RL01, half the size
-$O/rl01root.fs: $(CMDS:%=$O/cmd/%) $(MODS:%=$O/%.mod) $(BCDEPS) tools/mkfs.py $(wildcard etc/* etc/basic/* www/*)
+$O/rl01root.fs: $(CMDS:%=$O/cmd/%) $(MODS:%=$O/%.mod) $(BCDEPS) $(APPDEPS) tools/mkfs.py $(wildcard etc/* etc/basic/* www/*)
 	python3 tools/mkfs.py --rl01 $@ etc/manifest etc/initial-passwords $(FSFILES)
 $O/rl01root.img: $O/unix $O/rlbootblk $O/loader $O/rl01root.fs tools/mkdisk.py
 	python3 tools/mkdisk.py --rl01 $O/rlbootblk $O/loader $O/unix $O/rl01root.fs $@
 # And on an MSCP disk the size of an RA81, behind a UDA50 or the like
-$O/raroot.fs: $(CMDS:%=$O/cmd/%) $(MODS:%=$O/%.mod) $(BCDEPS) tools/mkfs.py $(wildcard etc/* etc/basic/* www/*)
+$O/raroot.fs: $(CMDS:%=$O/cmd/%) $(MODS:%=$O/%.mod) $(BCDEPS) $(APPDEPS) tools/mkfs.py $(wildcard etc/* etc/basic/* www/*)
 	python3 tools/mkfs.py --ra81 $@ etc/manifest etc/initial-passwords $(FSFILES)
 $O/raroot.img: $O/unix $O/rabootblk $O/loader $O/raroot.fs tools/mkdisk.py
 	python3 tools/mkdisk.py --ra81 $O/rabootblk $O/loader $O/unix $O/raroot.fs $@
@@ -275,6 +276,7 @@ check: check-host all $O/cctest.host $O/big.img
 	python3 tests/login.py $(SIMH) --net --tcp
 	python3 tests/login.py $(SIMH) --net --nat --telnet
 	python3 tests/login.py $(SIMH) --net --nat --web
+	python3 tests/login.py $(SIMH) --net --nat --bbs
 	python3 tests/login.py $(SIMH) --net --nat --sock
 	python3 tests/login.py $(SIMH) --q22 --net
 	python3 tests/login.py $(SIMH) --q22 --net --ip

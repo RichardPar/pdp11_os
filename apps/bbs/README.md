@@ -1,0 +1,75 @@
+# The BBS
+
+`bbs` is the caller's program, one process for each caller; `bbsadm` is the sysop's; `bbsxfer`
+does XMODEM and YMODEM. How to set it up and use it: `docs/commands.md`, "The BBS".
+
+![The welcome](../../docs/images/bbs-welcome.png)
+
+## What callers see
+
+| | |
+|---|---|
+| ![The main menu](../../docs/images/bbs-main.png) | ![The message menu](../../docs/images/bbs-messages.png) |
+| The main menu | Message areas |
+| ![Reading a message](../../docs/images/bbs-read.png) | ![The file menu and a list](../../docs/images/bbs-files.png) |
+| Reading a message | File areas, with downloads and uploads |
+| ![The chat room](../../docs/images/bbs-chat.png) | ![The goodbye](../../docs/images/bbs-goodbye.png) |
+| The chat room, with two callers in it | Goodbye |
+
+## What the sysop sees
+
+`bbsadm`, from the console or from the BBS's main menu:
+
+| | |
+|---|---|
+| ![Who is on](../../docs/images/bbs-nodes.png) | ![The users](../../docs/images/bbs-users.png) |
+| Who is on and what they are doing | The users, their levels and calls |
+| ![The doors](../../docs/images/bbs-doors.png) | ![The settings](../../docs/images/bbs-settings.png) |
+| The doors, with levels and time limits | The settings |
+
+The pictures are of the BBS running in simh, as a terminal with the PC's characters shows it.
+`python3 tools/screenshots.py SIMH bbs` takes them again.
+
+## The source
+
+| File | |
+|---|---|
+| `bbs.h` | the records on the disk, and what the programs share |
+| `store.c` | locks, records, users, messages, nodes, files |
+| `term.c` | keys, lines of input, colour, text a screenful at a time |
+| `bbs.c` | login, the node's record, time limits, doors, the main menu |
+| `msg.c`, `files.c`, `chat.c` | messages and mail, file areas, the chat room |
+| `bbsadm.c` | the sysop's screens, `-i` and `-m` |
+| `art/mkart.py` | draws the pictures, `data/*.ans` |
+| `data/` | the texts as shipped, in `/lib/bbs`; the sysop's own are in `/bbs/text` |
+
+## Pictures
+
+A `.ans` file beside a text of the same name is shown to terminals that know ANSI: where the text
+has a line `@PICTURE@`, the picture is put in, and what is above that line is left out. Others get
+the text above it instead. The files are as ANSI editors save them, in the PC's character set
+(CP437), and at most 79 columns wide, with a new line at the end of each. `detect()` in `term.c`
+finds out when a caller connects whether the terminal has UTF-8 (the picture is translated), the
+PC's characters, as SyncTERM has (sent as it is), or neither, as on DEC terminals (no picture,
+unless it says it has colour; then plain characters take the place of the blocks).
+
+## How it works
+
+The callers' processes share nothing but the files in `/bbs`. The system has no file locks or
+shared memory, so:
+
+- A **lock** is `lock/NAME`, made with `link()` from a file holding the owner's pid. It is held for
+  a few file operations and never while waiting for a person. One whose owner is dead is broken.
+- **Records** have fixed sizes and are rewritten in place. A session re-reads its user's record
+  before writing it and changes only what is its own; the level, limits and lock are the sysop's.
+- **Messages:** `msg/NN.idx` has a header and one record for each message, in order of number;
+  `msg/NN.tG` has the text. A purge writes both anew with the next G and then replaces the index,
+  so a crash leaves the old pair or the new.
+- **Nodes:** `nodes.dat` has a record for each. Others set flags in it (disconnect, page, chat),
+  which the node sees within a second, as it looks whenever it waits for a key. A node is free if
+  its process is gone.
+
+Anything a caller writes has its control characters removed before others see it. Output goes
+through `out()`: colour codes count in its format, never in what `%s` brings in.
+
+The test is `python3 tests/login.py SIMH --net --nat --bbs`.

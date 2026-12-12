@@ -1,0 +1,6 @@
+
+|11---- New callers ----|07
+
+  Pick a name and a password.  They are for this BBS only.
+  Be kind to the other callers: there is one processor between us.
+

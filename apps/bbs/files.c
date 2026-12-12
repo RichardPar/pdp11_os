@@ -1,0 +1,297 @@
+/* File areas: lists, viewing, and sending and receiving by way of bbsxfer. */
+#include "call.h"
+
+static struct farea fa;
+static int area;
+
+static char *dat(void)
+{
+	static char p[16];
+	sprintf(p, "files/%02d.dat", area);
+	return p;
+}
+static int entry(int n, struct fent *f)
+{
+	return n > 0 && rget(dat(), n - 1, f, sizeof *f) && (f->flags & (F_USED | F_NEW)) == F_USED;
+}
+static char *path(const struct fent *f)
+{
+	static char p[90];
+	sprintf(p, "%s/%s", fa.path, f->name);
+	return p;
+}
+static char *size(u32 n)
+{
+	static char b[12];
+	if (n < 10000)
+		sprintf(b, "%lu", n);
+	else if (n < 10240000L)
+		sprintf(b, "%luK", n >> 10);
+	else
+		sprintf(b, "%luM", n >> 20);
+	return b;
+}
+
+static void list(void)
+{
+	struct fent f;
+	char d[24];
+	int i, any = 0;
+	nlines = 0;
+	out("\n|11 No  Name            Size  Date       Gets  About|07\n");
+	for (i = 1; rget(dat(), i - 1, &f, sizeof f); i++) {
+		if (!entry(i, &f))
+			continue;
+		any = 1;
+		out("|15%3d|07  %-14s %5s  %.9s %5u  %.34s\n", i, f.name, size(f.size), dstr(f.date, d), f.downs, f.desc);
+		if (!more())
+			return;
+	}
+	if (!any)
+		out("No files here yet.\n");
+}
+
+static void view(void)
+{
+	static struct rd r;
+	struct fent f;
+	char l[80];
+	int n = number("|14View which number?|07 ");
+	if (n < 0)
+		return;
+	if (!entry(n, &f) || access(path(&f), R_OK) < 0 || rdopen(&r, path(&f)) < 0) {
+		out("It cannot be read.\n");
+		return;
+	}
+	nlines = 0;
+	while ((n = rdline(&r, l, sizeof l)) >= 0) {
+		if (memchr(l, 0, n)) {
+			out("It is not a text file.\n");
+			break;
+		}
+		for (n = 0; l[n]; n++)
+			if (l[n] == '\t')
+				l[n] = ' ';
+		clean(l);
+		out("%s\n", l);
+		if (!more())
+			break;
+	}
+	rdclose(&r);
+}
+
+/* "x", "1", "y" or "g"; 0: none. */
+static char *protocol(int up)
+{
+	out("|15X|07modem, Xmodem-|151|07K, |15Y|07modem%s", up ? "" : " or Ymodem-|15G|07 (fastest, for TCP/IP)");
+	switch (menu("?  [Q] for none: ")) {
+	case 'X': return "x";
+	case '1': return "1";
+	case 'Y': return "y";
+	case 'G': return up ? 0 : "g";
+	}
+	return 0;
+}
+
+static void download(void)
+{
+	static char want[8][90];
+	struct fent f;
+	char *av[14], b[40], *p, *pr;
+	int no[8], k = 0, n, i, st;
+
+	if (!ask("|14Download which numbers?|07 ", b, sizeof b, 0))
+		return;
+	for (p = b; *p && k < 8;) {
+		n = atoi(p);
+		while (*p && *p != ' ' && *p != ',')
+			p++;
+		while (*p == ' ' || *p == ',')
+			p++;
+		if (!entry(n, &f)) {
+			out("There is no file %d.\n", n);
+			return;
+		}
+		strcpy(want[k], path(&f));
+		no[k++] = n;
+	}
+	if (!k || !(pr = protocol(0)))
+		return;
+	if ((*pr == 'x' || *pr == '1') && k > 1) {
+		out("Xmodem takes one file at a time: use Ymodem.\n");
+		return;
+	}
+	out("Start receiving now.  ^X three times stops it.\n");
+	i = 0;
+	av[i++] = "bbsxfer";
+	av[i++] = "s";
+	av[i++] = pr;
+	for (n = 0; n < k; n++)
+		av[i++] = want[n];
+	av[i] = 0;
+	st = run(av, 0);
+	if (st) {
+		out("\n|12It did not finish.|07\n");
+		return;
+	}
+	out("\n|10Done.|07\n");
+	for (i = 0; i < k; i++)
+		if (lock("files")) {
+			if (entry(no[i], &f)) {
+				f.downs++;
+				rput(dat(), no[i] - 1, &f, sizeof f);
+				logmsg("%d %s: downloaded %s", node + 1, u.name, f.name);
+			}
+			unlock("files");
+		}
+	u.downs += k;
+	usave();
+}
+
+/* bbsxfer has left file k of this upload as upPID.K in the area's directory.
+ * Give it its name there and an entry in the list. */
+static void take(int k, const char *name)
+{
+	struct fent f;
+	struct stat st;
+	char tmp[90], b[20];
+
+	sprintf(tmp, "%s/up%u.%d", fa.path, (unsigned)getpid(), k);
+	if (stat(tmp, &st) < 0)
+		return;
+	memset(&f, 0, sizeof f);
+	strncpy(b, name, sizeof b - 1);
+	b[sizeof b - 1] = 0;
+	for (;;) {
+		if (!fileok(b) || !strncmp(b, "up", 2))
+			out("%s cannot be its name here: use 1 to 14 letters, digits and . _ -, not starting with \"up\".\n", b);
+		else {
+			strcpy(f.name, b);
+			if (link(tmp, path(&f)) == 0)
+				break;
+			out("There is a %s already.\n", b);
+		}
+		if (!ask("|14Name for it (Enter: throw it away):|07 ", b, sizeof b, 0)) {
+			unlink(tmp);
+			return;
+		}
+	}
+	unlink(tmp);
+	f.size = st.st_size;
+	f.date = time(0);
+	strcpy(f.by, u.name);
+	f.flags = F_USED | (u.level >= SYSOP ? 0 : F_NEW);
+	if (fadd(area, &f) < 0) {
+		unlink(path(&f));
+		out("|12It could not be added.|07\n");
+		return;
+	}
+	logmsg("%d %s: uploaded %s, %lu bytes", node + 1, u.name, f.name, f.size);
+	u.ups++;
+	usave();
+	ask("|14Describe it:|07 ", f.desc, sizeof f.desc, 0);
+	clean(f.desc);
+	if (lock("files")) {		/* found again by name: the sysop may have acted */
+		struct fent x;
+		int i;
+		for (i = 0; rget(dat(), i, &x, sizeof x); i++)
+			if (x.flags & F_USED && !strcmp(x.name, f.name)) {
+				strcpy(x.desc, f.desc);
+				rput(dat(), i, &x, sizeof x);
+				break;
+			}
+		unlock("files");
+	}
+	if (f.flags & F_NEW)
+		out("|10Thank you.|07  It will be listed when the sysop has seen it.\n");
+	else
+		fcount(area);
+}
+
+static void upload(void)
+{
+	static struct rd r;
+	char *av[7], room[12], base[90], l[40], name[20], *pr;
+	long kb;
+	int k;
+
+	if (u.level < fa.wr) {
+		out("You may not upload here.\n");
+		return;
+	}
+	kb = diskfree(fa.path) - cfg.minfree;
+	if (cfg.maxup && kb > cfg.maxup)
+		kb = cfg.maxup;
+	if (kb <= 0) {
+		out("There is no room for uploads now.\n");
+		return;
+	}
+	if (!(pr = protocol(1)))
+		return;
+	name[0] = 0;
+	if (*pr != 'y' && (!ask("|14Its name:|07 ", name, sizeof name, 0)))
+		return;
+	out("Up to %ld KB.  Start sending now.  ^X three times stops it.\n", kb);
+	sprintf(base, "%s/up%u", fa.path, (unsigned)getpid());
+	sprintf(room, "%ld", kb);
+	av[0] = "bbsxfer", av[1] = "r", av[2] = pr, av[3] = base, av[4] = room;
+	av[5] = 0;
+	k = run(av, 0);
+	out(k ? "\n|12It did not finish.|07\n" : "\n|10Received.|07\n");
+	/* the whole files that came, one name to a line */
+	if (access(base, R_OK) == 0 && rdopen(&r, base) == 0) {
+		for (k = 0; rdline(&r, l, sizeof l) >= 0; k++)
+			take(k, *l ? l : name);
+		rdclose(&r);
+	}
+	unlink(base);
+	if (k < 100) {
+		sprintf(base + strlen(base), ".%d", k);
+		unlink(base);		/* the one that broke off */
+	}
+}
+
+static int pick(void)
+{
+	struct farea a;
+	int i, n = 0;
+	nlines = 0;
+	out("\n|11 No  Area                     Files|07\n");
+	for (i = 0; i < MAXFAREA; i++)
+		if (rget("fareas.dat", i, &a, sizeof a) && a.used && u.level >= a.rd) {
+			out("|15%3d|07  %-23s %5u\n", i + 1, a.name, a.nfiles);
+			n++;
+			if (!more())
+				break;
+		}
+	if (!n) {
+		out("There is no file area for you.\n");
+		return -1;
+	}
+	n = number("|14Which area?|07 ") - 1;
+	return n >= 0 && n < MAXFAREA && rget("fareas.dat", n, &a, sizeof a) && a.used && u.level >= a.rd ? n : -1;
+}
+
+void files(void)
+{
+	char pr[70];
+	int n;
+	doing("Files");
+	if ((area = pick()) < 0)
+		return;
+	show("files.txt");
+	for (;;) {
+		if (!rget("fareas.dat", area, &fa, sizeof fa) || !fa.used || u.level < fa.rd)
+			return;
+		sprintf(pr, "|14%s|07 (A L V D U Q ?): ", fa.name);
+		switch (menu(pr)) {
+		case '?': show("files.txt"); break;
+		case 'Q': case '\n': return;
+		case 'A': if ((n = pick()) >= 0) area = n; break;
+		case 'L': list(); break;
+		case 'V': view(); break;
+		case 'D': download(); break;
+		case 'U': upload(); break;
+		}
+	}
+}

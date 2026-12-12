@@ -150,6 +150,10 @@ They share a small X library of their own, `lib/xlib`; there is no Xlib.
 | ![config: serial lines](docs/images/config-serial.png) | |
 | `config`: a login, nothing or the TU58 on each serial line | |
 
+| ![The BBS's welcome](docs/images/bbs-welcome.png) | ![bbsadm](docs/images/bbs-nodes.png) |
+|---|---|
+| The BBS, over telnet ([more](apps/bbs/README.md)) | `bbsadm`, the sysop's side of it |
+
 ![DECnet](docs/images/decnet.png)
 
 DECnet: `ncp`, a loop test, and files listed, read and copied on a cppdecnet
@@ -562,6 +566,20 @@ only `@neighbours`, and must learn it.
 
 Phase IV only, as an endnode: no routing, and no Phase V.
 
+## A bulletin board
+
+`apps/bbs` is a BBS for several callers at once, with message areas, mail, file areas
+(XMODEM and YMODEM), chat, and the games as doors. `bbsadm -i`, as root, sets it up and asks
+for the sysop's name and password; until then it is off. Callers come by
+
+- **telnet**, to port 2323, with `telnetd -b -u bbs -l /bin/bbs 2323` (`config` can put that
+  in `/etc/rc`);
+- **DECnet**, with `SET HOST` to this node while `ctermd` runs, and **serial lines**: they
+  log in as `bbs`, which then needs no password.
+
+`bbsadm` is the sysop's full-screen program: who is on, callers, areas, uploads, doors, texts,
+settings and the log. See the [command reference](docs/commands.md#the-bbs).
+
 ## Looking at the system
 
 See the [command reference](docs/commands.md) for these and every other command.
@@ -691,6 +709,7 @@ know that simulator is using another image.
 | `sys/mod/` | loadable modules: DEUNA/DELUA (`xu`) and DEQNA/DELQA (`xq`) Ethernet |
 | `sys/kern/sock.c` | sockets, passed to a server process: `netd` for TCP/IP, `dnetd` for DECnet |
 | `sys/kern/rfs.c` | remote mounts: inode operations passed to a server process, `/lib/dnmount` for a DECnet node's files |
+| `apps/` | applications: the BBS (`apps/bbs`) |
 | `lib/`, `include/`, `cmd/` | C library, headers, programs |
 | `lib/xlib/` | the X protocol, and the widgets the X programs share |
 | `lib/lwip/` | lwIP 2.2.1, the TCP/IP stack in `netd` |

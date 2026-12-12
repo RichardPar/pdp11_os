@@ -5,7 +5,7 @@ the console, and draw what the terminal showed as PNG files in docs/images.
     python3 tools/screenshots.py [simh] [scene...]
 
 simh defaults to SIMH from config.mk.  Scenes: boot system shell edit config network
-web disks text decnet mount sethost x (default all).  decnet, mount, sethost
+web disks text bbs decnet mount sethost x (default all).  decnet, mount, sethost
 and x need cppdecnet's decnetd and dnfal (CPPDECNET, as for tests/login.py
 --decnet); they are skipped without them.  The web scene photographs httpd's
 pages with headless Chromium, and is skipped without it.  The x scene runs the
@@ -366,6 +366,245 @@ def nat_session(simh, tmp, disk, scenes):
         con.close()
 
 
+VGA = [(0, 0, 0), (170, 0, 0), (0, 170, 0), (170, 85, 0), (0, 0, 170), (170, 0, 170), (0, 170, 170), (170, 170, 170),
+       (85, 85, 85), (255, 85, 85), (85, 255, 85), (255, 255, 85), (85, 85, 255), (255, 85, 255), (85, 255, 255), (255, 255, 255)]
+
+
+class Colour(Screen):
+    """An ANSI terminal with the PC's characters, as SyncTERM is: each place
+    holds a character, its colour and the one behind it."""
+    def __init__(self):
+        self.look = [7, 0, 0, 0]        # colour, behind, bold, reverse
+        super().__init__(scroll=False)
+        self.lines = [self.blank() for _ in range(self.rows)]
+
+    def blank(self):
+        return [(0x20, 7, 0)] * self.cols
+
+    def place(self):
+        f, b, bold, rev = self.look
+        return (b, f) if rev else (f + 8 * bold, b)
+
+    def feed(self, data):
+        for c in data:
+            if self.esc is not None or c < 32 or c == 127:
+                super().feed(bytes([c]))
+                continue
+            if self.c >= self.cols:
+                self.c = 0
+                self.down()
+            self.lines[self.r][self.c] = (c, *self.place())
+            self.c += 1
+
+    def down(self):
+        self.r += 1
+        if self.r >= self.rows:
+            self.lines = self.lines[1:] + [self.blank()]
+            self.r = self.rows - 1
+
+    def escape(self, e):
+        if e[-1] == 'm':
+            for v in [int(x or 0) for x in e[1:-1].split(';')]:
+                if v == 0:
+                    self.look = [7, 0, 0, 0]
+                elif v == 1:
+                    self.look[2] = 1
+                elif v == 7:
+                    self.look[3] = 1
+                elif 30 <= v <= 37:
+                    self.look[0] = v - 30
+                elif 40 <= v <= 47:
+                    self.look[1] = v - 40
+        elif e[-1] == 'J':
+            self.lines = [self.blank() for _ in range(self.rows)]
+        elif e[-1] == 'K':
+            self.lines[self.r][self.c:] = self.blank()[self.c:]
+        else:
+            super().escape(e)
+
+    def save(self, name, title):
+        rows = len(self.lines)
+        while rows > 1 and self.lines[rows - 1] == self.blank():
+            rows -= 1
+        font, bold = ImageFont.truetype(FONT, 15), ImageFont.truetype(BOLD, 15)
+        cw, lh, pad, bar = 9, 18, 14, 30
+        w, h = self.cols * cw + 2 * pad, bar + rows * lh + 2 * pad
+        im = Image.new('RGB', (w, h), VGA[0])
+        d = ImageDraw.Draw(im)
+        d.rectangle([0, 0, w, bar], fill=TITLE_BG)
+        for i, col in enumerate(((237, 106, 94), (245, 191, 79), (98, 197, 84))):
+            d.ellipse([12 + i * 20, 9, 24 + i * 20, 21], fill=col)
+        d.text(((w - font.getlength(title)) / 2, 6), title, font=font, fill=TITLE_FG)
+        dots = {0xb0: lambda i, j: j % 2 == 0 and (i + j) % 4 == 0, 0xb1: lambda i, j: (i + j) % 2 == 0,
+                0xb2: lambda i, j: not (j % 2 == 0 and (i + j) % 4 == 0)}
+        for r in range(rows):
+            for c, (ch, f, b) in enumerate(self.lines[r]):
+                x, y = pad + c * cw, bar + pad + r * lh
+                d.rectangle([x, y, x + cw - 1, y + lh - 1], fill=VGA[b])
+                if ch in (0xdb, 0xdf, 0xdc):
+                    d.rectangle([x, y + (lh // 2 if ch == 0xdc else 0), x + cw - 1, y + (lh // 2 if ch == 0xdf else lh) - 1], fill=VGA[f])
+                elif ch in dots:
+                    d.point([(x + i, y + j) for j in range(lh) for i in range(cw) if dots[ch](x + i, y + j)], fill=VGA[f])
+                elif ch != 0x20:
+                    d.text((x, y), bytes([ch]).decode('cp437'), font=bold if f > 7 else font, fill=VGA[f])
+        im.save(os.path.join(OUT, name), optimize=True)
+        print('wrote', os.path.relpath(os.path.join(OUT, name), ROOT))
+
+
+class Caller:
+    """A caller of the BBS, over telnet."""
+    def __init__(self, port):
+        self.s = socket.create_connection(('127.0.0.1', port), timeout=30)
+        self.s.setblocking(False)
+        self.raw = self.buf = b''
+        self.screen, self.asked = Colour(), 0
+
+    def read(self):
+        try:
+            self.raw += self.s.recv(4096)
+        except BlockingIOError:
+            return False
+        for cmd in re.findall(rb'\xff([\xfb\xfd])\0', self.raw):     # BINARY: yes, both ways
+            self.s.sendall(bytes([255, 504 - cmd[0], 0]))
+        d = re.sub(rb'\xff[\xfb-\xfe].', b'', self.raw, flags=re.S)
+        i = d.find(b'\xff')
+        self.raw, d = (d[i:], d[:i]) if i >= 0 else (b'', d)
+        for _ in range(d.count(b'\x1b[6n')):    # the size, then four columns on: not UTF-8
+            self.asked += 1
+            self.s.sendall(b'\x1b[24;%dR' % (80 if self.asked % 2 else 4))
+        self.screen.feed(d)
+        self.buf += d
+        return True
+
+    def do(self, *steps):
+        """Pairs: wait for this, then type that."""
+        for pat, s in zip(steps[::2], steps[1::2]):
+            end = time.time() + 60
+            while not (m := re.search(pat.encode(), self.buf)):
+                if time.time() > end:
+                    raise RuntimeError(f'no {pat!r} in {self.buf[-300:]!r}')
+                if not self.read():
+                    time.sleep(0.02)
+            self.buf = self.buf[m.end():]
+            if s:
+                self.s.sendall(s.encode())
+
+    def settle(self, t=1.5):
+        end = time.time() + t
+        while time.time() < end:
+            if not self.read():
+                time.sleep(0.02)
+        self.buf = b''
+
+    def fresh(self):
+        """An empty screen, as after the terminal's own clear key."""
+        self.settle()
+        self.screen = Colour()
+
+    def shot(self, name, title):
+        self.settle()
+        self.screen.save(name, title)
+
+
+def bbs_session(simh, tmp, disk):
+    """The BBS, from telnet: what callers and the sysop see."""
+    port = free_port()
+    con = Console(simh, ini(tmp, disk, f'attach xu nat:tcp={port}:10.0.2.15:2323'))
+    main, area, note = r'for the menu\): \S*$', r'\w.*\): \S*$', 'telnet — TeleHog 2'
+    try:
+        login(con)
+        con.cmd(time.strftime('date %Y%m%d%H%M%S', time.gmtime()))
+        con.send('bbsadm -i\r')
+        for pat, s in ((rb'on the BBS: ', 'Operator'), (rb'characters: ', 'secret'), (rb'Again: ', 'secret')):
+            con.expect(pat)
+            con.send(s + '\r')
+        con.expect(rb'ready(?s:.*)# $')
+        con.cmd('cp /etc/motd /bbs/files/area1/motd.txt; cp /bin/snake /bin/basic /bin/life /bbs/files/area1; chown bbs /bbs/files/area1/*')
+        con.cmd('modload /lib/xu.mod && netd && telnetd -b -u bbs -l /bin/bbs 2323', settle=3)
+        def join(name, where):
+            c = Caller(port)
+            c.do('or NEW:', '')
+            if name == 'Mabel':
+                c.shot('bbs-welcome.png', note + ', to a colour terminal')
+            c.do('', 'new\r', 'you want:', name + '\r', r'characters\):', 'pass\r', 'Again:', 'pass\r',
+                 'calling from', where + '\r', 'Press a key', ' ', main, '')
+            return c
+        a = join('Mabel', 'Leeds')
+        b = join('Dexter', 'Ohio')
+        s = Caller(port)
+        s.do('or NEW:', 'operator\r', 'Password:', 'secret\r', 'Press a key', ' ', main, '')
+        a.fresh()
+        a.do('', '?', main, '')
+        a.shot('bbs-main.png', note + ': the main menu')
+        # files: the sysop takes in what is in the directory, and describes it
+        s.do('', 's')
+        s.do(r'\[Nodes\]', '4', r'\[Files\](?s:.*)Q quit', 'f', 'files in General(?s:.*)Q quit', 's', '4 files added', '')
+        for i in range(4):
+            s.settle()
+            row = re.search(r'>\s*(\S+)', next(bytes(c[0] for c in l).decode('cp437') for l in s.screen.lines if l[0][0] == 0x3e))[1]
+            s.do('', '\r')
+            s.settle(0.5)
+            s.do('', '\x15' + {'motd.txt': 'Message of the day', 'snake': 'Eat and grow longer', 'basic': 'BASIC interpreter',
+                              'life': "Conway's Life"}.get(row, row) + '\r')
+            s.settle(0.5)
+            s.do('', '\x1b[B')
+        s.settle()
+        s.do('', 'q')
+        # messages
+        def post(c, subject, *lines):
+            c.do('', 'm', area, 'p', 'To .*:', '\r', 'Subject:', subject + '\r')
+            for i, l in enumerate(lines + ('/s',)):
+                c.do(r' %d\x1b.* ' % (i + 1), l + '\r')
+            c.do('Posted as', '', area, 'q', main, '')
+        post(a, 'Hello from Leeds', 'Is anyone else here on a real VT220?', 'The colours are lovely, but mine is green.')
+        post(b, 'Best score at Snake', '412, on the second try.', 'Beat that!')
+        a.do('', 'm', area, '')
+        a.fresh()
+        a.do('', '?', area, '')
+        a.shot('bbs-messages.png', note + ': messages')
+        a.fresh()
+        a.do('', 'n', '412', '')
+        a.shot('bbs-read.png', note + ': reading a message')
+        a.do('', 'q')
+        a.settle()
+        if not re.search(rb'for the menu', bytes(c[0] for c in a.screen.lines[a.screen.r])):
+            a.do('', 'q')
+        a.settle()
+        # files, as a caller sees them
+        a.do('', 'f')
+        a.settle()
+        if b'Which area' in bytes(c[0] for c in a.screen.lines[a.screen.r]):
+            a.do('', '1\r')
+        a.fresh()
+        a.do('', '?', area, 'l', area, '')
+        a.shot('bbs-files.png', note + ': files')
+        a.do('', 'q', main, '')
+        # chat
+        a.fresh()
+        a.do('', 'c', 'Mabel has come in', '')
+        b.do('', 'c', 'Dexter has come in', '')
+        for c, l in ((b, 'evening all'), (a, 'hello Dexter!  is that Snake score real?'), (b, 'I have a witness'),
+                     (a, 'then I know what I am doing tonight')):
+            c.settle(1.2)
+            c.do('', l + '\r')
+        a.settle(2)
+        a.shot('bbs-chat.png', note + ': the chat room')
+        # the sysop's screens
+        for k, name, what in (('1', 'bbs-nodes.png', 'who is on'), ('2', 'bbs-users.png', 'the users'),
+                              ('5', 'bbs-doors.png', 'the doors'), ('7', 'bbs-settings.png', 'the settings')):
+            s.do('', k)
+            s.settle(3)
+            s.shot(name, 'bbsadm: ' + what)
+        a.do('', '/q\r', main, '')
+        a.fresh()
+        a.do('', 'g', 'Leave the BBS', 'y')
+        a.shot('bbs-goodbye.png', note + ': goodbye')
+        con.send('halt\r')
+        con.expect(rb'halted', 60)
+    finally:
+        con.close()
+
+
 def web_scene(con, port, tmp):
     chrome = shutil.which('chromium') or shutil.which('google-chrome')
     if not chrome:
@@ -552,15 +791,18 @@ chost TEST --file {sys.executable} --argument {os.path.join(ROOT, 'tests', 'cter
 def main():
     simh = simh_path()
     scenes = [a for a in sys.argv[1:] if os.path.sep not in a] or \
-        ['boot', 'system', 'shell', 'edit', 'config', 'network', 'web', 'disks', 'text', 'decnet', 'mount', 'sethost', 'x']
+        ['boot', 'system', 'shell', 'edit', 'config', 'network', 'web', 'disks', 'text', 'bbs', 'decnet', 'mount', 'sethost', 'x']
     os.makedirs(OUT, exist_ok=True)
     tmp = tempfile.mkdtemp(prefix='pdp11shots-')
     try:
         disk = os.path.join(tmp, 'disk.img')
         shutil.copy(os.path.join(ROOT, 'build', 'disk.img'), disk)
         dn = {'decnet', 'mount', 'sethost'}
-        if set(scenes) - dn - {'x'}:
+        if set(scenes) - dn - {'x', 'bbs'}:
             nat_session(simh, tmp, disk, scenes)
+        if 'bbs' in scenes:
+            shutil.copy(os.path.join(ROOT, 'build', 'disk.img'), disk)
+            bbs_session(simh, tmp, disk)
         if dn & set(scenes):
             shutil.copy(os.path.join(ROOT, 'build', 'disk.img'), disk)
             decnet_session(simh, tmp, disk, scenes)

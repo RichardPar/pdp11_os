@@ -11,13 +11,15 @@
 #include <ctype.h>
 #include <strings.h>
 
-enum { E_ETH, E_MODE, E_IP, E_MASK, E_GW, E_DNS, E_NETD, E_TELNETD, E_HTTPD,
+enum { E_ETH, E_MODE, E_IP, E_MASK, E_GW, E_DNS, E_NETD, E_TELNETD, E_HTTPD, E_BBS,
        E_DNETD, E_DNADDR, E_DNNAME,
        E_CON, E_TTY0, E_TTY7 = E_TTY0 + 7, E_S1, E_S3 = E_S1 + 2, E_BAUD, NR };
 #define NPORT 12
 enum { V_NONE, V_IP, V_IPOPT, V_DNADDR, V_DNNAME, V_BAUD };
 #define BEGIN "# --- config: written by config, edit with it ---"
 #define END "# --- end config ---"
+
+#define BBS "telnetd -b -u bbs -l /bin/bbs 2323"
 
 static const char *const pname[NPORT] = {"console", "tty0", "tty1", "tty2", "tty3", "tty4",
 	"tty5", "tty6", "tty7", "ttyS1", "ttyS2", "ttyS3"};
@@ -32,7 +34,7 @@ static char tu58line[16] = "ttyS3";
 static char out[2048];
 static int nout, dirty, page, sel;
 static const char *const pagename[3] = {"TCP/IP", "DECnet", "Serial lines"};
-static const int plo[3] = {E_ETH, E_DNETD, E_CON}, phi[3] = {E_HTTPD, E_DNNAME, E_BAUD};
+static const int plo[3] = {E_ETH, E_DNETD, E_CON}, phi[3] = {E_BBS, E_DNNAME, E_BAUD};
 
 static void def(int i, const char *label, const char *choices, const char *v, int pg, int chk,
 		const char *help)
@@ -186,6 +188,8 @@ static int rcline(char *line, int apply)
 			if (apply) setv(E_NETD, "on");
 		} else if (!strcmp(seg, "telnetd")) {
 			if (apply) setv(E_TELNETD, "on");
+		} else if (!strcmp(seg, BBS)) {
+			if (apply) setv(E_BBS, "on");
 		} else if (!strcmp(seg, "httpd")) {
 			if (apply) setv(E_HTTPD, "on");
 		} else if (!strcmp(seg, "dnetd")) {
@@ -259,6 +263,7 @@ static void load(void)
 	def(E_NETD, "netd", "on|off", "off", 0, 0, "the TCP/IP stack; the others need it");
 	def(E_TELNETD, "telnetd", "on|off", "off", 0, 0, "logins over the network");
 	def(E_HTTPD, "httpd", "on|off", "off", 0, 0, "the web server");
+	def(E_BBS, "BBS (port 2323)", "on|off", "off", 0, 0, "the bulletin board; set it up first with bbsadm -i");
 	def(E_DNETD, "dnetd", "on|off", "off", 1, 0, "DECnet; needs an Ethernet driver");
 	def(E_DNADDR, "Address", 0, "", 1, V_DNADDR, "area.node as 63.152, or AUTO: ask a MOP load server for it");
 	def(E_DNNAME, "Node name", 0, "", 1, V_DNNAME, "1-6 letters and digits, with a letter, as PDPOS");
@@ -338,11 +343,14 @@ static const char *problem(int *where)
 			return "that setting is not valid; see the line at the bottom";
 	}
 	*where = E_ETH;
-	if (!strcmp(r[E_ETH].v, "none") && (on(E_NETD) || on(E_TELNETD) || on(E_HTTPD) || on(E_DNETD)))
-		return "netd, telnetd, httpd and dnetd need an Ethernet driver";
+	if (!strcmp(r[E_ETH].v, "none") && (on(E_NETD) || on(E_TELNETD) || on(E_HTTPD) || on(E_BBS) || on(E_DNETD)))
+		return "netd, telnetd, httpd, the BBS and dnetd need an Ethernet driver";
 	*where = E_NETD;
-	if ((on(E_TELNETD) || on(E_HTTPD)) && !on(E_NETD))
-		return "telnetd and httpd need netd";
+	if ((on(E_TELNETD) || on(E_HTTPD) || on(E_BBS)) && !on(E_NETD))
+		return "telnetd, httpd and the BBS need netd";
+	*where = E_BBS;
+	if (on(E_BBS) && access("/bbs/users.dat", F_OK) < 0)
+		return "the BBS is not set up yet: run bbsadm -i first";
 	*where = E_DNADDR;
 	if (on(E_DNETD) && (!*r[E_DNADDR].v || (!*r[E_DNNAME].v && !isauto(r[E_DNADDR].v))))
 		return "dnetd needs a DECnet address and a node name";
@@ -411,13 +419,13 @@ static void rcblock(void)
 {
 	char chain[160];
 	int i, tu = -1, first = 1;
-	static const int svc[4] = {E_NETD, E_TELNETD, E_HTTPD, E_DNETD};
-	static const char *const sn[4] = {"netd", "telnetd", "httpd", "dnetd"};
+	static const int svc[5] = {E_NETD, E_TELNETD, E_HTTPD, E_BBS, E_DNETD};
+	static const char *const sn[5] = {"netd", "telnetd", "httpd", BBS, "dnetd"};
 	ap("%s\n", BEGIN);
 	chain[0] = 0;
 	if (strcmp(r[E_ETH].v, "none"))
 		snprintf(chain, sizeof chain, "modload /lib/%s.mod", r[E_ETH].v), first = 0;
-	for (i = 0; i < 4; i++)
+	for (i = 0; i < 5; i++)
 		if (on(svc[i])) {
 			strcat(chain, first ? "" : " && ");
 			strcat(chain, sn[i]);
