@@ -1630,7 +1630,12 @@ def nfstest():
         check('nfsmount: a file made on the host meanwhile is found', True)
         # through a relay that loses connections and answers
         relay = Relay()
-        con.cmd(f'mkdir /mnt/r; mount -o port={relay.port},uid={os.getuid()},gid={os.getgid()} 10.0.2.2:{share} /mnt/r', '^$', timeout=120)
+        relay.down = True
+        t = time.time()
+        con.cmd(f'mkdir /mnt/r; mount -o port={relay.port},uid=0 10.0.2.2:{share} /mnt/r', 'nfsmount: .*refused')
+        check('nfsmount: a mount the server does not answer fails at once', time.time() - t < 10, time.time() - t)
+        relay.down = False
+        con.cmd(f'mount -o port={relay.port},uid={os.getuid()},gid={os.getgid()} 10.0.2.2:{share} /mnt/r', '^$', timeout=120)
         r = f'/mnt/r/{name}'
         relay.cut()
         con.cmd(f'cat {r}/greeting', r'^short')
@@ -1661,6 +1666,32 @@ def nfstest():
               open(f'{run}/made/moved').read() == 'new\n' and not os.path.exists(f'{run}/new.txt'),
               (relay.lost, os.listdir(run)))
         con.cmd('umount /mnt/r', '^$')
+        # config's Mounts page, and mount -a at boot, while the server is away
+        opts = f'port={relay.port},uid={os.getuid()},gid={os.getgid()}'
+        con.send('config\r')
+        con.expect(rb'config - TCP/IP')
+        for k in ['\r'] + ['\x1b[B'] * 6 + ['\r'] + ['\t'] * 3 + ['\r', f'10.0.2.2:{share}', '\r', '\x1b[B', '\r', '/mnt/boot', '\r',
+                                  '\x1b[B', '\r', opts, '\r', 's']:
+            con.send(k)
+            time.sleep(0.3)
+        con.expect(rb'saved; the changes take effect')
+        con.send('q')
+        con.expect(rb'# $')
+        con.cmd('ls -l /etc/mounts; cat /etc/mounts', rf'-rw------- .*\n(?s:.*)\n10\.0\.2\.2:{share} /mnt/boot {opts}\r*\n')
+        con.cmd('cat /etc/rc', r'\nmount -a &\r*\n# --- end config ---')
+        check('config: a mount on the Mounts page goes in /etc/mounts, root only, and mount -a in /etc/rc', True)
+        relay.down = True
+        relay.cut()
+        con.cmd('mount -a &', '')
+        time.sleep(15)
+        con.cmd('mount', r'(?s)^(?!.*/mnt/boot)')
+        relay.down = False
+        time.sleep(12)
+        con.cmd(f'mount; cat /mnt/boot/{name}/made/moved', rf'10\.0\.2\.2:{share} on /mnt/boot(?s:.*)\nnew')
+        check('mount -a: a mount the server was not there for is made once it is', True)
+        con.cmd('mount -a; mount', rf'^(?s:(?!.*/mnt/boot.*/mnt/boot).)*$')
+        check('mount -a: what is mounted already is left', True)
+        con.cmd('umount /mnt/boot', '^$')
         con.cmd('umount /mnt/nfs; mount', r'(?s)^(?!.*nfs)')
         con.cmd('ls /mnt/nfs', '^$')
         check('nfsmount: umount', True)

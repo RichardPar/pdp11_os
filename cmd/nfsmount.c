@@ -218,6 +218,7 @@ static u8 *begin(u32 prog, u32 vers, u32 proc)
 
 #define RETRYSECS 600L		/* how long to try again a call the connection lost */
 static u8 resent;		/* the last call was sent more than once */
+static u8 patient;		/* mounted: try again; before, a mount fails at once */
 
 /* Send the call that ends at end, on s (a connection of its own) or on the
  * NFS connection.  If that goes, or the server stops answering, a new one is
@@ -275,6 +276,8 @@ lost:
 		if (own)
 			return EIO;
 		hangup();
+		if (!patient)
+			return ECONNREFUSED;
 		if (mono() - start >= RETRYSECS)
 			return ETIMEDOUT;
 		say("%s: connection lost; again in %ld s", "rpc", wait);
@@ -1002,6 +1005,7 @@ usage:
 		mnt(1);
 		return 1;
 	}
+	patient = 1;
 	if ((n = fork()) < 0) {
 		perror("nfsmount: fork");
 		return 1;
