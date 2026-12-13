@@ -1,21 +1,24 @@
 /* config - a full-screen editor for the machine's setup: TCP/IP (/etc/net and the
  * network programs started from /etc/rc), DECnet (/etc/decnet and dnetd), and what
- * is attached to each serial line (a login, or the TU58 drive: /etc/ttys and tu58d).
+ * is attached to each serial line (a login, or the TU58 drive: /etc/ttys and tu58d), and
+ * the remote directories mounted at boot (/etc/mounts, which mount -a reads).
  *
  * Up/down pick a setting, Enter or space changes it, Tab or left/right change page,
  * s saves, q quits.  Root only.  The lines config makes in /etc/rc sit between two
  * marker comments; other lines of /etc/rc are kept as they are.  A line that holds
  * only commands config knows (modload of xu or xq, netd, telnetd, httpd, ftpd, dnetd, tu58d
- * with -l and -b) is taken over by it.  Changes take effect at the next boot. */
+ * with -l and -b, mount -a) is taken over by it.  Changes take effect at the next boot. */
 #include <game.h>
 #include <ctype.h>
 #include <strings.h>
 
 enum { E_ETH, E_MODE, E_IP, E_MASK, E_GW, E_DNS, E_NETD, E_TELNETD, E_HTTPD, E_BBS, E_FTPD,
        E_DNETD, E_DNADDR, E_DNNAME,
-       E_CON, E_TTY0, E_TTY7 = E_TTY0 + 7, E_S1, E_S3 = E_S1 + 2, E_BAUD, NR };
+       E_CON, E_TTY0, E_TTY7 = E_TTY0 + 7, E_S1, E_S3 = E_S1 + 2, E_BAUD,
+       E_M0, E_MLAST = E_M0 + 3 * 4 - 1, NR };
+#define NMOUNT 4		/* each: source, directory, options */
 #define NPORT 12
-enum { V_NONE, V_IP, V_IPOPT, V_DNADDR, V_DNNAME, V_BAUD };
+enum { V_NONE, V_IP, V_IPOPT, V_DNADDR, V_DNNAME, V_BAUD, V_MSRC, V_MDIR, V_MOPT };
 #define BEGIN "# --- config: written by config, edit with it ---"
 #define END "# --- end config ---"
 
@@ -26,15 +29,17 @@ static const char *const pname[NPORT] = {"console", "tty0", "tty1", "tty2", "tty
 
 struct row {
 	const char *label, *choices, *help;
-	char v[24];
+	char v[48];
 	char page, check;
 };
 static struct row r[NR];
 static char tu58line[16] = "ttyS3";
 static char out[2048];
 static int nout, dirty, page, sel;
-static const char *const pagename[3] = {"TCP/IP", "DECnet", "Serial lines"};
-static const int plo[3] = {E_ETH, E_DNETD, E_CON}, phi[3] = {E_FTPD, E_DNNAME, E_BAUD};
+#define NPAGE 4
+static const char *const pagename[NPAGE] = {"TCP/IP", "DECnet", "Serial lines", "Mounts"};
+static const int plo[NPAGE] = {E_ETH, E_DNETD, E_CON, E_M0},
+		 phi[NPAGE] = {E_FTPD, E_DNNAME, E_BAUD, E_MLAST};
 
 static void def(int i, const char *label, const char *choices, const char *v, int pg, int chk,
 		const char *help)
@@ -66,13 +71,13 @@ static int readfile(const char *path, char *buf, int max)
 	return n;
 }
 
-static int writefile(const char *path)
+static int writefile_mode(const char *path, int mode)
 {
 	char t[40];
 	int fd, ok;
 	strcpy(t, path);
 	strcat(t, ".new");
-	if ((fd = open(t, O_WRONLY | O_CREAT | O_TRUNC, 0644)) < 0)
+	if ((fd = open(t, O_WRONLY | O_CREAT | O_TRUNC, mode)) < 0)
 		return -1;
 	ok = write(fd, out, nout) == nout;
 	if (close(fd) < 0 || !ok || rename(t, path) < 0) {
@@ -81,6 +86,7 @@ static int writefile(const char *path)
 	}
 	return 0;
 }
+static int writefile(const char *path) { return writefile_mode(path, 0644); }
 
 /* The next line of buf from *p, without its newline; 0 at the end. */
 static char *nextline(char **p)
@@ -165,6 +171,41 @@ static void load_decnet(void)
 	}
 }
 
+/* The next word of a line of /etc/mounts, where spaces inside "" belong to it
+ * (NODE"user password"::); 0 at the end of the line or at a #. */
+static char *mword(char **p)
+{
+	char *s = *p, *w;
+	int q = 0;
+	while (*s == ' ' || *s == '\t' || *s == '\r')
+		s++;
+	if (!*s || *s == '#')
+		return 0;
+	for (w = s; *s && (q || (*s != ' ' && *s != '\t' && *s != '\r')); s++)
+		if (*s == '"')
+			q = !q;
+	if (*s)
+		*s++ = 0;
+	*p = s;
+	return w;
+}
+
+static void load_mounts(void)
+{
+	static char b[1024];
+	char *p = b, *l, *w;
+	int n = 0, k;
+	readfile("/etc/mounts", b, sizeof b);
+	while ((l = nextline(&p)) != NULL && n < NMOUNT) {
+		for (k = 0; k < 3 && (w = mword(&l)) != NULL; k++)
+			setv(E_M0 + 3 * n + k, w);
+		if (k >= 2)
+			n++;
+		else if (k)
+			setv(E_M0 + 3 * n, "");
+	}
+}
+
 /* Is every command of this /etc/rc line one that config writes?  Apply it if so. */
 static int rcline(char *line, int apply)
 {
@@ -196,6 +237,8 @@ static int rcline(char *line, int apply)
 			if (apply) setv(E_FTPD, "on");
 		} else if (!strcmp(seg, "dnetd")) {
 			if (apply) setv(E_DNETD, "on");
+		} else if (!strcmp(seg, "mount -a")) {
+			;		/* written when there are mounts */
 		} else if (!strncmp(seg, "tu58d", 5) && (seg[5] == ' ' || !seg[5])) {
 			char *tok, *sv, tmp[80];
 			int ok = 1;
@@ -275,10 +318,21 @@ static void load(void)
 		    "getty: a login here; off: nothing; tu58: the TU58 drive, served by tu58d");
 	def(E_BAUD, "TU58 timeout speed", 0, "38400", 2, V_BAUD,
 	    "tu58d -b: baud for its waits; the line's own speed is set by the hardware");
+	for (i = 0; i < NMOUNT; i++) {
+		static char lab[NMOUNT][12];
+		snprintf(lab[i], sizeof lab[i], "Mount %d", i + 1);
+		def(E_M0 + 3 * i, lab[i], 0, "", 3, V_MSRC,
+		    "host:/path (NFS) or NODE\"user password\"::dir (DECnet); empty: none");
+		def(E_M0 + 3 * i + 1, "  on directory", 0, "", 3, V_MDIR,
+		    "where it appears, a full path such as /mnt/files; made if not there");
+		def(E_M0 + 3 * i + 2, "  NFS options", 0, "", 3, V_MOPT,
+		    "optional, as uid=1000,gid=1000 (who to be on the server)");
+	}
 	load_net();
 	load_decnet();
 	load_rc();
 	load_ttys();
+	load_mounts();
 }
 
 /* ---- checking and writing ---- */
@@ -329,6 +383,9 @@ static int valid(int i)
 	case V_DNADDR: return !*v || isauto(v) || dnok(v);
 	case V_DNNAME: return !*v || nameok(v);
 	case V_BAUD: return atol(v) >= 300 && atol(v) <= 38400;
+	case V_MSRC: return !*v || strstr(v, "::") || (strstr(v, ":/") && !strpbrk(v, " \t\""));
+	case V_MDIR: return !*v || (*v == '/' && v[1] && !strpbrk(v, " \t\"#"));
+	case V_MOPT: return !strpbrk(v, " \t\"#");
 	}
 	return 1;
 }
@@ -363,6 +420,24 @@ static const char *problem(int *where)
 	*where = E_CON;
 	if (tu > 1)
 		return "only one line can have the TU58";
+	for (i = 0; i < NMOUNT; i++) {
+		const char *s = r[E_M0 + 3 * i].v, *d = r[E_M0 + 3 * i + 1].v;
+		int j;
+		*where = E_M0 + 3 * i;
+		if (!*s && !*d && !*r[E_M0 + 3 * i + 2].v)
+			continue;
+		if (!*s || !*d)
+			return "a mount needs a source and a directory";
+		if (strstr(s, "::") && !on(E_DNETD))
+			return "a DECnet mount needs dnetd (on the DECnet page)";
+		if (!strstr(s, "::") && !on(E_NETD))
+			return "an NFS mount needs netd (on the TCP/IP page)";
+		if (strstr(s, "::") && *r[E_M0 + 3 * i + 2].v)
+			return "options are for NFS mounts only";
+		for (j = 0; j < i; j++)
+			if (!strcmp(d, r[E_M0 + 3 * j + 1].v))
+				return "two mounts on the same directory";
+	}
 	return 0;
 }
 
@@ -418,6 +493,37 @@ static int edit_ttys(void)
 	return writefile("/etc/ttys");
 }
 
+/* /etc/mounts: its lines in turn, as edit_data; root only, for the passwords.
+ * Not made if there are no mounts. */
+static int edit_mounts(void)
+{
+	static char b[1024], v[NMOUNT][150];
+	char *p = b, *l, *t;
+	int i, k = 0, n = 0;
+	for (i = 0; i < NMOUNT; i++)
+		if (*r[E_M0 + 3 * i].v)
+			snprintf(v[n++], sizeof v[0], "%s %s%s%s", r[E_M0 + 3 * i].v, r[E_M0 + 3 * i + 1].v,
+				 *r[E_M0 + 3 * i + 2].v ? " " : "", r[E_M0 + 3 * i + 2].v);
+	nout = 0;
+	if (readfile("/etc/mounts", b, sizeof b) < 0) {
+		if (!n)
+			return 0;
+		ap("# Mounted at boot by mount -a: source directory [NFS options]\n");
+	}
+	while ((l = nextline(&p)) != NULL) {
+		t = trim(l);
+		if (!*t || *t == '#')
+			ap("%s\n", l);
+		else if (k < n)
+			ap("%s\n", v[k++]);
+	}
+	while (k < n)
+		ap("%s\n", v[k++]);
+	if (writefile_mode("/etc/mounts", 0600) < 0)
+		return -1;
+	return chmod("/etc/mounts", 0600);
+}
+
 /* The block of /etc/rc that config owns. */
 static void rcblock(void)
 {
@@ -442,6 +548,11 @@ static void rcblock(void)
 			tu = i;
 	if (tu >= 0)
 		ap("tu58d -l /dev/%s -b %s\n", pname[tu], r[E_BAUD].v);
+	for (i = 0; i < NMOUNT; i++)
+		if (*r[E_M0 + 3 * i].v) {
+			ap("mount -a &\n");
+			break;
+		}
 	ap("%s\n", END);
 }
 
@@ -504,6 +615,8 @@ static int save(void)
 	}
 	if (edit_ttys() < 0)
 		return -1;
+	if (edit_mounts() < 0)
+		return -1;
 	return edit_rc();
 }
 
@@ -530,7 +643,7 @@ static void drawpage(void)
 	int i;
 	CLS();
 	printf("config - %s%s" NL, pagename[page], dirty ? " (changed)" : "");
-	for (i = 0; i < 3; i++)
+	for (i = 0; i < NPAGE; i++)
 		printf("%s%s%s ", i == page ? "\033[1m[" : " ", pagename[i], i == page ? "]\033[0m" : " ");
 	for (i = plo[page]; i <= phi[page]; i++)
 		drawrow(i);
@@ -539,6 +652,11 @@ static void drawpage(void)
 		fputs(" Serial lines: init starts a login on the lines marked getty." NL
 		      " The TU58 line must not have one: tu58d serves it instead.", stdout);
 	}
+	if (page == 3) {
+		AT(18, 1);
+		fputs(" Mounts: made at boot, once the network is up, by mount -a." NL
+		      " Kept in /etc/mounts, which only root can read.", stdout);
+	}
 	AT(23, 1);
 	fputs("\033[2mup/down  enter or space change  tab page  s save  q quit\033[0m", stdout);
 }
@@ -546,7 +664,7 @@ static void drawpage(void)
 /* Edit a text setting on the bottom lines; 0 if cancelled. */
 static int edit(int i)
 {
-	char b[24];
+	char b[sizeof r[0].v];
 	int n, k;
 	strcpy(b, r[i].v);
 	n = strlen(b);
@@ -566,7 +684,7 @@ static int edit(int i)
 	AT(20, 1);
 	printf("\033[K");
 	if (strcmp(b, r[i].v)) {
-		char old[24];
+		char old[sizeof r[0].v];
 		strcpy(old, r[i].v);
 		strcpy(r[i].v, b);
 		if (!valid(i)) {
@@ -640,7 +758,7 @@ int main(void)
 		else if (k == K_DOWN && sel < phi[page])
 			sel++;
 		else if (k == '\t' || k == K_RIGHT || k == K_LEFT) {
-			page = (page + (k == K_LEFT ? 2 : 1)) % 3;
+			page = (page + (k == K_LEFT ? NPAGE - 1 : 1)) % NPAGE;
 			sel = plo[page];
 			drawpage();
 			status("");

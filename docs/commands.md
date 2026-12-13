@@ -419,7 +419,7 @@ There is no undo.
 ![edit](images/edit.png)
 
 ### config
-A full-screen editor for the machine's setup, root only. Three pages (Tab, or left and
+A full-screen editor for the machine's setup, root only. Four pages (Tab, or left and
 right, change page; up and down pick a setting; Enter or space change it; `s` saves,
 `q` quits):
 
@@ -432,6 +432,10 @@ right, change page; up and down pick a setting; Enter or space change it; `s` sa
 - **Serial lines:** for each of `console`, `tty0`-`tty7` and `ttyS1`-`ttyS3`, `getty` (a
   login, in `/etc/ttys`), `off`, or `tu58` (the TU58 drive: `tu58d -l /dev/ttyS3 -b 38400`
   in `/etc/rc`). Only one line can have the TU58; the console always has a login.
+- **Mounts:** up to four remote directories to mount at boot, each a source
+  (`host:/path` for NFS, `NODE"user password"::dir` for DECnet), the directory to
+  mount it on, and NFS options. They go in `/etc/mounts`, which only root can read,
+  and `mount -a &` in `/etc/rc`.
 
 The files are edited where they stand, and each is read again just before it is written,
 so comments and lines you have added by hand are kept. `/etc/rc` gets a block between two
@@ -464,6 +468,7 @@ from.
 ### mount
     mount                                  # what is mounted
     mount device directory                 # (root) a disk
+    mount -a                               # (root) everything in /etc/mounts
     mount [-t] 'NODE::dir' directory       # (root) another DECnet node's files
     mount [-t] [-o opts] host:/path dir    # (root) a directory exported by NFS
 List what is mounted, or mount a disk on a directory, given by its full path.
@@ -491,11 +496,19 @@ unmounted:
 
 ![Another node's files, mounted](images/mount.png)
 
+`mount -a` mounts each line of `/etc/mounts`: `source directory [NFS options]`,
+making the directory if it is not there and leaving what is mounted already.
+What cannot be mounted yet, because the network is still coming up at boot, is
+tried again every 10 seconds for five minutes. `config`'s Mounts page writes the
+file.
+
 A source `host:/path` mounts a directory another machine exports by NFS
 (version 3, over TCP), served by `/lib/nfsmount` until it is unmounted:
 
 - Reads and writes go to the server as they come, and a write is on its
-  disk before it returns. Directories can be made and removed; `mv` links and
+  disk before it returns. If the connection is lost, a call is sent again
+  until the server answers, for ten minutes; the mount itself fails at once
+  if the server does not answer. Directories can be made and removed; `mv` links and
   unlinks, or renames where the server cannot link.
 - A directory is listed when it is looked in, and again after 30 seconds.
   Names longer than 14 characters are shortened as above.
