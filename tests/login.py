@@ -2715,7 +2715,7 @@ class Caller(Tel):
     """A BBS caller: a terminal that says its size and takes binary transmission."""
     def __init__(self, name, port, kind='utf8'):
         super().__init__(name, port)
-        self.bin = False
+        self.bin, self.zlast = False, b''
         self.kind, self.asked = kind, 0     # utf8, pc, vt (no colour) or plain (not ANSI)
     def recv(self):
         try:
@@ -2844,6 +2844,71 @@ def yrecv(c, g=False, lose=False):
             if not g:
                 c.sendb(b'\6')
         files.append((name.decode(), data[:size]))
+
+def zmodem(c, args, cwd, spoil=None, timeout=180, stop=None):
+    """ZMODEM with lrzsz's sz or rz (args) on caller c's connection, the program in cwd.
+    spoil: change the byte at that offset of what goes to the receiver, once.
+    stop: (offset, junk): at that offset cancel, as a terminal program does, and send
+    junk as though much more of the file were still on its way."""
+    p = subprocess.Popen(args, cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    out = p.stdout.fileno()
+    os.set_blocking(out, False)
+    down = args[0] == 'rz'
+    fed, sent, tail = 0, 0, c.buf
+    c.buf = b''
+    end = time.time() + timeout
+    def spoilt(d, at):
+        if spoil is None or not at <= spoil < at + len(d):
+            return d
+        d = bytearray(d)
+        d[spoil - at] ^= 0x41
+        return bytes(d)
+    while p.poll() is None:
+        if time.time() > end:
+            p.kill()
+            raise AssertionError(f'{args[0]}: too long; {p.stderr.read()[-300:]!r}')
+        d, tail = tail + c.recv(), b''
+        if d:
+            if down:
+                d = spoilt(d, fed)
+            fed += len(d)
+            c.zlast = (c.zlast + d)[-2000:]
+            try:
+                p.stdin.write(d)
+                p.stdin.flush()
+            except BrokenPipeError:
+                pass
+        try:
+            o = os.read(out, 65536)
+        except BlockingIOError:
+            o = b''
+        if o:
+            if stop and sent + len(o) > stop[0]:
+                o = o[:stop[0] - sent]	# the rest never goes
+            if not down:
+                o = spoilt(o, sent)
+            sent += len(o)
+            c.sendb(o)
+            if stop and sent >= stop[0]:
+                p.kill()
+                p.wait()
+                c.sendb(b'\x18' * 8 + b'\x08' * 8)
+                # in bursts, a second apart, as from a far end slowed by TCP/IP
+                for i in range(0, len(stop[1]), 1000):
+                    c.sendb(stop[1][i:i + 1000])
+                    time.sleep(1)
+                break
+        if not d and not o:
+            time.sleep(0.005)
+    try:
+        o = os.read(out, 65536)
+        c.sendb(o)
+    except BlockingIOError:
+        pass
+    # what the program took last may be the BBS talking again after the transfer
+    c.buf = c.zlast + c.buf
+    c.zlast = b''
+    return p.returncode, p.stderr.read().decode(errors='replace')
 
 MAIN = r'for the menu\).*: \S*$'
 def bbsinstall(con):
@@ -3019,9 +3084,47 @@ def bbstest():
         got = yrecv(b, **kw)
         check(f'{what} brings back what was sent', got == [('odd.bin', odd)], [(n, len(d)) for n, d in got])
         b.do('Done', None, r'General.*\): \S*$', None)
+    # ZMODEM, with lrzsz's programs, a byte spoilt on the way each time
+    zdir = tempfile.mkdtemp()
+    try:
+        b.do('', 'd', 'Download which', '1\r', 'Receive with .*Ymodem-.*G.*none:', 'z', 'Start receiving now.*\n', None)
+        t = time.time()
+        st, err = zmodem(b, ['rz', '-b', '-y'], zdir, spoil=5000)
+        t = time.time() - t
+        path = os.path.join(zdir, 'odd.bin')
+        got = open(path, 'rb').read() if os.path.exists(path) else b''
+        check(f'ZMODEM brings back what was sent, past a spoilt byte, {len(odd) / t / 1000:.1f} KB/s', st == 0 and got == odd, (st, len(got), err[-400:]))
+        b.do('Done', None, r'General.*\): \S*$', None)
+        zup = os.urandom(20000) + odd[:3000]
+        with open(os.path.join(zdir, 'zup.bin'), 'wb') as f:
+            f.write(zup)
+        b.do('', 'u', 'Send with .*Xmodem-.*1.*none:', 'z', 'Start sending now.*\n', None)
+        t = time.time()
+        st, err = zmodem(b, ['sz', '-b', 'zup.bin'], zdir, spoil=9000)
+        t = time.time() - t
+        b.do('Received', None, 'Describe it:', 'By Zmodem\r', 'Thank you', None, r'General.*\): \S*$', None)
+        con.cmd('ls -l /bbs/hold/00', r' %d .*zup\.bin' % len(zup))
+        check(f'ZMODEM takes an upload, past a spoilt byte, {len(zup) / t / 1000:.1f} KB/s', st == 0, err[-400:])
+        zbig = os.urandom(40000)
+        with open(os.path.join(zdir, 'zbig.bin'), 'wb') as f:
+            f.write(zbig)
+        b.do('', 'u', 'Send with .*none:', 'z', 'Start sending now.*\n', None)
+        t = time.time()
+        st, err = zmodem(b, ['sz', '-b', 'zbig.bin'], zdir)
+        t = time.time() - t
+        b.do('Received', None, 'Describe it:', '\r', 'Thank you', None, r'General.*\): \S*$', None)
+        con.cmd('ls -l /bbs/hold/00', r' %d .*zbig\.bin' % len(zbig))
+        check(f'ZMODEM takes 40 KB, waiting for the BBS each 16 KB, {len(zbig) / t / 1000:.1f} KB/s', st == 0, err[-400:])
+        # stopped by the caller with more still coming: none of it is taken for keys
+        b.do('', 'u', 'Send with .*none:', 'z', 'Start sending now.*\n', None)
+        zmodem(b, ['sz', '-b', 'zbig.bin'], zdir, stop=(8000, b'qcHello from the rest of the file\r' * 300))
+        b.do('Waiting for the rest', None, 'did not finish', None, r'General.*\): \S*$', 'l', r'odd\.bin', None, r'General.*\): \S*$', None)
+        check('a stopped upload: what is still coming is not taken for keys', True)
+    finally:
+        shutil.rmtree(zdir)
     b.do('', 'd', 'Download which', '1\r', 'none:', 'y', 'Start receiving now.*\n', None)
     b.sendb(b'\x18\x18\x18')
-    b.do('did not finish', None, r'General.*\): \S*$', 'l', r'odd\.bin +\d+ .* 2  All the bytes', None, r'\): \S*$', 'q', MAIN, None)
+    b.do('did not finish', None, r'General.*\): \S*$', 'l', r'odd\.bin +\d+ .* 3  All the bytes', None, r'\): \S*$', 'q', MAIN, None)
     check('a download is cancelled', True)
     # a file bigger than memory allows a program, by way of a directory elsewhere on the disk
     con.cmd('mkdir /pub; cat /bin/netd /bin/basic /bin/fald /bin/dnetd /bin/xedit > /pub/big; cp /etc/motd /pub/motd; wc /pub/big', None)
@@ -3053,6 +3156,16 @@ def bbstest():
     got = yrecv(b, g=True)
     t = time.time() - t
     check(f'a batch of two, {size} bytes at {size // t / 1000:.1f} KB/s', [(n, len(d)) for n, d in got][0] == ('big', size) and got[1][0] == 'motd', [(n, len(d)) for n, d in got])
+    zdir = tempfile.mkdtemp()
+    try:
+        b.do('Done', None, r'Big.*\): \S*$', 'd', 'Download which', '1 2\r', 'none:', 'z', 'Start receiving now.*\n', None)
+        t = time.time()
+        st, err = zmodem(b, ['rz', '-b', '-y'], zdir)
+        t = time.time() - t
+        sizes = {n: os.path.getsize(os.path.join(zdir, n)) for n in os.listdir(zdir)}
+        check(f'a ZMODEM batch of two, {size} bytes at {size // t / 1000:.1f} KB/s', st == 0 and sizes.get('big') == size and 'motd' in sizes, (st, sizes, err[-300:]))
+    finally:
+        shutil.rmtree(zdir)
     b.do('Done', None, r'Big.*\): \S*$', 'u', 'takes no uploads', None, r'Big.*\): \S*$', 'q', MAIN, None)
     # FILE_ID.DIZ in the directory is the list's heading; callers may not send one
     b.do('', 'f', 'Which area', '1\r', r'General.*\): \S*$', 'u', 'none:', 'y', 'Start sending now.*\n', None)

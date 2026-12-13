@@ -1,7 +1,7 @@
 # The BBS
 
 `bbs` is the caller's program, one process for each caller; `bbsadm` is the sysop's; `bbsxfer`
-does XMODEM and YMODEM. How to set it up and use it: `docs/commands.md`, "The BBS".
+does XMODEM, YMODEM and ZMODEM. How to set it up and use it: `docs/commands.md`, "The BBS".
 
 ![The welcome](../../docs/images/bbs-welcome.png)
 
@@ -79,7 +79,9 @@ The pictures are of the BBS running in simh, as a terminal with the PC's charact
 A `.ans` file beside a text of the same name is shown to terminals that know ANSI: where the text
 has a line `@PICTURE@`, the picture is put in, and what is above that line is left out. Others get
 the text above it instead. The files are as ANSI editors save them, in the PC's character set
-(CP437), and at most 79 columns wide, with a new line at the end of each. `detect()` in `term.c`
+(CP437), and at most 79 columns wide, with a new line at the end of each. One may begin by
+clearing the screen (`ESC [2J ESC [H`), as TheDraw's and Moebius's often do, or move the cursor
+about; the pager counts lines from where the cursor is left. `detect()` in `term.c`
 finds out when a caller connects whether the terminal has UTF-8 (the picture is translated), the
 PC's characters, as SyncTERM has (sent as it is), or neither, as on DEC terminals (no picture,
 unless it says it has colour; then plain characters take the place of the blocks).

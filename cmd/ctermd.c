@@ -260,8 +260,8 @@ static void session(void)
 			output(b, n);
 		}
 	}
+	logout(line);		/* first: once closed, the pty may be the next caller's */
 	close(pty);
-	logout(line);
 }
 
 int main(int argc, char **argv)

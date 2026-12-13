@@ -32,15 +32,17 @@
 #define LWIP_TCP_KEEPALIVE 1
 #define TCP_LISTEN_BACKLOG 1
 #define MEM_ALIGNMENT 2
-#define MEM_SIZE 10000
+#define MEM_SIZE 14000
 #define MEMP_NUM_PBUF 16
+/* Received frames go to programs a pool buffer at a time, so buffers that hold
+ * a whole frame, and full-sized segments, mean fewer trips for the same data. */
 #define PBUF_POOL_SIZE 16
 #define MEMP_NUM_RAW_PCB 4
 #define MEMP_NUM_UDP_PCB 10
 #define MEMP_NUM_TCP_PCB 16
 #define MEMP_NUM_TCP_PCB_LISTEN 8
 #define MEMP_NUM_TCP_SEG 24
-#define TCP_MSS 536
+#define TCP_MSS 1460
 #define TCP_WND (4 * TCP_MSS)
 #define TCP_SND_BUF (2 * TCP_MSS)
 #define CHECKSUM_GEN_IP 1

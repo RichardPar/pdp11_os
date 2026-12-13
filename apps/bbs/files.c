@@ -118,11 +118,15 @@ static void view(void)
 	rdclose(&r);
 }
 
-/* "x", "1", "y" or "g"; 0: none. */
+/* "z", "x", "1", "y" or "g"; 0: none. */
 static char *protocol(int up)
 {
-	out("|15X|07modem, Xmodem-|151|07K, |15Y|07modem%s", up ? "" : " or Ymodem-|15G|07 (fastest, for TCP/IP)");
-	switch (menu("?  [Q] for none: ")) {
+	/* the choices are the prompt: menu() clears the line it asks on */
+	if (!up)
+		out("Ymodem-G is the fastest over TCP/IP, if your program has it.\n");
+	switch (menu(up ? "|14Send with |15Z|14modem, |15X|14modem, Xmodem-|151|14K or |15Y|14modem?|07  [Q] for none: " :
+	    "|14Receive with |15Z|14modem, |15X|14modem, Xmodem-|151|14K, |15Y|14modem or Ymodem-|15G|14?|07  [Q] for none: ")) {
+	case 'Z': return "z";
 	case 'X': return "x";
 	case '1': return "1";
 	case 'Y': return "y";
@@ -131,7 +135,18 @@ static char *protocol(int up)
 	return 0;
 }
 
-static void download(void)
+/* How the last transfer went, shown again under the page drawn after it. */
+static char said[100];
+
+static void say(const char *m)
+{
+	strncpy(said, m, sizeof said - 1);	/* colour codes: no % in these */
+	out(m);
+	out("\n");
+}
+
+/* 1 if a transfer was started. */
+static int download(void)
 {
 	static char want[8][90];
 	struct fent f;
@@ -139,7 +154,7 @@ static void download(void)
 	int no[8], k = 0, n, i, st;
 
 	if (!ask("|14Download which numbers?|07 ", b, sizeof b, 0))
-		return;
+		return 0;
 	for (p = b; *p && k < 8;) {
 		n = atoi(p);
 		while (*p && *p != ' ' && *p != ',')
@@ -148,16 +163,16 @@ static void download(void)
 			p++;
 		if (!entry(n, &f)) {
 			out("There is no file %d.\n", n);
-			return;
+			return 0;
 		}
 		strcpy(want[k], path(&f));
 		no[k++] = n;
 	}
 	if (!k || !(pr = protocol(0)))
-		return;
+		return 0;
 	if ((*pr == 'x' || *pr == '1') && k > 1) {
-		out("Xmodem takes one file at a time: use Ymodem.\n");
-		return;
+		out("Xmodem takes one file at a time: use Zmodem or Ymodem.\n");
+		return 0;
 	}
 	out("Start receiving now.  ^X three times stops it.\n");
 	i = 0;
@@ -168,11 +183,13 @@ static void download(void)
 		av[i++] = want[n];
 	av[i] = 0;
 	st = run(av, 0);
+	drain(st);
+	out("\n");
 	if (st) {
-		out("\n|12It did not finish.|07\n");
-		return;
+		say("|12It did not finish.|07");
+		return 1;
 	}
-	out("\n|10Done.|07\n");
+	say("|10Done.|07");
 	for (i = 0; i < k; i++)
 		if (lock("files")) {
 			if (entry(no[i], &f)) {
@@ -184,6 +201,7 @@ static void download(void)
 		}
 	u.downs += k;
 	usave();
+	return 1;
 }
 
 /* bbsxfer has left file k of this upload as hold/upPID.K.  It goes to the area's
@@ -254,12 +272,12 @@ static void take(int k, const char *name)
 		unlock("files");
 	}
 	if (f.flags & F_NEW)
-		out("|10Thank you.|07  It will be listed when the sysop has seen it.\n");
+		say("|10Thank you.|07  It will be listed when the sysop has seen it.");
 	else
 		fcount(area);
 }
 
-static void upload(void)
+static int upload(void)
 {
 	static struct rd r;
 	char *av[7], room[12], base[90], l[40], name[20], *pr;
@@ -268,11 +286,11 @@ static void upload(void)
 
 	if (u.level < fa.wr) {
 		out("You may not upload here.\n");
-		return;
+		return 0;
 	}
 	if (access(fa.path, W_OK) < 0) {
 		out("This area takes no uploads.\n");
-		return;
+		return 0;
 	}
 	mkdir("hold", 0700);
 	mkdir(holdpath(area, ""), 0700);
@@ -281,20 +299,22 @@ static void upload(void)
 		kb = cfg.maxup;
 	if (kb <= 0) {
 		out("There is no room for uploads now.\n");
-		return;
+		return 0;
 	}
 	if (!(pr = protocol(1)))
-		return;
+		return 0;
 	name[0] = 0;
-	if (*pr != 'y' && (!ask("|14Its name:|07 ", name, sizeof name, 0)))
-		return;
+	if ((*pr == 'x' || *pr == '1') && !ask("|14Its name:|07 ", name, sizeof name, 0))
+		return 0;
 	out("Up to %ld KB.  Start sending now.  ^X three times stops it.\n", kb);
 	sprintf(base, "hold/up%u", (unsigned)getpid());
 	sprintf(room, "%ld", kb);
 	av[0] = "bbsxfer", av[1] = "r", av[2] = pr, av[3] = base, av[4] = room;
 	av[5] = 0;
 	k = run(av, 0);
-	out(k ? "\n|12It did not finish.|07\n" : "\n|10Received.|07\n");
+	drain(k);
+	out("\n");
+	say(k ? "|12It did not finish.|07" : "|10Received.|07");
 	/* the whole files that came, one name to a line */
 	if (access(base, R_OK) == 0 && rdopen(&r, base) == 0) {
 		for (k = 0; rdline(&r, l, sizeof l) >= 0; k++)
@@ -306,6 +326,7 @@ static void upload(void)
 		sprintf(base + strlen(base), ".%d", k);
 		unlink(base);		/* the one that broke off */
 	}
+	return 1;
 }
 
 static int pick(void)
@@ -332,7 +353,7 @@ static int pick(void)
 void files(void)
 {
 	char pr[70];
-	int n;
+	int n, c;
 	doing("Files");
 	if ((area = pick()) < 0)
 		return;
@@ -341,14 +362,23 @@ void files(void)
 		if (!rget("fareas.dat", area, &fa, sizeof fa) || !fa.used || u.level < fa.rd)
 			return;
 		sprintf(pr, "|14%s|07 (A L V D U Q ?): ", fa.name);
-		switch (menu(pr)) {
+		switch (c = menu(pr)) {
 		case '?': show("files.txt"); break;
 		case 'Q': case '\n': return;
 		case 'A': if ((n = pick()) >= 0) area = n; break;
 		case 'L': list(); break;
 		case 'V': view(); break;
-		case 'D': download(); break;
-		case 'U': upload(); break;
+		case 'D': case 'U':
+			/* after a transfer, what it left on the screen goes */
+			if (c == 'D' ? download() : upload()) {
+				show("files.txt");
+				if (said[0]) {
+					out(said);
+					out("\n");
+				}
+				said[0] = 0;
+			}
+			break;
 		}
 	}
 }

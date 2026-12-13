@@ -90,6 +90,29 @@ static int getch(void)
 	return ahead[ia++];
 }
 
+/* After a file transfer: what is still on its way is the transfer's, not keys.
+ * A sender that was stopped may have much of a file queued in TCP/IP, so after
+ * a failure wait for longer quiet, for as long as two minutes. */
+void drain(int failed)
+{
+	u32 t0 = secs();
+	long quiet = failed ? 3000L : 1000L;
+	fflush(stdout);
+	ia = na;
+	if (!ready(quiet))
+		return;
+	if (failed)
+		out("|08Waiting for the rest of it to stop coming...|07\n");
+	fflush(stdout);
+	do {
+		u8 b[256];
+		if (read(0, b, sizeof b) <= 0) {	/* hung up */
+			gone = 1;
+			bye(0);
+		}
+	} while (ready(quiet) && secs() - t0 < 120);
+}
+
 /* The rest of ESC [: which character ended it.  ESC [ rows ; columns R is the
  * answer to detect(), which may come late. */
 static int csi(void)
@@ -449,18 +472,42 @@ static int picopen(const char *file)
 	return fd;
 }
 
+/* Editors' pictures often begin ESC [2J ESC [H and may put the cursor where
+ * they like; where it is says how much of the screen is used, for more(). */
 static void picture(int fd)
 {
 	u8 b[256];
-	int n, i;
+	int n, i, esc = 0, arg = 0;
 	while ((n = read(fd, b, sizeof b)) > 0)
 		for (i = 0; i < n; i++) {
-			if (b[i] == 032) {	/* what follows describes the picture */
+			u8 c = b[i];
+			if (c == 032 && !esc) {	/* what follows describes the picture */
 				n = 0;
 				goto end;
 			}
-			nlines += b[i] == '\n';
-			glyph(b[i]);
+			if (esc == 2) {			/* in ESC [ ... */
+				if (c >= '0' && c <= '9') {
+					if (arg >= 0)	/* the column does not matter */
+						arg = arg * 10 + c - '0';
+				}
+				else if (c == ';' && arg >= 0)
+					arg = -1 - arg;	/* the row is done */
+				else if (c >= 0100) {	/* the end */
+					if (arg < 0)
+						arg = -1 - arg;
+					if (c == 'H' || c == 'f')
+						nlines = arg ? arg - 1 : 0;
+					else if (c == 'J' && arg == 2)
+						nlines = 0;	/* ANSI.SYS homes too */
+					esc = 0;
+				}
+			} else if (esc == 1)
+				esc = c == '[' ? 2 : 0, arg = 0;
+			else if (c == 033)
+				esc = 1;
+			else
+				nlines += c == '\n';
+			glyph(c);
 		}
 end:
 	close(fd);

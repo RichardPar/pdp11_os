@@ -189,8 +189,9 @@ static void session(void)
 	if (user)		/* getty's login does this itself */
 		account(line, user);
 	relay();
-	close(pty);		/* hangs up whatever is left */
+	/* the record goes first: once closed, the pty may be the next caller's */
 	account(line, 0);
+	close(pty);		/* hangs up whatever is left */
 }
 
 static void relay(void)
