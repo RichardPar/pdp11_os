@@ -1,6 +1,8 @@
 /* mount [device directory]
  * mount [-t] 'NODE::dir' directory	another DECnet node's files, served by
- *					/lib/dnmount; -t traces its DAP */
+ *					/lib/dnmount; -t traces its DAP
+ * mount [-t] [-o opts] host:/path dir	a directory another machine exports by
+ *					NFS, served by /lib/nfsmount */
 #include <libc.h>
 int main(int argc, char **argv)
 {
@@ -21,9 +23,16 @@ int main(int argc, char **argv)
 		perror("/lib/dnmount");
 		return 1;
 	}
+	if (argc >= 3 && strstr(argv[argc - 2], ":/")) {
+		argv[0] = "nfsmount";
+		execv("/lib/nfsmount", argv);
+		perror("/lib/nfsmount");
+		return 1;
+	}
 	if (argc != 3) {
 		fdprintf(2, "usage: mount [device directory]\n"
-			    "       mount 'NODE::dir' directory\n");
+			    "       mount 'NODE::dir' directory\n"
+			    "       mount [-o options] host:/path directory\n");
 		return 1;
 	}
 	if (mount(argv[1], argv[2]) < 0) {
