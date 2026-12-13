@@ -757,9 +757,13 @@ static int zdata(int *n)
 static void zrecv(const char *base, int list, u32 room)
 {
 	char path[100], name[32], *p;
-	int fd = -1, k = 0, n, bad = 0, end, type;
+	int fd = -1, k = 0, n, bad = 0, end, type, resync = 0;
 	u32 got = 0, size;
 
+	/* After a ZRPOS, what the sender had sent before it heard it may still
+	 * be coming, much of it over TCP/IP: it is let go by, not counted as
+	 * errors, until data from where we asked.  Another ZRPOS would make the
+	 * sender go back again, behind all of that.  Only silence asks again. */
 	zinit();
 	for (;;) {
 		type = zhdr(10000L);
@@ -771,13 +775,16 @@ static void zrecv(const char *base, int list, u32 room)
 		default:
 			if (type >= 0)
 				continue;	/* not for a receiver */
-			if (++bad > 10)
+			if (type == BAD && resync)
+				continue;	/* more of what was on its way */
+			if (++bad > 20)
 				cancel();
 			if (fd < 0)
 				zinit();
 			else {
 				zpos(got);
 				zhex(ZRPOS);
+				resync = 1;
 			}
 			continue;
 		case ZRQINIT:
@@ -831,21 +838,26 @@ static void zrecv(const char *base, int list, u32 room)
 		case ZDATA:
 			if (fd < 0)
 				continue;
-			if (rpos() != got) {	/* we asked for another place */
-				if (++bad > 10)
+			if (rpos() != got) {
+				if (resync)
+					continue;	/* sent before it heard us */
+				if (++bad > 20)
 					cancel();
 				zpos(got);
 				zhex(ZRPOS);
+				resync = 1;
 				continue;
 			}
+			resync = 0;
 			for (;;) {
 				if ((end = zdata(&n)) < 0) {
 					if (end == CANCEL)
 						stop();
-					if (++bad > 10)
+					if (++bad > 20)
 						cancel();
 					zpos(got);
 					zhex(ZRPOS);
+					resync = 1;
 					break;
 				}
 				if ((u32)n > room || write(fd, zb, n) != n)

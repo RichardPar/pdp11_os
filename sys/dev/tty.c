@@ -469,7 +469,10 @@ int ptywrite(int u, u32 pa, u16 n)
 		pcopy(kpa(b), pa + k, c);
 		s = spl(0340);
 		for (i = 0; i < c; i++) {
-			if ((u8)(t->iw - t->ir) >= QSZ - 2 && t->ic != t->ir && b[i] != 3) {
+			/* ^C goes ahead to interrupt, but on a raw line it is
+			 * a byte like any other, which a full queue would lose */
+			if ((u8)(t->iw - t->ir) >= QSZ - 2 && t->ic != t->ir &&
+			    (b[i] != 3 || t->flags & T_RAW)) {
 				spl(s);
 				return k + i;
 			}

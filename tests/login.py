@@ -2850,7 +2850,9 @@ def zmodem(c, args, cwd, spoil=None, timeout=180, stop=None):
     spoil: change the byte at that offset of what goes to the receiver, once.
     stop: (offset, junk): at that offset cancel, as a terminal program does, and send
     junk as though much more of the file were still on its way."""
-    p = subprocess.Popen(args, cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    # its log to a file: a pipe left unread until the end stops it once full
+    errf = tempfile.TemporaryFile()
+    p = subprocess.Popen(args, cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errf)
     out = p.stdout.fileno()
     os.set_blocking(out, False)
     down = args[0] == 'rz'
@@ -2866,7 +2868,8 @@ def zmodem(c, args, cwd, spoil=None, timeout=180, stop=None):
     while p.poll() is None:
         if time.time() > end:
             p.kill()
-            raise AssertionError(f'{args[0]}: too long; {p.stderr.read()[-300:]!r}')
+            errf.seek(0)
+            raise AssertionError(f'{args[0]}: too long; {errf.read()[-300:]!r}')
         d, tail = tail + c.recv(), b''
         if d:
             if down:
@@ -2908,7 +2911,8 @@ def zmodem(c, args, cwd, spoil=None, timeout=180, stop=None):
     # what the program took last may be the BBS talking again after the transfer
     c.buf = c.zlast + c.buf
     c.zlast = b''
-    return p.returncode, p.stderr.read().decode(errors='replace')
+    errf.seek(0)
+    return p.returncode, errf.read().decode(errors='replace')
 
 MAIN = r'for the menu\).*: \S*$'
 def bbsinstall(con):
@@ -3115,6 +3119,16 @@ def bbstest():
         b.do('Received', None, 'Describe it:', '\r', 'Thank you', None, r'General.*\): \S*$', None)
         con.cmd('ls -l /bbs/hold/00', r' %d .*zbig\.bin' % len(zbig))
         check(f'ZMODEM takes 40 KB, waiting for the BBS each 16 KB, {len(zbig) / t / 1000:.1f} KB/s', st == 0, err[-400:])
+        # ^C is data on a raw line: one that meets a full pty used to be lost
+        zc = (b'\x03' * 2000 + os.urandom(48)) * 30
+        with open(os.path.join(zdir, 'zc.bin'), 'wb') as f:
+            f.write(zc)
+        b.do('', 'u', 'Send with .*none:', 'z', 'Start sending now.*\n', None)
+        st, err = zmodem(b, ['sz', '-vvvvv', '-b', 'zc.bin'], zdir)
+        b.do('Received', None, 'Describe it:', '\r', 'Thank you', None, r'General.*\): \S*$', None)
+        con.cmd('ls -l /bbs/hold/00', r' %d .*zc\.bin' % len(zc))
+        again = err.count('zgethdr: ZRPOS') - 1     # the first says where to start
+        check('ZMODEM takes 60 KB of ^C, none lost on the way', st == 0 and again == 0, (st, again, err[-400:]))
         # stopped by the caller with more still coming: none of it is taken for keys
         b.do('', 'u', 'Send with .*none:', 'z', 'Start sending now.*\n', None)
         zmodem(b, ['sz', '-b', 'zbig.bin'], zdir, stop=(8000, b'qcHello from the rest of the file\r' * 300))
