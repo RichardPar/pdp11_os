@@ -671,17 +671,17 @@ int main(void)
 	usave();
 	if (limit() && left() <= 0)
 		off("Your time for today is used up.  Call again tomorrow.");
-	out("\nWelcome, |15%s|07.  ", u.name);
+	if (show("bulletin1.txt"))
+		anykey();
+	show("main.txt");		/* its picture clears the screen: then the news */
+	out("Welcome, |15%s|07.  ", u.name);
 	if (num)
 		out("You last called on %s.", dstr(num, b));
 	out("\n");
-	if (show("bulletin1.txt"))
-		anykey();
 	for (n = 0, num = u.read[0]; n < 99 && mget(0, num, 1, &m, u.name); num = m.num)
 		n += !strcasecmp(m.to, u.name);
 	if (n)
 		out("|13You have new mail: %d.|07  Press E at the main menu.\n", n);
-	show("main.txt");
 	for (;;) {
 		doing("Main menu");
 		l = left();

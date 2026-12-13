@@ -874,8 +874,10 @@ saves, `/a` abandons, `/l` lists, `/e 3` edits line 3, `/d 3` deletes it, `/i 3`
 it, `/q` quotes the message being answered, and `/h` is help. In the chat room `/w` is who is on
 and `/q` leaves.
 
-Files go by XMODEM, XMODEM-1K and YMODEM, and downloads also by YMODEM-g, the fastest, for
-connections that lose nothing. `telnetd` needs `-b` for uploads.
+Files go by ZMODEM, XMODEM, XMODEM-1K and YMODEM, and downloads also by YMODEM-g, the fastest,
+for connections that lose nothing. ZMODEM streams too, but goes back to where something broke; a
+download starts the caller's program by itself, as most terminal programs watch for it. ZMODEM
+here uses only 16-bit CRCs. `telnetd` needs `-b` for uploads.
 
 ### bbsadm
 `bbsadm` *(root, or a sysop from the BBS)*, `bbsadm -i` *(root)*, `bbsadm -m` *(root)*

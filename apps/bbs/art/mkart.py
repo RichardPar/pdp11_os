@@ -2,8 +2,8 @@
 """mkart.py OUTDIR [PNGDIR]
 
 Draws the pictures the BBS shows to terminals that know ANSI, as .ans files in
-CP437, 78 columns wide so that no terminal wraps.  The results are kept in
-../data; run this only to change them.  With PNGDIR (and Pillow) it also writes
+CP437, 78 columns wide so that no terminal wraps, each on a cleared screen.
+The results are kept in ../data; run this only to change them.  With PNGDIR (and Pillow) it also writes
 what they look like.
 
 A picture is of points, two to a character, one above the other.  Each is of a
@@ -115,7 +115,7 @@ class Pic:
                     row.append((UP, t, plain(n, u, True)))
             yield row
     def ans(self):
-        out = bytearray()
+        out = bytearray(b"\x1b[2J\x1b[H")      # a clean screen, as TheDraw's begin
         for row in self.cells():
             while row and row[-1] == (0x20, None, K):
                 row.pop()
