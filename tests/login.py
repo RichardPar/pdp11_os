@@ -1666,6 +1666,16 @@ def nfstest():
               open(f'{run}/made/moved').read() == 'new\n' and not os.path.exists(f'{run}/new.txt'),
               (relay.lost, os.listdir(run)))
         con.cmd('umount /mnt/r', '^$')
+        con.cmd(f'mount -o owner=guest 10.0.2.2:{share} /mnt/r; ls -ld /mnt/r/{name}/made', r'^d\S+ +\d+ guest ')
+        con.send('su guest\r')
+        con.expect(rb'\$ $')
+        con.send(f'echo by guest > /mnt/r/{name}/made/g\r')
+        con.expect(rb'\$ $')
+        con.send('exit\r')
+        con.expect(rb'# $')
+        con.cmd(f'cat /mnt/r/{name}/made/g', r'by guest')
+        check('nfsmount: owner= gives the files to another user, who may write', open(f'{run}/made/g').read() == 'by guest\n')
+        con.cmd('umount /mnt/r', '^$')
         # config's Mounts page, and mount -a at boot, while the server is away
         opts = f'port={relay.port},uid={os.getuid()},gid={os.getgid()}'
         con.send('config\r')

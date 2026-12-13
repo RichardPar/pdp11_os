@@ -512,8 +512,10 @@ A source `host:/path` mounts a directory another machine exports by NFS
   unlinks, or renames where the server cannot link.
 - A directory is listed when it is looked in, and again after 30 seconds.
   Names longer than 14 characters are shortened as above.
-- Files belong to root here, with the permissions the server gives; the
-  server decides what may be done.
+- Files belong to root here, with the permissions the server gives, so
+  other users may only read them; `-o owner=NAME` gives them to that user
+  instead (as `owner=bbs` for a BBS file area). The server decides what may
+  be done.
 - `-o` takes, separated by commas: `uid=N,gid=N`, who to be on the server
   (0 if not given, which servers usually take for nobody); `port=N` and
   `mountport=N`, where the server has no portmapper to say.
