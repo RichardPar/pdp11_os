@@ -1,4 +1,4 @@
-/* umount device|directory|NODE::dir */
+/* umount device|directory|NODE::dir|host:/path */
 #include <libc.h>
 int main(int argc, char **argv)
 {

@@ -11,7 +11,7 @@ LIBOBJ := $(patsubst %,$O/lib/libc/%.o,libc pw sys stubs mem jmp rd stdio scanf 
 CMDS   := $(basename $(notdir $(wildcard cmd/*.c)))
 ETCBIN := init getty
 SUID   := passwd su
-LIBBIN := dnmount
+LIBBIN := dnmount nfsmount
 PLAIN  := $(filter-out $(ETCBIN) $(SUID) $(LIBBIN),$(CMDS))
 FSFILES = $(foreach c,$(ETCBIN),/etc/$c:0755=$O/cmd/$c) \
           $(foreach c,$(SUID),/bin/$c:04755=$O/cmd/$c) \

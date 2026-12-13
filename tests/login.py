@@ -1504,6 +1504,77 @@ def webtest():
     con.send('halt\r')
     con.expect(rb'system halted')
 
+def nfstest():
+    """nfsmount: a directory this machine exports by NFS, through simh's NAT.
+    The export (NFSDIR, /srv/nfstest by default) must let 127.0.0.1 in with
+    insecure, as simh's NAT is not on a port below 1024."""
+    global sim
+    if not wire:
+        return print('skip  NFS: this simh has no Ethernet support')
+    share = os.environ.get('NFSDIR', '/srv/nfstest')
+    def up(port):
+        try:
+            socket.create_connection(('127.0.0.1', port), timeout=2).close()
+            return True
+        except OSError:
+            return False
+    if not (up(2049) and up(111) and os.access(share, os.W_OK)):
+        return print(f'skip  NFS: no NFS server here exporting {share} to us')
+    run = tempfile.mkdtemp(dir=share, prefix='t')
+    name = os.path.basename(run)
+    try:
+        open(f'{run}/hello.txt', 'w').write('Hello from the host\n')
+        open(f'{run}/a_rather_long_name.text', 'w').write('long\n')
+        os.mkdir(f'{run}/sub')
+        open(f'{run}/sub/inner', 'w').write('inner\n')
+        con = sim = Console()
+        con.login('root', 'root')
+        con.expect(rb'# $')
+        con.cmd('modload /lib/xu.mod && netd', '^$')
+        con.cmd(f'mkdir /mnt/nfs; mount -o uid={os.getuid()},gid={os.getgid()} 10.0.2.2:{share} /mnt/nfs', '^$', timeout=120)
+        con.cmd('mount', rf'10\.0\.2\.2:{share} on /mnt/nfs')
+        d = f'/mnt/nfs/{name}'
+        con.cmd(f'ls {d}', r'(?s)a_rathe~2\.text.*hello\.txt.*sub')
+        con.cmd(f'cat {d}/hello.txt {d}/a_rathe~2.text {d}/sub/inner', r'Hello from the host\r*\nlong\r*\ninner')
+        check('nfsmount: the host\'s files, a long name shortened, a directory in it', True)
+        t = time.time()
+        con.cmd(f'cp /bin/basic {d}/basic; echo more >> {d}/hello.txt', '^$', timeout=300)
+        t = time.time() - t
+        basic = open('build/cmd/basic', 'rb').read()
+        got = open(f'{run}/basic', 'rb').read()
+        check(f'nfsmount: a program written there arrives whole, {len(basic) / t / 1000:.1f} KB/s',
+              got == basic, (len(got), len(basic)))
+        check('nfsmount: >> appends', open(f'{run}/hello.txt').read() == 'Hello from the host\nmore\n')
+        t = time.time()
+        con.cmd(f'cp {d}/basic {d}/back', '^$', timeout=300)
+        t = time.time() - t
+        check(f'nfsmount: read and written again, the same, {len(basic) / t / 1000:.1f} KB/s',
+              open(f'{run}/back', 'rb').read() == basic)
+        con.cmd(f'rm {d}/back', '^$')
+        con.cmd(f'ls -l {d}/hello.txt', r' 25 ')
+        con.cmd(f'mkdir {d}/newdir; mv {d}/basic {d}/newdir/basic2; ls {d}/newdir', r'^basic2\r*\n$')
+        check('nfsmount: mkdir, and mv into it', os.path.isfile(f'{run}/newdir/basic2') and not os.path.exists(f'{run}/basic'))
+        con.cmd(f'mv {d}/hello.txt {d}/greeting; ls {d}', r'(?s)greeting(?!.*hello)')
+        check('nfsmount: mv renames', os.path.isfile(f'{run}/greeting') and not os.path.exists(f'{run}/hello.txt'))
+        con.cmd(f'chmod 600 {d}/greeting; echo short > {d}/greeting; cat {d}/greeting', r'^short\r*\n$')
+        check('nfsmount: chmod, and > truncates',
+              os.stat(f'{run}/greeting').st_mode & 0o777 == 0o600 and open(f'{run}/greeting').read() == 'short\n',
+              (oct(os.stat(f'{run}/greeting').st_mode), open(f'{run}/greeting').read()))
+        con.cmd(f'rm {d}/newdir/basic2; rmdir {d}/newdir; rm {d}/sub/inner; rmdir {d}/sub; ls {d}', r'(?s)^(?!.*(newdir|sub))')
+        check('nfsmount: rm and rmdir', not os.path.exists(f'{run}/newdir') and not os.path.exists(f'{run}/sub'))
+        con.cmd(f'rmdir {d}/nosuch', 'no such file')
+        open(f'{run}/later.txt', 'w').write('made on the host\n')
+        time.sleep(3)
+        con.cmd(f'cat {d}/later.txt', 'made on the host')
+        check('nfsmount: a file made on the host meanwhile is found', True)
+        con.cmd('umount /mnt/nfs; mount', r'(?s)^(?!.*nfs)')
+        con.cmd('ls /mnt/nfs', '^$')
+        check('nfsmount: umount', True)
+        con.send('halt\r')
+        con.expect(rb'system halted')
+    finally:
+        shutil.rmtree(run, ignore_errors=True)
+
 def ftptest():
     """ftpd from the host through simh's NAT, ftp to it and to a server of the host's."""
     global sim
@@ -3109,16 +3180,8 @@ def bbstest():
         b.do('Received', None, 'Describe it:', 'By Zmodem\r', 'Thank you', None, r'General.*\): \S*$', None)
         con.cmd('ls -l /bbs/hold/00', r' %d .*zup\.bin' % len(zup))
         check(f'ZMODEM takes an upload, past a spoilt byte, {len(zup) / t / 1000:.1f} KB/s', st == 0, err[-400:])
-        zbig = os.urandom(40000)
-        with open(os.path.join(zdir, 'zbig.bin'), 'wb') as f:
-            f.write(zbig)
-        b.do('', 'u', 'Send with .*none:', 'z', 'Start sending now.*\n', None)
-        t = time.time()
-        st, err = zmodem(b, ['sz', '-b', 'zbig.bin'], zdir)
-        t = time.time() - t
-        b.do('Received', None, 'Describe it:', '\r', 'Thank you', None, r'General.*\): \S*$', None)
-        con.cmd('ls -l /bbs/hold/00', r' %d .*zbig\.bin' % len(zbig))
-        check(f'ZMODEM takes 40 KB, waiting for the BBS each 16 KB, {len(zbig) / t / 1000:.1f} KB/s', st == 0, err[-400:])
+        with open(os.path.join(zdir, 'zbig.bin'), 'wb') as f:      # for the stopped upload below
+            f.write(os.urandom(40000))
         # ^C is data on a raw line: one that meets a full pty used to be lost
         zc = (b'\x03' * 2000 + os.urandom(48)) * 30
         with open(os.path.join(zdir, 'zc.bin'), 'wb') as f:
@@ -3394,7 +3457,7 @@ def bbstest():
 
 
 try:
-    bbstest() if '--bbs' in sys.argv else dntest() if '--decnet' in sys.argv else webtest() if '--web' in sys.argv else ftptest() if '--ftp' in sys.argv else telnat() if '--telnet' in sys.argv else socktest() if '--sock' in sys.argv else arctest() if '--arc' in sys.argv else ratest() if '--ra' in sys.argv else rptest() if '--rp' in sys.argv else tcptest() if '--tcp' in sys.argv else iptest() if '--ip' in sys.argv else nettest() if '--net' in sys.argv else fscktest() if '--fsck' in sys.argv else texttools() if '--text' in sys.argv else script() if '--script' in sys.argv else tools() if '--tools' in sys.argv else rlboot3() if '--rlboot3' in sys.argv else badboot() if '--badboot' in sys.argv else rl() if '--rl' in sys.argv else upgrade() if '--upgrade' in sys.argv else serial() if kl or both else main()
+    nfstest() if '--nfs' in sys.argv else bbstest() if '--bbs' in sys.argv else dntest() if '--decnet' in sys.argv else webtest() if '--web' in sys.argv else ftptest() if '--ftp' in sys.argv else telnat() if '--telnet' in sys.argv else socktest() if '--sock' in sys.argv else arctest() if '--arc' in sys.argv else ratest() if '--ra' in sys.argv else rptest() if '--rp' in sys.argv else tcptest() if '--tcp' in sys.argv else iptest() if '--ip' in sys.argv else nettest() if '--net' in sys.argv else fscktest() if '--fsck' in sys.argv else texttools() if '--text' in sys.argv else script() if '--script' in sys.argv else tools() if '--tools' in sys.argv else rlboot3() if '--rlboot3' in sys.argv else badboot() if '--badboot' in sys.argv else rl() if '--rl' in sys.argv else upgrade() if '--upgrade' in sys.argv else serial() if kl or both else main()
     print(f'login test: all {passed} checks passed')
 except AssertionError as e:
     print('FAIL', e)

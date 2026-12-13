@@ -465,6 +465,7 @@ from.
     mount                                  # what is mounted
     mount device directory                 # (root) a disk
     mount [-t] 'NODE::dir' directory       # (root) another DECnet node's files
+    mount [-t] [-o opts] host:/path dir    # (root) a directory exported by NFS
 List what is mounted, or mount a disk on a directory, given by its full path.
 
 A source with `::` mounts a directory on another node, through its file
@@ -490,8 +491,27 @@ unmounted:
 
 ![Another node's files, mounted](images/mount.png)
 
+A source `host:/path` mounts a directory another machine exports by NFS
+(version 3, over TCP), served by `/lib/nfsmount` until it is unmounted:
+
+- Reads and writes go to the server as they come, and a write is on its
+  disk before it returns. Directories can be made and removed; `mv` links and
+  unlinks, or renames where the server cannot link.
+- A directory is listed when it is looked in, and again after 30 seconds.
+  Names longer than 14 characters are shortened as above.
+- Files belong to root here, with the permissions the server gives; the
+  server decides what may be done.
+- `-o` takes, separated by commas: `uid=N,gid=N`, who to be on the server
+  (0 if not given, which servers usually take for nobody); `port=N` and
+  `mountport=N`, where the server has no portmapper to say.
+- A Linux server needs `insecure` in the export for a client through NAT,
+  as simh's is. `-t` writes what is done to `/tmp/nfsmount.log`.
+
+      mkdir /mnt/pub
+      mount -o uid=1000,gid=1000 192.168.10.151:/srv/pub /mnt/pub
+
 ### umount
-`umount device`, `umount directory`, `umount NODE::dir` *(root)*
+`umount device`, `umount directory`, `umount NODE::dir`, `umount host:/path` *(root)*
 Unmount a disk. Always do this before removing a pack or stopping the
 simulator.
 
