@@ -5,6 +5,37 @@ does XMODEM and YMODEM. How to set it up and use it: `docs/commands.md`, "The BB
 
 ![The welcome](../../docs/images/bbs-welcome.png)
 
+## Starting it
+
+First, once, as root: `bbsadm -i`. It asks for the sysop's name and password, adds the user `bbs`
+and makes `/bbs`.
+
+**From the command line**, as root:
+
+    modload /lib/xu.mod && netd             # Q-bus: /lib/xq.mod; skip if netd runs
+    telnetd -b -u bbs -l /bin/bbs 2323      # callers: telnet to port 2323
+    dnetd && ctermd                         # for SET HOST; after modload, see /etc/decnet
+
+`telnetd` goes into the background and serves the BBS until the next shutdown; `kill` it to stop.
+It can be started on another port, or alongside the ordinary `telnetd` on port 23. To try the BBS
+on the terminal you are at, `su bbs` from root, or log in as `bbs` on any line. Do not run
+`/bin/bbs` from root's shell: what it writes in `/bbs` is then root's, and callers can no longer
+change it.
+
+**At boot**: run `config` and on its TCP/IP page set the Ethernet driver, `netd` on and
+`BBS (port 2323)` on, then `s`. It puts the line in `/etc/rc`:
+
+    # --- config
+    modload /lib/xu.mod && netd && telnetd -b -u bbs -l /bin/bbs 2323
+    # --- config
+
+It refuses the setting until `bbsadm -i` has been run. Serial lines need nothing more: set the
+line to `getty` on the Serial lines page and callers log in as `bbs`. For DECnet, set `dnetd` on
+the DECnet page and add `ctermd` to `/etc/rc` yourself, below the block. Add the upkeep to
+`/etc/crontab` too:
+
+    30 4 * * * root bbsadm -m
+
 ## What callers see
 
 | | |
