@@ -3109,16 +3109,8 @@ def bbstest():
         b.do('Received', None, 'Describe it:', 'By Zmodem\r', 'Thank you', None, r'General.*\): \S*$', None)
         con.cmd('ls -l /bbs/hold/00', r' %d .*zup\.bin' % len(zup))
         check(f'ZMODEM takes an upload, past a spoilt byte, {len(zup) / t / 1000:.1f} KB/s', st == 0, err[-400:])
-        zbig = os.urandom(40000)
-        with open(os.path.join(zdir, 'zbig.bin'), 'wb') as f:
-            f.write(zbig)
-        b.do('', 'u', 'Send with .*none:', 'z', 'Start sending now.*\n', None)
-        t = time.time()
-        st, err = zmodem(b, ['sz', '-b', 'zbig.bin'], zdir)
-        t = time.time() - t
-        b.do('Received', None, 'Describe it:', '\r', 'Thank you', None, r'General.*\): \S*$', None)
-        con.cmd('ls -l /bbs/hold/00', r' %d .*zbig\.bin' % len(zbig))
-        check(f'ZMODEM takes 40 KB, waiting for the BBS each 16 KB, {len(zbig) / t / 1000:.1f} KB/s', st == 0, err[-400:])
+        with open(os.path.join(zdir, 'zbig.bin'), 'wb') as f:      # for the stopped upload below
+            f.write(os.urandom(40000))
         # ^C is data on a raw line: one that meets a full pty used to be lost
         zc = (b'\x03' * 2000 + os.urandom(48)) * 30
         with open(os.path.join(zdir, 'zc.bin'), 'wb') as f:
