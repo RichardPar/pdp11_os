@@ -7,6 +7,8 @@
  * Options, separated by commas:
  *	uid=N,gid=N		who we are to the server (AUTH_SYS); 0 and 0 if not given,
  *				which most servers take for "nobody"
+ *	owner=NAME		whose the files are here (a name, or a number):
+ *				root's if not given, so that others may only read
  *	port=N			the server's NFS port, if not asked of its portmapper
  *	mountport=N		and its mount daemon's
  *
@@ -17,8 +19,8 @@
  * link and an unlink, which NFS does as they are, or as a rename where the
  * server cannot link.  Names longer than 14 characters are shortened, keeping
  * the extension, with ~2 and so on where two would be the same.  Files here
- * belong to root, with the permissions the server gives; the server decides
- * what may be done.
+ * belong to root, or to owner=, with the permissions the server gives; the
+ * server decides what may be done.
  *
  * It runs as a daemon from the mount until umount; -t writes what it does to
  * /tmp/nfsmount.log. */
@@ -29,6 +31,7 @@
 #include <netdb.h>
 #include <poll.h>
 #include <setjmp.h>
+#include <ctype.h>
 
 #define NN 180			/* files and directories known */
 #define FHMAX 64		/* an NFS version 3 file handle, at most */
@@ -61,6 +64,7 @@ static char host[48], path[80], from[48];
 static struct sockaddr_in srv;
 static u16 nfsport, mntport;
 static u32 cuid, cgid, xid;
+static u16 ouid, ogid;			/* owner= */
 static int aliasino, aliasparent;	/* the old name of a file mv renamed */
 static char aliasname[DIRSIZ + 1];
 static u8 nolink;			/* the server cannot link: mv renames */
@@ -618,7 +622,7 @@ static int handle(struct rfsmsg *q, u8 *data, struct rfsmsg *r, u8 *rd)
 		attrs(q->ino);
 		r->mode = n->mode;
 		r->nlink = n->nlink;
-		r->uid = r->gid = 0;
+		r->uid = ouid, r->gid = ogid;
 		r->size = n->size;
 		if (n->type == T_DIR) {
 			fresh(q->ino, RELIST);
@@ -928,7 +932,17 @@ static int option(char *o)
 			cuid = atol(v);
 		else if (!strcmp(o, "gid"))
 			cgid = atol(v);
-		else if (!strcmp(o, "port"))
+		else if (!strcmp(o, "owner")) {
+			struct passwd pw;
+			if (getpwnam(v, &pw))
+				ouid = pw.uid, ogid = pw.gid;
+			else if (isdigit((unsigned char)*v))
+				ouid = ogid = atoi(v);
+			else {
+				fprintf(stderr, "nfsmount: owner=%s: no such user\n", v);
+				return -1;
+			}
+		} else if (!strcmp(o, "port"))
 			nfsport = atoi(v);
 		else if (!strcmp(o, "mountport"))
 			mntport = atoi(v), mntfixed = 1;
@@ -954,7 +968,7 @@ int main(int argc, char **argv)
 			goto usage;
 	if (argc - i != 2 || !(c = strchr(argv[i], ':')) || c[1] != '/') {
 usage:
-		fprintf(stderr, "usage: mount [-t] [-o uid=N,gid=N,port=N,mountport=N] host:/path /dir\n");
+		fprintf(stderr, "usage: mount [-t] [-o uid=N,gid=N,owner=NAME,port=N,mountport=N] host:/path /dir\n");
 		return 2;
 	}
 	if (argv[i + 1][0] != '/') {
