@@ -1504,6 +1504,67 @@ def webtest():
     con.send('halt\r')
     con.expect(rb'system halted')
 
+class Relay:
+    """A TCP relay to this machine's NFS server, for nfstest: it can cut its
+    connections, refuse new ones, and lose the reply to a call it names."""
+    def __init__(self, to=2049):
+        import threading
+        self.threading = threading
+        self.l = socket.socket()
+        self.l.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self.l.bind(('127.0.0.1', 0))
+        self.l.listen(8)
+        self.port, self.to = self.l.getsockname()[1], to
+        self.conns, self.down, self.lose, self.lost = [], False, set(), 0
+        threading.Thread(target=self.accept, daemon=True).start()
+    def accept(self):
+        while True:
+            c, _ = self.l.accept()
+            if self.down:
+                c.close()
+                continue
+            s = socket.create_connection(('127.0.0.1', self.to))
+            self.conns.append((c, s))
+            self.threading.Thread(target=self.pump, args=(c, s), daemon=True).start()
+    def pump(self, c, s):
+        buf, drop = b'', False
+        try:
+            while True:
+                r, _, _ = select.select([c, s], [], [])
+                if c in r:
+                    d = c.recv(65536)
+                    if not d:
+                        break
+                    s.sendall(d)
+                    buf += d
+                    while len(buf) >= 4:        # whole calls: which procedure
+                        n = int.from_bytes(buf[:4], 'big') & 0x7fffffff
+                        if len(buf) < 4 + n:
+                            break
+                        call, buf = buf[4:4 + n], buf[4 + n:]
+                        proc = int.from_bytes(call[20:24], 'big')
+                        if int.from_bytes(call[12:16], 'big') == 100003 and proc in self.lose:
+                            self.lose.discard(proc)
+                            drop = True
+                if s in r:
+                    d = s.recv(65536)
+                    if not d or drop:           # done there; the answer goes nowhere
+                        self.lost += drop
+                        break
+                    c.sendall(d)
+        except OSError:
+            pass
+        c.close()
+        s.close()
+    def cut(self):
+        for c, s in self.conns:
+            for x in (c, s):
+                try:
+                    x.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+        self.conns = []
+
 def nfstest():
     """nfsmount: a directory this machine exports by NFS, through simh's NAT.
     The export (NFSDIR, /srv/nfstest by default) must let 127.0.0.1 in with
@@ -1567,6 +1628,39 @@ def nfstest():
         time.sleep(3)
         con.cmd(f'cat {d}/later.txt', 'made on the host')
         check('nfsmount: a file made on the host meanwhile is found', True)
+        # through a relay that loses connections and answers
+        relay = Relay()
+        con.cmd(f'mkdir /mnt/r; mount -o port={relay.port},uid={os.getuid()},gid={os.getgid()} 10.0.2.2:{share} /mnt/r', '^$', timeout=120)
+        r = f'/mnt/r/{name}'
+        relay.cut()
+        con.cmd(f'cat {r}/greeting', r'^short')
+        check('nfsmount: a lost connection is made again', True)
+        relay.down = True
+        relay.cut()
+        relay.threading.Timer(20, lambda: setattr(relay, 'down', False)).start()
+        t = time.time()
+        con.cmd(f'cat {r}/later.txt', 'made on the host', timeout=180)
+        t = time.time() - t
+        check(f'nfsmount: a server away for 20 s is waited for ({t:.0f} s)', t > 15, t)
+        con.send(f'cp /bin/basic {r}/big\r')
+        for i in range(3):
+            time.sleep(2)
+            relay.cut()
+        con.expect(rb'# $', 300)
+        check('nfsmount: a copy cut three times arrives whole', open(f'{run}/big', 'rb').read() == basic)
+        relay.lose = {12}               # REMOVE
+        con.cmd(f'rm {r}/later.txt {r}/big; ls {r}', r'(?s)^(?!.*(later|big))')
+        relay.lose = {9}                # MKDIR
+        con.cmd(f'mkdir {r}/made; ls {r}', 'made')
+        relay.lose = {8}                # CREATE
+        con.cmd(f'echo new > {r}/new.txt; cat {r}/new.txt', r'^new')
+        relay.lose = {14, 15}           # LINK, or RENAME
+        con.cmd(f'mv {r}/new.txt {r}/made/moved; ls {r}/made', r'^moved')
+        check('nfsmount: rm, mkdir, a new file and mv done once, their answers lost',
+              relay.lost == 4 and not os.path.exists(f'{run}/later.txt') and os.path.isdir(f'{run}/made') and
+              open(f'{run}/made/moved').read() == 'new\n' and not os.path.exists(f'{run}/new.txt'),
+              (relay.lost, os.listdir(run)))
+        con.cmd('umount /mnt/r', '^$')
         con.cmd('umount /mnt/nfs; mount', r'(?s)^(?!.*nfs)')
         con.cmd('ls /mnt/nfs', '^$')
         check('nfsmount: umount', True)
