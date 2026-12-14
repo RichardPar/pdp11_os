@@ -106,6 +106,7 @@ struct minfo {		/* sizes in KB */
 	u16 total, kernel, cache, free, largest;
 	u16 bufs, valid, dirty;
 	u16 procs, nproc, texts, ntext, files, nfile, inodes, ninode;
+	u32 nswitch;	/* context switches since boot */
 };
 
 struct machinfo {	/* what the kernel found at boot: sysinfo */

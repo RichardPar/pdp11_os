@@ -270,6 +270,9 @@ extern u16 seldue;
 /* sock.c */
 struct sock;
 void sockclose(struct sock *);
+extern u16 sockpend;
+void sockflush(void);
+extern u32 nswitch;
 void sockserverclose(struct file *);
 int sockread(struct file *, u32 pa, u16 n, u32 apa);
 int sockwrite(struct file *, u32 pa, u16 n, u32 apa);

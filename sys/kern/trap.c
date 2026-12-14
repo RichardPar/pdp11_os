@@ -26,6 +26,8 @@ void clock(struct frame *f)
 		tickhi++;
 	kltick();
 	ttywake();
+	if (sockpend)		/* socket wakeups wait a tick at most */
+		sockflush();
 	if (seltimed && (int)(ticks - seldue) >= 0) {
 		seltimed = 0;
 		wakeup(&selwait);

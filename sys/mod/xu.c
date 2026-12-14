@@ -2,8 +2,10 @@
  * The controller reaches memory through Unibus map registers 3 and 4, which
  * cover one 16 KB block: control area, 2 transmit and 8 receive buffers.
  * The interrupt handler only acknowledges and wakes; the rings are looked at
- * by the calling process, since pcopy is not for interrupt handlers.  The opens
- * and their queues are in ether.h. */
+ * by the calling process, since pcopy is not for interrupt handlers.  A frame
+ * sent is read by the card straight from the caller's memory, through map
+ * register 14; only its header is copied, to put our address in it, and goes
+ * in a ring entry of its own.  The opens and their queues are in ether.h. */
 #include "ether.h"
 
 struct xuregs { u16 csr0, csr1, csr2, csr3; };
@@ -43,6 +45,7 @@ struct xuregs { u16 csr0, csr1, csr2, csr3; };
 #define TXB 512
 #define RXB (TXB + NTX * BUFSZ)
 #define UBA 060000u		/* bus address of the block: map register 3 */
+#define MAPTX 14		/* for a frame read from the caller */
 
 static u16 click;
 static u32 pa;
@@ -209,52 +212,74 @@ static void drain(void)
 	}
 }
 
-/* One frame: destination, source (filled in by the controller), type, data. */
-static int write(u32 from, u16 n)
+/* Wait for the card to have finished with transmit entry e. */
+static int txwait(u16 e)
 {
-	u16 d[4], at = TXR + 8 * txn, i, k, len = n < 60 ? 60 : n;
+	u16 d[4], i, k;
 
-	if (n < 14 || n > MAXFRAME)
-		return -EINVAL;
-	/* A frame the card has not finished with still owns its buffer: wait
-	 * for it, or refuse, rather than write over it. */
-	for (i = 0; i < 10; i++) {
-		get(d, at, 8);
-		if (!(d[2] & OWN))
-			break;
-		for (k = 0; k < 2000; k++)
-			get(d, at, 8);
-	}
-	if (d[2] & OWN) {
-		nerr++;
-		return -EIO;
-	}
-	pzero(pa + TXB + txn * BUFSZ, 60);
-	pcopy(pa + TXB + txn * BUFSZ, from, n);
-	pcopy(pa + TXB + txn * BUFSZ + 6, kpa(mac), 6);
-	d[0] = len;
-	d[1] = UBA + TXB + txn * BUFSZ;
-	d[2] = OWN | STF | ENF;
+	for (i = 0; i < 10; i++)	/* a millisecond or so */
+		for (k = 0; k < 2000; k++) {
+			get(d, TXR + 8 * e, 8);
+			if (!(d[2] & OWN))
+				return d[2] & ERRS ? -EIO : 0;
+		}
+	return -ETIMEDOUT;
+}
+
+/* Give the card transmit entry e: n bytes at bus address a. */
+static void txput(u16 e, u32 a, u16 n, u16 bits)
+{
+	u16 d[4], at = TXR + 8 * e;
+
+	d[0] = n;
+	d[1] = (u16)a;
+	d[2] = OWN | bits | ((u16)(a >> 16) & 3);
 	d[3] = 0;
 	put(at + 6, &d[3], 2);
 	put(at, d, 4);
 	put(at + 4, &d[2], 2);		/* the owner bit last */
+}
+
+/* One frame: destination, source (filled in by the controller), type, data.
+ * A short one, or one at an odd address, is copied whole; of the rest only
+ * the header, and the card reads the data from the caller. */
+static int write(u32 from, u16 n)
+{
+	u16 buf = TXB + txn * BUFSZ, next = (txn + 1) % NTX, last = txn;
+	int err;
+
+	if (n < 14 || n > MAXFRAME)
+		return -EINVAL;
+	/* A frame the card has not finished with still owns its entries: wait
+	 * for it, or refuse, rather than write over it. */
+	if (txwait(txn) == -ETIMEDOUT || txwait(next) == -ETIMEDOUT) {
+		nerr++;
+		return -EIO;
+	}
+	if (n < 60 || (u16)from & 1) {
+		pzero(pa + buf, 60);
+		pcopy(pa + buf, from, n);
+		pcopy(pa + buf + 6, kpa(mac), 6);
+		txput(txn, UBA + buf, n < 60 ? 60 : n, STF | ENF);
+	} else {
+		pcopy(pa + buf, from, 14);
+		pcopy(pa + buf + 6, kpa(mac), 6);
+		txput(last = next, dmamap(MAPTX, from + 14), n - 14, ENF);
+		txput(txn, UBA + buf, 14, STF);	/* the start last */
+	}
 	XU->csr0 = INTE | PDMD;
-	for (i = 0; i < 10; i++)	/* a millisecond or so */
-		for (k = 0; k < 2000; k++) {
-			get(d, at, 8);
-			if (!(d[2] & OWN)) {
-				txn = (txn + 1) % NTX;
-				if (d[2] & ERRS) {
-					nerr++;
-					return -EIO;
-				}
-				ntx++;
-				return n;
-			}
-		}
-	nerr++;
-	return -EIO;
+	err = txwait(last);
+	if (err == -ETIMEDOUT) {
+		nerr++;
+		return -EIO;
+	}
+	txn = (last + 1) % NTX;
+	if (err) {
+		nerr++;
+		return -EIO;
+	}
+	ntx++;
+	return n;
 }
 
 const struct module module = { "xu", start, stop, intr, open, close, read, write, ready, info, setmac };

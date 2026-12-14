@@ -46,3 +46,6 @@
 #define TCP_WND (4 * TCP_MSS)
 #define TCP_SND_BUF (2 * TCP_MSS)
 #define CHECKSUM_GEN_IP 1
+/* The Internet sum in assembler, 16 bits with adc: port/chksum.s */
+unsigned short lwip_pdp11_chksum(const void *, int);
+#define LWIP_CHKSUM lwip_pdp11_chksum

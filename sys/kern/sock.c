@@ -8,7 +8,18 @@
  * the server's reply.  The server holds a control descriptor; through it it
  * learns which sockets want attention, takes requests and outgoing data,
  * and delivers replies and incoming data.  A datagram socket's queues hold
- * records: length, address, data. */
+ * records: length, address, data.
+ *
+ * Data does not wake the other side at once.  Telling the server there is
+ * data to send, or room for more it was refused, and telling the owner
+ * there is data to read, or room to write, are left pending until whoever
+ * moved the data gives up the CPU (sched) other than to wait for a disk, or
+ * the next clock tick.  A
+ * program writing a little at a time so fills the queue before the server
+ * runs, rather than costing two context switches for every write; one that
+ * writes and then waits for the answer has it sent as it starts to wait.
+ * The server is told of room only if it was refused some, and the owner of
+ * room only where there was too little to poll. */
 #include "kernel.h"
 
 #define NSOCK 16
@@ -18,6 +29,7 @@
 #define OUT SQ
 #define BOX (2 * SQ)
 #define SCLICKS CLICKS(2 * SQ + MBOX)
+#define WROOM 1536		/* room for POLLOUT */
 
 /* state */
 #define FREE 0
@@ -34,7 +46,11 @@ struct sock {
 	u16 click, ird, icnt, ord, ocnt;
 	u8 state, flags, req, err;
 	u8 srv;			/* its server */
+	u8 pend;		/* P_*: what it is to be told, and a refusal */
 };
+#define P_WANT 1		/* the server: data to send, or room */
+#define P_WAKE 2		/* the owner: data to read, or room */
+#define P_REFUSED 4		/* the server had more than the queue took */
 static struct sock sock[NSOCK];
 static struct file *server[NSRV];
 static u16 attn[NSRV];		/* sockets wanting each server */
@@ -42,10 +58,49 @@ static u16 attn[NSRV];		/* sockets wanting each server */
 #define SN(s) ((s) - sock)
 #define SPA(s, off) (CPA((s)->click) + (off))
 
+/* Tell the server.  Also from the clock (sockflush), so at spl 7. */
 static void want(struct sock *s)
 {
+	u16 s0 = spl(0340);
 	attn[s->srv] |= 1u << SN(s);
+	spl(s0);
 	wakeup(&attn[s->srv]);
+}
+
+u16 sockpend;			/* sockets with something pending */
+
+/* Leave a want() or a wakeup() for sockflush(), or (what 0) note a refusal. */
+static void later(struct sock *s, u8 what)
+{
+	u16 s0 = spl(0340);
+	if (what)
+		sockpend |= 1u << SN(s);
+	else
+		what = P_REFUSED;
+	s->pend |= what;
+	spl(s0);
+}
+
+/** @brief Deliver what later() left: from sched() and the clock. */
+void sockflush(void)
+{
+	struct sock *s;
+	u16 s0 = spl(0340);
+	u8 p;
+
+	for (s = sock; sockpend; s++)
+		if (sockpend & 1u << SN(s)) {
+			sockpend &= ~(1u << SN(s));
+			p = s->pend;
+			s->pend &= ~(P_WANT | P_WAKE);
+			if (s->state == FREE)
+				continue;
+			if (p & P_WANT)
+				want(s);
+			if (p & P_WAKE)
+				wakeup(s);
+		}
+	spl(s0);
 }
 
 static struct sock *salloc(int state, int srv)
@@ -56,7 +111,7 @@ static struct sock *salloc(int state, int srv)
 			if (!(s->click = memalloc(SCLICKS)))
 				return 0;
 			s->ird = s->icnt = s->ord = s->ocnt = 0;
-			s->flags = s->req = s->err = 0;
+			s->flags = s->req = s->err = s->pend = 0;
 			s->state = state;
 			s->srv = srv;
 			return s;
@@ -66,9 +121,15 @@ static struct sock *salloc(int state, int srv)
 
 static void sfree(struct sock *s)
 {
+	u16 s0;
+
 	memfree(s->click, SCLICKS);
+	s0 = spl(0340);
 	s->state = FREE;
+	s->pend = 0;
+	sockpend &= ~(1u << SN(s));
 	attn[s->srv] &= ~(1u << SN(s));
+	spl(s0);
 	wakeup(s);
 }
 
@@ -231,7 +292,10 @@ int sockread(struct file *f, u32 pa, u16 n, u32 apa)
 	}
 	s->ird = (s->ird + k) & (SQ - 1);
 	s->icnt -= k;
-	want(s);		/* room: the server may have more */
+	if (s->pend & P_REFUSED) {	/* room for what it had */
+		s->pend &= ~P_REFUSED;
+		later(s, P_WANT);
+	}
 out:
 	spl(s0);
 	return r;
@@ -298,9 +362,9 @@ int sockwrite(struct file *f, u32 pa, u16 n, u32 apa)
 			s->ocnt += k;
 			done += k;
 		}
-		want(s);
+		later(s, P_WANT);
 	}
-	want(s);
+	later(s, P_WANT);
 out:
 	spl(s0);
 	return done ? (int)done : r;
@@ -313,7 +377,7 @@ int sockpoll(struct file *f)
 	if (s->icnt || s->flags & (SF_EOF | SF_ACCEPT) || s->err || down(s))
 		r |= POLLIN;
 	if (s->err || down(s) || s->flags & SF_WSHUT ||
-	    ((s->flags & (SF_CONN | SF_DGRAM)) && SQ - s->ocnt >= 1536))
+	    ((s->flags & (SF_CONN | SF_DGRAM)) && SQ - s->ocnt >= WROOM))
 		r |= POLLOUT;
 	if (s->flags & SF_EOF && s->flags & SF_WSHUT)
 		r |= POLLHUP;
@@ -372,6 +436,8 @@ long s_sock(u16 *a)
 	u32 pa = 0, apa = 0;
 	int r, fd, i;
 
+	if (op == SOCK_EVENTS)		/* (op, ctl): the rest are not looked at */
+		n = a[2] = 0;
 	if (n > 30720u)
 		return -EINVAL;
 	if (a[2] && !(pa = upa(a[2], n)))
@@ -448,8 +514,10 @@ long s_sock(u16 *a)
 	if ((i = srvof(f)) < 0)
 		return -EBADF;
 	if (op == SOCK_EVENTS) {	/* which sockets want attention */
+		k = spl(0340);		/* not to lose one the clock gives */
 		h[0] = attn[i];
 		attn[i] = 0;
+		spl(k);
 		return (long)h[0];
 	}
 	if (op == SOCK_SPARE) {		/* a[4]: SF_DGRAM or 0 */
@@ -517,9 +585,10 @@ long s_sock(u16 *a)
 		if (!(a[5] & 2))
 			rget(s, OUT, s->ord, pa, r);
 		if (!(a[5] & 1)) {
+			if (SQ - s->ocnt < WROOM && SQ - (s->ocnt - k) >= WROOM)
+				later(s, P_WAKE);	/* room enough to write */
 			s->ord = (s->ord + k) & (SQ - 1);
 			s->ocnt -= k;
-			wakeup(s);
 		}
 		return r;
 	case SOCK_PUSH:		/* incoming: what fits, or a whole record */
@@ -527,17 +596,22 @@ long s_sock(u16 *a)
 			pcopy(kpa(h), pa, 2);
 			if (n < 10 || h[0] != n - 10)
 				return -EINVAL;
-			if (SQ - s->icnt < 10 + ((n - 10 + 1) & ~1))
+			if (SQ - s->icnt < 10 + ((n - 10 + 1) & ~1)) {
+				later(s, 0);
 				return 0;
-			rput(s, IN, s->ird, s->icnt, pa, n);
-			s->icnt += 10 + ((n - 10 + 1) & ~1);
+			}
+			k = 10 + ((n - 10 + 1) & ~1);
 			r = n;
 		} else {
-			r = SQ - s->icnt < n ? SQ - s->icnt : n;
-			rput(s, IN, s->ird, s->icnt, pa, r);
-			s->icnt += r;
+			r = k = SQ - s->icnt < n ? SQ - s->icnt : n;
+			if ((u16)r < n)
+				later(s, 0);
+			if (!r)
+				return 0;
 		}
-		wakeup(s);
+		rput(s, IN, s->ird, s->icnt, pa, r);
+		later(s, P_WAKE);	/* data to read */
+		s->icnt += k;
 		return r;
 	case SOCK_FLAGS:	/* a[5]: flags to set, error << 8; n: flags to clear */
 		s->flags = (s->flags | (a[5] & 0377)) & ~(n & 0377 & ~SF_DGRAM);

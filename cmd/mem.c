@@ -19,5 +19,6 @@ int main(void)
 	printf("programs    %3u of %u\n", m.texts, m.ntext);
 	printf("open files  %3u of %u\n", m.files, m.nfile);
 	printf("inodes      %3u of %u\n", m.inodes, m.ninode);
+	printf("context switches %lu\n", m.nswitch);
 	return 0;
 }

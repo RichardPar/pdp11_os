@@ -1982,7 +1982,7 @@ static void work(void)
 			memmove(loopq, loopq + 1, --nloop * sizeof loopq[0]);
 			nspin(me, frame, n);
 		}
-		ev = (unsigned)sock(SOCK_EVENTS, ctl);
+		ev = (unsigned)sock(SOCK_EVENTS, ctl, 0, 0);
 		for (k = 0; k < NS; k++)
 			/* unasked: one with more to send, or closed by its owner
 			 * and to be disconnected once all is acknowledged */

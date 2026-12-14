@@ -75,16 +75,20 @@ u32_t sys_now(void)
 
 static u32 rxn, txn;		/* frames, for ifconfig */
 
+/* A frame in one pbuf, as lwIP builds most (the headers in front of the
+ * data), goes to the card as it is; a chain is gathered first.  The driver
+ * pads a short frame. */
 static err_t linkout(struct netif *n, struct pbuf *p)
 {
 	static u8 f[1514];
-	u16 len = pbuf_copy_partial(p, f, sizeof f, 0);
+	const void *d = p->payload;
+	u16 len = p->len;
 	(void)n;
-	if (len < 60) {
-		memset(f + len, 0, 60 - len);
-		len = 60;
+	if (len != p->tot_len) {
+		len = pbuf_copy_partial(p, f, sizeof f, 0);
+		d = f;
 	}
-	if (write(eth, f, len) > 0)
+	if (write(eth, d, len) > 0)
 		txn++;
 	return ERR_OK;
 }
@@ -102,16 +106,27 @@ static err_t ethinit(struct netif *n)
 	return ERR_OK;
 }
 
+/* A pool pbuf holds a whole frame, so the card's frames are read straight
+ * into one.  With none to be had, a frame is read into buf and lost. */
+_Static_assert(PBUF_POOL_BUFSIZE >= 1514, "a pool pbuf holds a frame");
 static void ethinput(void)
 {
 	struct pbuf *p;
 	int n;
-	while ((n = read(eth, buf, sizeof buf)) > 0 && ++rxn)
-		if ((p = pbuf_alloc(PBUF_RAW, n, PBUF_POOL))) {
-			pbuf_take(p, buf, n);
-			if (ethif.input(p, &ethif) != ERR_OK)
+	for (;;) {
+		p = pbuf_alloc(PBUF_RAW, 1514, PBUF_POOL);
+		if ((n = p ? read(eth, p->payload, 1514) : read(eth, buf, sizeof buf)) <= 0) {
+			if (p)
 				pbuf_free(p);
+			return;
 		}
+		rxn++;
+		if (!p)
+			continue;
+		pbuf_realloc(p, n);
+		if (ethif.input(p, &ethif) != ERR_OK)
+			pbuf_free(p);
+	}
 }
 
 /* ---- talking to the kernel ---- */
@@ -886,7 +901,7 @@ int main(int argc, char **argv)
 					etharp_gratuitous(&ethif);
 			}
 		}
-		ev = (unsigned)sock(SOCK_EVENTS, ctl);
+		ev = (unsigned)sock(SOCK_EVENTS, ctl, 0, 0);
 		for (k = 0; k < NS; k++)
 			if (ev & 1u << k)
 				service(k);
