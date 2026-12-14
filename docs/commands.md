@@ -351,8 +351,8 @@ uptime. The same model name is on the web status page and in `xdesk`.
 
 ### mem
 `mem`
-Memory in use and free, the disk cache, and how full the kernel's process,
-file and inode tables are.
+Memory in use and free, the disk cache, how full the kernel's process,
+file and inode tables are, and the context switches since boot.
 
 ### who
 `who`
