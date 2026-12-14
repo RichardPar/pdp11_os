@@ -5,8 +5,10 @@
  * Reception is a ring of NRX descriptors closed by a chain.  One of them, the
  * last taken off, is always left invalid, so that the card stops there rather
  * than write over a frame not yet read; drain() sets it going again.
- * Transmission is one frame at a time, waited for.  The address filter is set
- * by transmitting a "setup" frame, which the card loops back as received. */
+ * Transmission is one frame at a time, waited for.  The card reads a frame
+ * straight from the caller's memory: only its header is copied, to put our
+ * address in it, and goes in a descriptor of its own.  The address filter is
+ * set by transmitting a "setup" frame, which the card loops back as received. */
 #include "ether.h"
 
 #define XQ ((volatile u16 *)0174440)	/* 0-5 read as the station address */
@@ -54,10 +56,9 @@ static u16 rxn;
 static void put(u16 off, const void *p, u16 n) { pcopy(pa + off, kpa(p), n); }
 static void get(void *p, u16 off, u16 n) { pcopy(kpa(p), pa + off, n); }
 
-/* Write the descriptor at offset at, for n bytes at offset buf. */
-static void desc(u16 at, u16 bits, u16 buf, u16 n)
+/* Write the descriptor at offset at, for n bytes at physical address a. */
+static void desc(u16 at, u16 bits, u32 a, u16 n)
 {
-	u32 a = pa + buf;
 	u16 d[6], w = bits | (u16)(a >> 16) | (n & 1 ? D_ODD : 0);
 
 	d[0] = ST_UNUSED;
@@ -70,7 +71,7 @@ static void desc(u16 at, u16 bits, u16 buf, u16 n)
 	put(at + 2, &w, 2);		/* the valid bit last */
 }
 
-static void arm(u16 i, u16 valid) { desc(RXR + DSZ * i, valid, RXB + i * BUFSZ, BUFSZ); }
+static void arm(u16 i, u16 valid) { desc(RXR + DSZ * i, valid, pa + RXB + i * BUFSZ, BUFSZ); }
 
 static void setlist(int reg, u16 off)
 {
@@ -78,16 +79,22 @@ static void setlist(int reg, u16 off)
 	XQ[reg + 1] = (u16)((pa + off) >> 16);
 }
 
-/* Transmit n bytes from offset buf and wait for the card to finish. */
-static int send(u16 bits, u16 buf, u16 n)
+/* Transmit a frame of n bytes at a, followed by m at b if m, and wait for the
+ * card to finish.  The status is written to the frame's last descriptor. */
+static int send(u16 bits, u32 a, u16 n, u32 b, u16 m)
 {
-	u16 st, i, k;
+	u16 st, i, k, last = m ? TXR + DSZ : TXR;
 
-	desc(TXR, D_VALID | D_END | bits, buf, n);
+	pzero(pa + last + DSZ, DSZ);	/* the list ends after the frame */
+	if (m) {
+		desc(last, D_VALID | D_END | bits, b, m);
+		desc(TXR, D_VALID | bits, a, n);
+	} else
+		desc(TXR, D_VALID | D_END | bits, a, n);
 	setlist(XBDL, TXR);
 	for (i = 0; i < 10; i++)	/* a millisecond or so */
 		for (k = 0; k < 2000; k++) {
-			get(&st, TXR + 8, 2);
+			get(&st, last + 8, 2);
 			if (!(st & ST_UNUSED) && CSR & XL)
 				return st & ST_ERR ? -EIO : 0;
 		}
@@ -107,7 +114,7 @@ static int setup(void)
 			c = i == 1 ? 0377 : mac[j];
 			put(SETUP + (i < 7 ? 1 + i : 0101 + i - 7) + 8 * j, &c, 1);
 		}
-	return send(D_SETUP, SETUP, SETUPSZ);
+	return send(D_SETUP, pa + SETUP, SETUPSZ, 0, 0);
 }
 
 /* Stop all transfers.  Writing the vector with the top bit clear also puts a
@@ -169,7 +176,7 @@ static int cardopen(void)
 	d[1] = (u16)(pa + RXR);
 	d[2] = 0;
 	put(RXR + DSZ * NRX + 2, d, 6);
-	pzero(pa + TXR, 2 * DSZ);	/* the second stays invalid */
+	pzero(pa + TXR, 3 * DSZ);
 	rxn = 0;
 	CSR = IL;
 	setlist(RBDL, RXR);
@@ -207,17 +214,25 @@ static void drain(void)
 		setlist(RBDL, RXR + DSZ * rxn);
 }
 
-/* One frame: destination, source (filled in here), type, data. */
+/* One frame: destination, source (filled in here), type, data.  A short one,
+ * or one at an odd address, is copied whole; of the rest only the header. */
 static int write(u32 from, u16 n)
 {
-	u16 len = n < 60 ? 60 : n;
+	int err;
 
 	if (n < 14 || n > MAXFRAME)
 		return -EINVAL;
-	pzero(pa + TXB, 60);
-	pcopy(pa + TXB, from, n);
-	pcopy(pa + TXB + 6, kpa(mac), 6);
-	if (send(0, TXB, len)) {
+	if (n < 60 || (u16)from & 1) {
+		pzero(pa + TXB, 60);
+		pcopy(pa + TXB, from, n);
+		pcopy(pa + TXB + 6, kpa(mac), 6);
+		err = send(0, pa + TXB, n < 60 ? 60 : n, 0, 0);
+	} else {
+		pcopy(pa + TXB, from, 14);
+		pcopy(pa + TXB + 6, kpa(mac), 6);
+		err = send(0, pa + TXB, 14, from + 14, n - 14);
+	}
+	if (err) {
 		nerr++;
 		return -EIO;
 	}

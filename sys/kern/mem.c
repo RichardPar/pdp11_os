@@ -42,7 +42,7 @@ u16 memsize(void)
 /**
  * @brief The bus address of an 8 KB or shorter buffer, for a DMA device.
  * @param reg  the Unibus map register the device owns: 0 RL11, 1 RK11,
- *             2 RH11, 3 and 4 Ethernet
+ *             2 RH11, 3 and 4 Ethernet, 5-13 UDA50, 14 Ethernet transmit
  * @param pa   physical address of the buffer
  *
  * With no Unibus map (a Q-bus machine) that is the physical address itself.
