@@ -26,7 +26,7 @@ $O/cmd/dnmount.o $O/cmd/fald.o: cmd/dncopy.c
 MODS   := $(basename $(notdir $(wildcard sys/mod/*.c)))
 HDRS   := $(shell find include sys -name '*.h') $(wildcard $(CC))
 # lwIP 2.2.1, for netd: see lib/lwip/README
-LWIPOBJ := $(patsubst %.c,$O/%.o,$(shell find lib/lwip/src -name '*.c'))
+LWIPOBJ := $(patsubst %.c,$O/%.o,$(shell find lib/lwip/src -name '*.c')) $O/lib/lwip/port/chksum.o
 LWIPINC := -Ilib/lwip/port -Ilib/lwip/src/include
 LWIPHDR := $(shell find lib/lwip -name '*.h')
 
