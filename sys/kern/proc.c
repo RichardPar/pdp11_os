@@ -28,6 +28,10 @@ static struct proc *only;	/* at halt: the one process still run */
 void sched(void)
 {
 	u16 s = spl(0340);
+	/* What this process left the others, unless it only waits for a disk:
+	 * that is no sign it has finished writing.  The clock delivers those. */
+	if (sockpend && !(cur->state == P_SLEEP && !cur->intr))
+		sockflush();
 	if (mach.fpu)
 		fpsave(UFP);
 	swtch(&cur->ksp, schedsp, schedseg);
@@ -43,9 +47,12 @@ void sched(void)
  * robin: the scan starts after whoever ran last.  When nothing is runnable
  * the CPU waits for an interrupt.
  */
+u32 nswitch;			/* to another process: mem */
+
 void scheduler(void)
 {
 	static int rr;
+	static struct proc *last;	/* run last: a change is a switch */
 	int i, best, bp, e;
 
 	schedseg = KDSA6;
@@ -78,6 +85,9 @@ void scheduler(void)
 		}
 		rr = best;
 		cur = &proc[rr];
+		if (cur != last)
+			nswitch++;
+		last = cur;
 		if (segown != cur)
 			usegs(cur);
 		swtch(&schedsp, cur->ksp, cur->kstk - KSTKCL);
@@ -755,6 +765,7 @@ void procinfo(struct minfo *m)
 	struct proc *p;
 	struct text *t;
 	m->nproc = NPROC;
+	m->nswitch = nswitch;
 	m->ntext = NTEXT;
 	for (p = proc; p < proc + NPROC; p++)
 		m->procs += p->state != P_FREE;
