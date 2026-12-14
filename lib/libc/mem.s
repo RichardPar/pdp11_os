@@ -1,5 +1,7 @@
-/* memcpy, memset: used by both the kernel and libc.  Word loops, eight
- * words to a pass: the loop overhead is as dear as the move itself. */
+/* memcpy, memset: used by both the kernel and libc.  Loops of eight to a
+ * pass: the loop overhead is as dear as the move itself.  memcpy moves words
+ * when both ends are even, or both odd after a byte; one odd and one even,
+ * as a byte stream in a ring often is, can only go a byte at a time. */
 	.text
 	.globl	_memcpy, _memset
 _memcpy:
@@ -9,11 +11,18 @@ _memcpy:
 	mov	010(sp), r1
 	mov	012(sp), r2
 	beq	9f
-	mov	r0, -(sp)
-	bis	r1, (sp)
-	bit	$1, (sp)+
-	bne	2f
-	mov	r2, -(sp)
+	mov	r0, r3
+	bis	r1, r3
+	bit	$1, r3
+	beq	0f			/* both even */
+	mov	r0, r3
+	add	r1, r3
+	bit	$1, r3
+	bne	2f			/* one odd, one even: bytes */
+	movb	(r1)+, (r0)+		/* both odd: a byte, then words */
+	dec	r2
+	beq	9f
+0:	mov	r2, -(sp)
 	clc
 	ror	r2
 	beq	1f
@@ -37,8 +46,24 @@ _memcpy:
 	beq	9f
 	movb	(r1), (r0)
 	br	9f
-2:	movb	(r1)+, (r0)+
-	sob	r2, 2b
+2:	mov	r2, r3			/* r2 / 8, unsigned */
+	clc
+	ror	r3
+	ash	$-2, r3
+	beq	6f
+7:	movb	(r1)+, (r0)+
+	movb	(r1)+, (r0)+
+	movb	(r1)+, (r0)+
+	movb	(r1)+, (r0)+
+	movb	(r1)+, (r0)+
+	movb	(r1)+, (r0)+
+	movb	(r1)+, (r0)+
+	movb	(r1)+, (r0)+
+	sob	r3, 7b
+6:	bic	$0177770, r2
+	beq	9f
+8:	movb	(r1)+, (r0)+
+	sob	r2, 8b
 9:	mov	6(sp), r0
 	mov	(sp)+, r3
 	mov	(sp)+, r2
