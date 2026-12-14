@@ -32,7 +32,7 @@
 #define LWIP_TCP_KEEPALIVE 1
 #define TCP_LISTEN_BACKLOG 1
 #define MEM_ALIGNMENT 2
-#define MEM_SIZE 14000
+#define MEM_SIZE 20000
 #define MEMP_NUM_PBUF 16
 /* Received frames go to programs a pool buffer at a time, so buffers that hold
  * a whole frame, and full-sized segments, mean fewer trips for the same data. */
@@ -43,8 +43,10 @@
 #define MEMP_NUM_TCP_PCB_LISTEN 8
 #define MEMP_NUM_TCP_SEG 24
 #define TCP_MSS 1460
-#define TCP_WND (4 * TCP_MSS)
-#define TCP_SND_BUF (2 * TCP_MSS)
+/* Enough in flight for a LAN: on an 11/73 under simh on a Rock Pi these gave 3-4%
+ * more each way than 4 and 2; the heap holds what is sent until it is acked. */
+#define TCP_WND (6 * TCP_MSS)
+#define TCP_SND_BUF (4 * TCP_MSS)
 #define CHECKSUM_GEN_IP 1
 /* The Internet sum in assembler, 16 bits with adc: port/chksum.s */
 unsigned short lwip_pdp11_chksum(const void *, int);
