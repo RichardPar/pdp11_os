@@ -59,10 +59,16 @@ static u8 buf[1536];
  * (tick()) and sys_now() hands back that. */
 static u32 nowms;
 
+/* The clock moves at most once a tick, and this is called each time round the
+ * loop: the 32-bit division (in software) only when it has moved. */
 static void tick(void)
 {
+	static struct timespec last;
 	struct timespec t;
 	clockget(CLOCK_MONOTONIC, &t);
+	if (t.tv_nsec == last.tv_nsec && t.tv_sec == last.tv_sec)
+		return;
+	last = t;
 	nowms = t.tv_sec * 1000 + t.tv_nsec / 1000000;
 }
 

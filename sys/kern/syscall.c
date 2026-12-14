@@ -255,8 +255,12 @@ static long s_kpoll(u16 *a)
 		return -EFAULT;
 	if (ms > 1000000000L)
 		ms = 1000000000L;
-	left = ms < 0 ? ~0UL : mach.hz == 50 ? ((u32)ms + 19) / 20 :
-		((u32)ms * 3 + 49) / 50;			/* ticks */
+	if (ms < 0)						/* ticks */
+		left = ~0UL;
+	else if (ms < 10000)		/* in 16 bits, signed: one DIV, not a call */
+		left = mach.hz == 50 ? ((int)ms + 19) / 20 : ((int)ms * 3 + 49) / 50;
+	else
+		left = mach.hz == 50 ? ((u32)ms + 19) / 20 : ((u32)ms * 3 + 49) / 50;
 	for (;;) {
 		s = spl(0340);
 		for (mask = cnt = i = 0; i < n; i++) {
