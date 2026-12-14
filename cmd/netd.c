@@ -886,7 +886,7 @@ int main(int argc, char **argv)
 					etharp_gratuitous(&ethif);
 			}
 		}
-		ev = (unsigned)sock(SOCK_EVENTS, ctl);
+		ev = (unsigned)sock(SOCK_EVENTS, ctl, 0, 0);
 		for (k = 0; k < NS; k++)
 			if (ev & 1u << k)
 				service(k);

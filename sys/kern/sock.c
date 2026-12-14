@@ -436,6 +436,8 @@ long s_sock(u16 *a)
 			return -ENFILE;
 		f->mode = 3 | F_SOCKCTL;
 		for (fd = 0; fd < NOFILE && U.of[fd]; fd++)
+	if (op == SOCK_EVENTS)		/* (op, ctl): the rest are not looked at */
+		n = a[2] = 0;
 			;
 		if (fd == NOFILE) {
 			f->ref = 0;
