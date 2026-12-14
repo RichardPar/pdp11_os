@@ -142,6 +142,10 @@ static void rput(struct sock *s, u16 base, u16 rd, u16 cnt, u32 from, u16 n)
 	if (k < n)
 		pcopy(SPA(s, base), from + k, n - k);
 }
+/* An empty stream queue can start anywhere: start it on the parity of what
+ * comes in, so memcpy moves words both in and (to an even buffer) out, not
+ * bytes. */
+#define RSTART(cnt, rd, from) do { if (!(cnt)) (rd) = (u16)(from) & 1; } while (0)
 static void rget(struct sock *s, u16 base, u16 rd, u32 to, u16 n)
 {
 	u16 k = SQ - rd < n ? SQ - rd : n;
@@ -358,6 +362,7 @@ int sockwrite(struct file *f, u32 pa, u16 n, u32 apa)
 				break;
 		} else {
 			k = SQ - s->ocnt < n - done ? SQ - s->ocnt : n - done;
+			RSTART(s->ocnt, s->ord, pa + done);
 			rput(s, OUT, s->ord, s->ocnt, pa + done, k);
 			s->ocnt += k;
 			done += k;
@@ -608,6 +613,7 @@ long s_sock(u16 *a)
 				later(s, 0);
 			if (!r)
 				return 0;
+			RSTART(s->icnt, s->ird, pa);
 		}
 		rput(s, IN, s->ird, s->icnt, pa, r);
 		later(s, P_WAKE);	/* data to read */
