@@ -1705,6 +1705,7 @@ def nfstest():
     try:
         open(f'{run}/hello.txt', 'w').write('Hello from the host\n')
         open(f'{run}/a_rather_long_name.text', 'w').write('long\n')
+        open(f'{run}/{"n" * 196}.txt', 'w').write('two hundred\n')
         os.mkdir(f'{run}/sub')
         open(f'{run}/sub/inner', 'w').write('inner\n')
         con = sim = Console()
@@ -1714,9 +1715,29 @@ def nfstest():
         con.cmd(f'mkdir /mnt/nfs; mount -o uid={os.getuid()},gid={os.getgid()} 10.0.2.2:{share} /mnt/nfs', '^$', timeout=120)
         con.cmd('mount', rf'10\.0\.2\.2:{share} on /mnt/nfs')
         d = f'/mnt/nfs/{name}'
-        con.cmd(f'ls {d}', r'(?s)a_rathe~2\.text.*hello\.txt.*sub')
-        con.cmd(f'cat {d}/hello.txt {d}/a_rathe~2.text {d}/sub/inner', r'Hello from the host\r*\nlong\r*\ninner')
-        check('nfsmount: the host\'s files, a long name shortened, a directory in it', True)
+        out = con.cmd(f'ls {d}')
+        check('nfsmount: the host\'s files listed, long names whole',
+              {'a_rather_long_name.text', 'n' * 196 + '.txt', 'hello.txt', 'sub'} <= {l.strip() for l in out.splitlines()}, out)
+        con.cmd(f'cat {d}/hello.txt {d}/a_rather_long_name.text {d}/n*.txt {d}/sub/inner',
+                r'Hello from the host\r*\nlong\r*\ntwo hundred\r*\ninner')
+        long = 'a file of a rather longer name than fourteen'
+        con.cmd(f'echo made > "{d}/{long}.txt"; mkdir "{d}/a directory named at length"; '
+                f'mv "{d}/{long}.txt" "{d}/a directory named at length/{long}, moved.txt"; '
+                f'ls "{d}/a directory named at length"; cd "{d}/a directory named at length"; pwd; cd /',
+                rf'^{long}, moved\.txt\r*\n{d}/a directory named at length\r*\n$')
+        check('nfsmount: a long-named file and directory made, mv, as the host sees them',
+              open(f'{run}/a directory named at length/{long}, moved.txt').read() == 'made\n', os.listdir(run))
+        con.cmd(f'rm -r "{d}/a directory named at length" {d}/n*.txt; ls {d}', r'(?s)^(?!.*(nnnn|length))')
+        # names past what the pool holds at once: those of what has gone make room
+        for k in (1, 2):
+            os.mkdir(f'{run}/big{k}')
+            for j in range(60):
+                open(f'{run}/big{k}/{j:03d}' + 'x' * 147, 'w').close()
+            time.sleep(4)
+            out = con.cmd(f'ls {d}/big{k} | wc; ls {d}/big{k} | tail -1')
+            check(f'nfsmount: 60 names of 150 characters, the {"first" if k == 1 else "second"} time',
+                  re.search(r'^ *60 ', out) and '059' + 'x' * 147 in out, out)
+            subprocess.run(['rm', '-r', f'{run}/big{k}'], check=True)
         t = time.time()
         con.cmd(f'cp /bin/basic {d}/basic; echo more >> {d}/hello.txt', '^$', timeout=300)
         t = time.time() - t

@@ -158,7 +158,7 @@ end of a pipeline.
 ## Archives
 
 Names on this system have at most 14 characters, and a longer one is cut (an
-ext mount holds 255, and cuts nothing). These programs will not let two files
+ext or NFS mount holds 255, and cuts nothing). These programs will not let two files
 become one that way: the second is reported and
 left out. Nothing is ever extracted outside the current directory (a leading `/`
 is dropped, and a name with `..` refused), and there are no symbolic links.
@@ -514,7 +514,9 @@ A source `host:/path` mounts a directory another machine exports by NFS
   if the server does not answer. Directories can be made and removed; `mv` links and
   unlinks, or renames where the server cannot link.
 - A directory is listed when it is looked in, and again after 30 seconds.
-  Names longer than 14 characters are shortened as above.
+  Names are the server's, whole, up to 255 characters, as on an ext mount
+  (below). Room for them is shared: a directory of very many very long
+  names may not all be shown at once.
 - Files belong to root here, with the permissions the server gives, so
   other users may only read them; `-o owner=NAME` gives them to that user
   instead (as `owner=bbs` for a BBS file area). The server decides what may

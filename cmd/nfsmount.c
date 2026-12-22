@@ -17,8 +17,9 @@
  * written through to its disk.  Directories are listed when looked in (and
  * again after a while, to see changes), and can be made and removed; mv is a
  * link and an unlink, which NFS does as they are, or as a rename where the
- * server cannot link.  Names longer than 14 characters are shortened, keeping
- * the extension, with ~2 and so on where two would be the same.  Files here
+ * server cannot link.  Names are the server's, whole, to 255 characters: the
+ * kernel sends a name after its request, and a listing is in the long form
+ * readdir() knows (lib/libc/dir.c), as for extmount.  Files here
  * belong to root, or to owner=, with the permissions the server gives; the
  * server decides what may be done.
  *
@@ -35,7 +36,7 @@
 
 #define NN 180			/* files and directories known */
 #define FHMAX 64		/* an NFS version 3 file handle, at most */
-#define RNMAX 64		/* names there, with the 0; longer ones are not shown */
+#define NPOOL 12288		/* the names, each where its node's name says */
 #define RELIST 30		/* seconds before a listing is looked at again */
 #define ATTRAGE 3		/* and attributes */
 
@@ -47,8 +48,7 @@ static struct node {
 	u8 fh[FHMAX];
 	u8 fhlen;		/* 0: not known yet; LOOKUP finds it */
 	u8 type, gone;		/* gone: 2 while a listing has not seen it again */
-	char rname[RNMAX];	/* its name there */
-	char lname[DIRSIZ + 1];	/* and here */
+	u16 name;		/* its name, at npool + name; 0: "" */
 	u16 parent, mode, nlink;
 	u32 size, mtime;
 	long got, listed;	/* when the attributes and (a directory) the listing came */
@@ -66,7 +66,7 @@ static u16 nfsport, mntport;
 static u32 cuid, cgid, xid;
 static u16 ouid, ogid;			/* owner= */
 static int aliasino, aliasparent;	/* the old name of a file mv renamed */
-static char aliasname[DIRSIZ + 1];
+static char aliasname[NAME_MAX + 1];
 static u8 nolink;			/* the server cannot link: mv renames */
 
 static long mono(void)
@@ -384,40 +384,92 @@ static u8 *putfh(u8 *p, int i);
 
 /* ---- the files known ---- */
 
-static int sibling(int parent, const char *lname, int but)
+/* The names: one after another in npool, as they come; when it is full,
+ * those of nodes still known are moved down together, and the rest go. */
+static char npool[NPOOL];
+static u16 ntop = 1;			/* npool[0] is "", every new node's name */
+#define NAME(i) (npool + nd[i].name)
+
+/* Gone from the server: itself, or a directory it was in. */
+static int dead(int i)
+{
+	int d;
+	if (nd[i].type == T_NEW)
+		return 0;
+	for (d = 0; d < NN; d++) {
+		if (nd[i].gone == 1)
+			return 1;
+		if (i == RFS_ROOT)
+			return 0;
+		if (!(i = nd[i].parent) || !nd[i].type)
+			return 1;
+	}
+	return 1;
+}
+
+static void compact(void)
+{
+	static u8 ord[NN];
+	int i, j, k = 0;
+	u16 at = 1, len, was = 0, now = 0;
+	for (i = 0; i < NN; i++)	/* the dead's go */
+		if (nd[i].type && nd[i].name && dead(i))
+			nd[i].name = 0;
+	for (i = 0; i < NN; i++)	/* in the order they lie, so each moves down */
+		if (nd[i].type && nd[i].name) {
+			for (j = k++; j > 0 && nd[ord[j - 1]].name > nd[i].name; j--)
+				ord[j] = ord[j - 1];
+			ord[j] = i;
+		}
+	for (j = 0; j < k; j++) {
+		i = ord[j];
+		if (nd[i].name == was) {	/* the same name as the last, shared */
+			nd[i].name = now;
+			continue;
+		}
+		was = nd[i].name;
+		len = strlen(npool + was) + 1;
+		memmove(npool + at, npool + was, len);
+		nd[i].name = now = at;
+		at += len;
+	}
+	ntop = at;
+}
+
+/* Node i's name is now s (which may be in the pool): 0, or -1 if there is
+ * no room for it. */
+static int named(int i, const char *s)
+{
+	static char t[NAME_MAX + 1];
+	u16 n = strlen(s);
+	if (n > NAME_MAX)
+		return -1;
+	strcpy(t, s);
+	nd[i].name = 0;
+	if (ntop + n + 1 > NPOOL)
+		compact();
+	if (ntop + n + 1 > NPOOL)
+		return -1;
+	memcpy(npool + ntop, t, n + 1);
+	nd[i].name = ntop;
+	ntop += n + 1;
+	return 0;
+}
+
+static void setname(int i, const char *s)
+{
+	if (named(i, s) < 0)
+		REFUSE(ENFILE);
+}
+
+static int sibling(int parent, const char *name, int but)
 {
 	int i;
 	for (i = 2; i < NN; i++)
 		if (i != but && nd[i].type && nd[i].type != T_NEW && !nd[i].gone &&
-		    (int)nd[i].parent == parent && !strcmp(nd[i].lname, lname))
+		    (int)nd[i].parent == parent && !strcmp(NAME(i), name))
 			return i;
 	return 0;
-}
-
-/* The name here: at most 14 characters keeping the extension, and different
- * from its neighbours'. */
-static void lname(int ino)
-{
-	struct node *n = &nd[ino];
-	char *b = n->lname, t[8];
-	const char *q;
-	int k = 1, e, keep;
-	strncpy(b, n->rname, DIRSIZ);
-	b[DIRSIZ] = 0;
-	if (strlen(n->rname) <= DIRSIZ && !sibling(n->parent, b, ino))
-		return;
-	q = strrchr(n->rname, '.');
-	e = q && q != n->rname && strlen(q) <= 5 ? (int)strlen(q) : 0;
-	do {
-		sprintf(t, "~%d", ++k);
-		keep = DIRSIZ - e - strlen(t);
-		if ((int)strlen(n->rname) - e < keep)
-			keep = strlen(n->rname) - e;
-		memcpy(b, n->rname, keep);
-		strcpy(b + keep, t);
-		if (e)
-			strcat(b, q);
-	} while (sibling(n->parent, b, ino) && k < 99);
 }
 
 static int newnode(void)
@@ -429,7 +481,7 @@ static int newnode(void)
 			return i;
 		}
 	for (i = 2; i < NN; i++)	/* full: reuse one deleted */
-		if (nd[i].gone == 1 && i != aliasino) {
+		if (nd[i].type && dead(i) && i != aliasino) {
 			memset(&nd[i], 0, sizeof nd[i]);
 			return i;
 		}
@@ -452,7 +504,7 @@ static u8 *putfh(u8 *p, int i)
 		if (i == 1 || !valid(nd[i].parent))
 			REFUSE(EIO);
 		q = putfh(q, nd[i].parent);
-		q = puts_(q, nd[i].rname);
+		q = puts_(q, NAME(i));
 		nfs(q);
 		h = getb(&n, FHMAX);
 		fhinto(i, h, n);
@@ -471,7 +523,7 @@ static void list(int dir)
 	u8 *p, *name, *h;
 	u16 n, hn;
 	int i;
-	char nm[RNMAX];
+	static char nm[NAME_MAX + 1];
 
 	for (i = 2; i < NN; i++)	/* what is not listed again has gone */
 		if (nd[i].type && nd[i].type != T_NEW && (int)nd[i].parent == dir && !nd[i].gone)
@@ -493,20 +545,24 @@ static void list(int dir)
 			name = getb(&n, 255);
 			c0 = get(), c1 = get();
 			hide = 0;
-			memcpy(nm, name, n < RNMAX ? n : 0);
-			nm[n < RNMAX ? n : 0] = 0;
+			memcpy(nm, name, n);
+			nm[n] = 0;
 			for (i = 2; i < NN; i++)
 				if (nd[i].type && nd[i].type != T_NEW && (int)nd[i].parent == dir &&
-				    nd[i].gone != 1 && !strcmp(nd[i].rname, nm))
+				    nd[i].gone != 1 && !strcmp(NAME(i), nm))
 					break;
 			if (!nm[0] || !strcmp(nm, ".") || !strcmp(nm, "..")) {
 				hide = 1;	/* not shown: still read past */
 				i = 0;
 			} else if (i == NN) {
 				i = newnode();
-				strcpy(nd[i].rname, nm);
-				nd[i].parent = dir;
-				nd[i].type = T_FILE;
+				if (named(i, nm) < 0) {
+					hide = 1;	/* no room for its name: not shown */
+					i = 0;
+				} else {
+					nd[i].parent = dir;
+					nd[i].type = T_FILE;
+				}
 			}
 			if (get()) {
 				if (i)
@@ -519,11 +575,8 @@ static void list(int dir)
 				if (i)
 					fhinto(i, h, hn);
 			}
-			if (i && !hide) {
-				if (nd[i].gone != 2)
-					lname(i);	/* new */
+			if (i && !hide)
 				nd[i].gone = 0;
-			}
 		}
 		if (get())		/* eof */
 			break;
@@ -551,13 +604,24 @@ static void attrs(int i)
 	fattr(i);
 }
 
-static u16 children(int dir)
+/* A listing, the long form: a 16-byte head (a struct dirent of inode 0,
+ * "\377L"), then for each entry its inode (2 bytes), the name's length (1)
+ * and the name, to an even length. */
+#define LHEAD 16
+static u16 lsize(const char *name) { return (3 + strlen(name) + 1) & ~1; }
+
+static int listed(int dir, int i)
 {
-	u16 k = 2;
+	return nd[i].type && nd[i].type != T_NEW && !nd[i].gone && (int)nd[i].parent == dir && i != dir;
+}
+
+static u32 lsizeof(int dir)
+{
+	u32 k = LHEAD + 4 + 4;		/* . and .. */
 	int i;
 	for (i = 2; i < NN; i++)
-		if (nd[i].type && nd[i].type != T_NEW && !nd[i].gone && (int)nd[i].parent == dir)
-			k++;
+		if (listed(dir, i))
+			k += lsize(NAME(i));
 	return k;
 }
 
@@ -582,7 +646,7 @@ static void make(int dir, int i, const char *name, u16 mode)
 	p = put(p, 0), p = put(p, 0), p = put(p, 0);	/* uid, gid, size */
 	p = put(p, 0), p = put(p, 0);	/* atime, mtime: as the server likes */
 	k = nfsdone(p, EEXIST);
-	strcpy(nd[i].rname, name);
+	setname(i, name);
 	nd[i].parent = dir;
 	nd[i].type = isdir ? T_DIR : T_FILE;
 	nd[i].mode = mode;
@@ -593,22 +657,26 @@ static void make(int dir, int i, const char *name, u16 mode)
 	}
 	if (k)
 		postattr(i);
-	strcpy(nd[i].lname, name);
 	nd[i].gone = 0;
 	nd[i].got = 0;
 }
 
 /* Answer q into r, with data after it; the length of the data. */
-static int handle(struct rfsmsg *q, u8 *data, struct rfsmsg *r, u8 *rd)
+static int handle(struct rfsmsg *q, u8 *data, u16 nd_, struct rfsmsg *r, u8 *rd)
 {
 	struct node *n;
-	char nm[DIRSIZ + 1];
+	static char nm[NAME_MAX + 1];
 	u8 *p, *d;
 	u16 k;
 	int i;
 
-	memcpy(nm, q->name, DIRSIZ);
-	nm[DIRSIZ] = 0;
+	if (q->op != RFS_WRITE && nd_ && nd_ <= NAME_MAX) {	/* the whole name */
+		memcpy(nm, data, nd_);
+		nm[nd_] = 0;
+	} else {
+		memcpy(nm, q->name, DIRSIZ);
+		nm[DIRSIZ] = 0;
+	}
 	if (q->op != RFS_ALLOC && !valid(q->ino))
 		REFUSE(ENOENT);
 	n = &nd[q->ino];
@@ -626,7 +694,7 @@ static int handle(struct rfsmsg *q, u8 *data, struct rfsmsg *r, u8 *rd)
 		r->size = n->size;
 		if (n->type == T_DIR) {
 			fresh(q->ino, RELIST);
-			r->size = (u32)children(q->ino) * sizeof(struct dirent);
+			r->size = lsizeof(q->ino);
 		}
 		r->mtime = n->mtime;
 		return 0;
@@ -678,27 +746,39 @@ static int handle(struct rfsmsg *q, u8 *data, struct rfsmsg *r, u8 *rd)
 		r->ino = i;
 		return 0;
 	case RFS_READ:
-		if (n->type == T_DIR) {		/* ., .., then each file */
-			struct dirent de;
-			u32 at = 0;
+		if (n->type == T_DIR) {		/* the long form: ., .., then each file */
+			u32 at = LHEAD;
+			u16 z;
+			const char *s;
 			fresh(q->ino, RELIST);
 			k = 0;
-			for (i = 0; i < NN && k + sizeof de <= q->n; i++) {
+			if (!q->off) {
+				if (q->n < LHEAD)
+					REFUSE(EINVAL);
+				memset(rd, 0, LHEAD);
+				rd[2] = 0377, rd[3] = 'L';
+				k = LHEAD;
+			}
+			for (i = 0; i < NN; i++) {
 				int e = i < 2 ? (i && n->parent ? (int)n->parent : (int)q->ino) : i;
-				if (i >= 2 && !(nd[i].type && nd[i].type != T_NEW && !nd[i].gone &&
-				    (int)nd[i].parent == (int)q->ino && i != (int)q->ino))
+				if (i >= 2 && !listed(q->ino, i))
 					continue;
+				s = i < 2 ? (i ? ".." : ".") : NAME(i);
+				z = lsize(s);
 				if (at >= q->off) {
-					memset(&de, 0, sizeof de);
-					de.d_ino = e;
-					strncpy(de.d_name, i < 2 ? (i ? ".." : ".") : nd[i].lname, DIRSIZ);
-					memcpy(rd + k, &de, sizeof de);
-					k += sizeof de;
+					if (k + z > q->n)
+						break;
+					rd[k] = e, rd[k + 1] = e >> 8;
+					rd[k + 2] = strlen(s);
+					memcpy(rd + k + 3, s, rd[k + 2]);
+					if (z > (u16)(3 + rd[k + 2]))
+						rd[k + z - 1] = 0;
+					k += z;
 				}
-				at += sizeof de;
+				at += z;
 			}
 			r->n = k;
-			r->size = at;
+			r->size = lsizeof(q->ino);
 			return k;
 		}
 		if (n->type == T_NEW) {
@@ -775,8 +855,7 @@ static int handle(struct rfsmsg *q, u8 *data, struct rfsmsg *r, u8 *rd)
 					postattr(i);
 				nd[j] = nd[i];
 				nd[j].parent = q->ino;
-				strcpy(nd[j].rname, nm);
-				strcpy(nd[j].lname, nm);
+				setname(j, nm);
 				return 0;
 			}
 			memcpy(failed, outer, sizeof outer);
@@ -786,16 +865,15 @@ static int handle(struct rfsmsg *q, u8 *data, struct rfsmsg *r, u8 *rd)
 		}
 		p = begin(NFS_PROG, 3, RENAME);
 		p = putfh(p, nd[i].parent);
-		p = puts_(p, nd[i].rname);
+		p = puts_(p, NAME(i));
 		p = putfh(p, q->ino);
 		p = puts_(p, nm);
 		nfsdone(p, ENOENT);
 		aliasino = i;
 		aliasparent = nd[i].parent;
-		strcpy(aliasname, nd[i].lname);
+		strcpy(aliasname, NAME(i));
 		nd[i].parent = q->ino;
-		strcpy(nd[i].lname, nm);
-		strcpy(nd[i].rname, nm);
+		setname(i, nm);
 		return 0;
 	case RFS_UNLINK:
 		if (aliasino && aliasparent == (int)q->ino && !strcmp(aliasname, nm)) {
@@ -806,7 +884,7 @@ static int handle(struct rfsmsg *q, u8 *data, struct rfsmsg *r, u8 *rd)
 			REFUSE(ENOENT);
 		p = begin(NFS_PROG, 3, nd[i].type == T_DIR ? RMDIR : REMOVE);
 		p = putfh(p, q->ino);
-		p = puts_(p, nd[i].rname);
+		p = puts_(p, NAME(i));
 		nfsdone(p, ENOENT);
 		nd[i].gone = 1;
 		n->got = 0;
@@ -849,7 +927,8 @@ static void serve(void)
 		if ((n = read(ch, buf, sizeof buf)) <= 0)
 			return;		/* unmounted */
 		if (trace)
-			fprintf(stderr, "request %d on %d, %.14s\n", q->op, q->ino, q->name);
+			fprintf(stderr, "request %d on %d, %.*s\n", q->op, q->ino,
+				q->op == RFS_WRITE ? 0 : n - (int)sizeof *q, (char *)(q + 1));
 		tries = 0;
 again:
 		*r = *q;
@@ -865,7 +944,7 @@ again:
 			if (trace)
 				fprintf(stderr, "request %d on %d: error %d\n", q->op, q->ino, failerr);
 		} else
-			k = handle(q, buf + sizeof *q, r, rep + sizeof *r);
+			k = handle(q, buf + sizeof *q, n - sizeof *q, r, rep + sizeof *r);
 		write(ch, rep, sizeof *r + k);
 	}
 }
