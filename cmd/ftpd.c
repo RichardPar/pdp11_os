@@ -299,7 +299,7 @@ static void facts(char *l, const struct stat *st, const char *name)
 {
 	struct tm *t = gmtime((const time_t *)&st->st_mtime);
 	int dir = (st->st_mode & S_IFMT) == S_IFDIR;
-	sprintf(l, "type=%s;size=%lu;modify=%04d%02d%02d%02d%02d%02d; %.200s",
+	sprintf(l, "type=%s;size=%lu;modify=%04d%02d%02d%02d%02d%02d; %.255s",
 		!dir ? "file" : !strcmp(name, ".") ? "cdir" : !strcmp(name, "..") ? "pdir" : "dir",
 		(unsigned long)st->st_size, t->tm_year + 1900, t->tm_mon + 1, t->tm_mday,
 		t->tm_hour, t->tm_min, t->tm_sec, name);
@@ -310,7 +310,7 @@ static void entry(const char *path, const char *name, int how)
 	static struct passwd pw;
 	static unsigned last = 65535U;
 	struct stat st;
-	char l[300], *t;
+	char l[340], *t;
 	int i, m;
 	if (how == NLST) {
 		out(name);
@@ -337,20 +337,22 @@ static void entry(const char *path, const char *name, int how)
 		    (unsigned long)st.st_size, t + 4);
 	i = ktime() - st.st_mtime > 15000000L ? sprintf(l + 10 + i, " %.4s", t + 20) + i
 					       : sprintf(l + 10 + i, "%.5s", t + 11) + i;
-	sprintf(l + 10 + i, " %.200s", name);
+	sprintf(l + 10 + i, " %.255s", name);
 	out(l);
 }
 
-static int cmp(const void *x, const void *y) { return strcmp(x, y); }
+static int cmp(const void *x, const void *y) { return strcmp(*(char *const *)x, *(char *const *)y); }
 
 /* LIST and the like: a directory, a file, or a pattern for the last name. */
 static void list(char *arg, int how)
 {
-	static char names[NAMES][DIRSIZ + 1];
-	struct dirent de;
+	static char *names[NAMES], pool[6000];	/* the names, one after another */
+	static char path[160 + NAME_MAX], shown[160];
+	struct direct *de = 0;
+	DIR *dp = 0;
 	struct stat st;
-	char path[160], shown[160], *pat = 0, *s;
-	int fd = -1, n, i, end = 0, all = how == MLSD;
+	char *pat = 0, *s;
+	int n, i, used, held = 0, end = 0, all = how == MLSD;
 
 	if (how != MLSD)
 		while (*arg == '-') {		/* ls's options, as many clients send */
@@ -379,7 +381,7 @@ static void list(char *arg, int how)
 		return;
 	}
 	if ((st.st_mode & S_IFMT) == S_IFDIR) {
-		if ((fd = open(*shown ? shown : ".", O_RDONLY)) < 0) {
+		if (!(dp = opendir(*shown ? shown : "."))) {
 			reply("550 %s: %s.", arg, strerror(errno));
 			return;
 		}
@@ -388,25 +390,25 @@ static void list(char *arg, int how)
 		return;
 	}
 	if ((ld = data("The list")) < 0) {
-		if (fd >= 0)
-			close(fd);
+		if (dp)
+			closedir(dp);
 		return;
 	}
 	on = lerr = 0;
-	if (fd < 0)
+	if (!dp)
 		entry(arg, arg, how);
-	while (fd >= 0 && !end && !lerr) {	/* sorted, 300 at a time */
-		for (n = 0; n < NAMES;) {
-			if (read(fd, &de, sizeof de) != sizeof de) {
+	while (dp && !end && !lerr) {	/* sorted, 300 (or a pool) at a time */
+		for (n = used = 0; n < NAMES;) {
+			if (!held && !(de = readdir(dp))) {
 				end = 1;
 				break;
 			}
-			if (!de.d_ino)
-				continue;
-			memcpy(names[n], de.d_name, DIRSIZ);
-			names[n][DIRSIZ] = 0;
-			if ((all || names[n][0] != '.') && (!pat || match(pat, names[n])))
-				n++;
+			if ((held = used + de->d_namlen >= (int)sizeof pool))
+				break;		/* the first of the next lot */
+			if ((all || de->d_name[0] != '.') && (!pat || match(pat, de->d_name))) {
+				names[n++] = strcpy(pool + used, de->d_name);
+				used += de->d_namlen + 1;
+			}
 		}
 		qsort(names, n, sizeof names[0], cmp);
 		for (i = 0; i < n && !lerr; i++) {
@@ -415,8 +417,8 @@ static void list(char *arg, int how)
 			entry(path, how == NLST && *arg ? path : names[i], how);
 		}
 	}
-	if (fd >= 0)
-		close(fd);
+	if (dp)
+		closedir(dp);
 	if (!lerr)
 		lerr = !put(ld, b, on);
 	close(ld);
@@ -434,14 +436,13 @@ static int isfile(const char *p)
 	return stat(p, &st) < 0 || (st.st_mode & S_IFMT) == S_IFREG;
 }
 
-/* The system cuts a name to 14 characters, so that a new file could take an
- * old one's place. */
+/* The system cuts a name to 14 characters (255 on an ext mount), so that a
+ * new file could take an old one's place. */
 static int toolong(const char *p)
 {
-	const char *s = strrchr(p, '/');
-	if (strlen(s ? s + 1 : p) <= DIRSIZ)
+	if (namefits(p))
 		return 0;
-	reply("553 A name can have %d characters at most.", DIRSIZ);
+	reply("553 A name here can have %d characters at most.", DIRSIZ);
 	return 1;
 }
 
@@ -608,8 +609,8 @@ static void result(int r, const char *what)
 
 static void session(void)
 {
-	static char l[300], from[200];
-	char dir[128], *a;
+	static char l[300], from[200], dir[PATH_MAX];
+	char *a;
 	struct utsname u;
 	struct stat st;
 	struct tm *t;

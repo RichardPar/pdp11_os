@@ -49,7 +49,7 @@ static long s_write(u16 *a)
 /* Create a node.  Returned inode is referenced and locked. */
 static struct inode *create(const char *path, u16 mode, u16 rdev, int excl, int *err)
 {
-	char name[DIRSIZ + 1];
+	char name[NAME_MAX + 1];
 	struct inode *dp, *ip;
 	u16 ino;
 
@@ -135,7 +135,7 @@ static int diskopen(int u, int write, int past)
 
 static long s_open(u16 *a)
 {
-	char path[128];
+	char path[PATH_MAX];
 	struct inode *ip;
 	struct file *f = 0;
 	int err, fd, acc = a[1] & 3;
@@ -383,7 +383,7 @@ static long s_pipe(u16 *a)
 
 static long s_link(u16 *a)
 {
-	char path[128], name[DIRSIZ + 1];
+	char path[PATH_MAX], name[NAME_MAX + 1];
 	struct inode *ip, *dp;
 	int err;
 
@@ -424,7 +424,7 @@ static long s_link(u16 *a)
 
 static int remove(u16 upath, int dir)
 {
-	char path[128], name[DIRSIZ + 1];
+	char path[PATH_MAX], name[NAME_MAX + 1];
 	struct inode *ip, *dp;
 	struct dirent de;
 	u32 off;
@@ -490,7 +490,7 @@ static long s_rmdir(u16 *a) { return remove(a[0], 1); }
 
 static int mknode(u16 upath, u16 mode, u16 rdev)
 {
-	char path[128];
+	char path[PATH_MAX];
 	struct inode *ip;
 	int err;
 	if ((err = ustr(path, upath, sizeof path)) < 0)
@@ -514,7 +514,7 @@ static long s_mknod(u16 *a)
 
 static long s_chdir(u16 *a)
 {
-	char path[128];
+	char path[PATH_MAX];
 	struct inode *ip;
 	int err;
 	if ((err = ustr(path, a[0], sizeof path)) < 0)
@@ -535,7 +535,7 @@ static long s_chdir(u16 *a)
 
 static struct inode *owned(u16 upath, int rootonly, int *err)
 {
-	char path[128];
+	char path[PATH_MAX];
 	struct inode *ip;
 	if ((*err = ustr(path, upath, sizeof path)) < 0)
 		return 0;
@@ -612,7 +612,7 @@ static int statout(struct inode *ip, u16 va)
 }
 static long s_stat(u16 *a)
 {
-	char path[128];
+	char path[PATH_MAX];
 	struct inode *ip;
 	int err;
 	if ((err = ustr(path, a[0], sizeof path)) < 0)
@@ -860,7 +860,7 @@ static long s_getmem(u16 *a)
 
 static long s_mount(u16 *a)
 {
-	char path[128], name[32];
+	char path[PATH_MAX], name[32];
 	struct inode *ip;
 	u16 rdev;
 	int err;
@@ -960,7 +960,7 @@ static long s_getdf(u16 *a)
 
 static long s_modload(u16 *a)
 {
-	char path[128];
+	char path[PATH_MAX];
 	int err;
 	if (cur->euid)
 		return -EPERM;

@@ -329,13 +329,13 @@ static void progress(long bytes, time_t *last, int end)
 	}
 }
 
-/* The system cuts names to 14 characters: one file could take another's place. */
+/* The system cuts names to 14 characters (255 on an ext mount): one file
+ * could take another's place. */
 static int toolong(const char *p)
 {
-	const char *s = strrchr(p, '/');
-	if (strlen(s ? s + 1 : p) <= DIRSIZ)
+	if (namefits(p))
 		return 0;
-	bad(p, "too long for a name here (14 characters); give another: get remote local");
+	bad(p, "too long for a name here; give another: get remote local");
 	return 1;
 }
 
@@ -541,28 +541,27 @@ static int remote(const char *pat)
 
 static int local(const char *pat)
 {
-	struct dirent de;
-	char dir[120], nm[DIRSIZ + 1], path[140];
+	struct direct *de;
+	DIR *dp;
+	char dir[120], path[120 + NAME_MAX + 1];
 	const char *p = base(pat);
-	int fd, k = p - pat;
+	int k = p - pat;
 	if (!strpbrk(p, "*?"))
 		return keep(pat);
 	if (k >= (int)sizeof dir)
 		return bad(pat, "too long");
 	memcpy(dir, pat, k);
 	dir[k] = 0;
-	if ((fd = open(*dir ? dir : ".", O_RDONLY)) < 0)
+	if (!(dp = opendir(*dir ? dir : ".")))
 		return bad(*dir ? dir : ".", strerror(errno));
-	while (read(fd, &de, sizeof de) == sizeof de) {
-		memcpy(nm, de.d_name, DIRSIZ);
-		nm[DIRSIZ] = 0;
-		if (!de.d_ino || (nm[0] == '.' && *p != '.') || !match(p, nm))
+	while ((de = readdir(dp))) {
+		if ((de->d_name[0] == '.' && *p != '.') || !match(p, de->d_name))
 			continue;
-		sprintf(path, "%s%s", dir, nm);
+		sprintf(path, "%s%s", dir, de->d_name);
 		if (!isdir(path) && keep(path) < 0)
 			break;
 	}
-	close(fd);
+	closedir(dp);
 	return 0;
 }
 

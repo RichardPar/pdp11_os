@@ -149,8 +149,8 @@ static void one(char *name)
 			}
 			strcat(b, ".gz");
 		}
-		if (strlen(b) > DIRSIZ) {	/* it would be cut, perhaps to this file */
-			oops(b, "longer than the 14 characters a name can have: use -c");
+		if (!namefits(to)) {	/* it would be cut, perhaps to this file */
+			oops(b, "longer than the 14 characters a name can have here: use -c");
 			goto out;
 		}
 		if (stat(to, &o) >= 0 && o.st_dev == st.st_dev && o.st_ino == st.st_ino) {

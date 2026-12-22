@@ -762,7 +762,7 @@ struct inode *cross(struct inode *ip)
  */
 static struct inode *walk(const char *p, char *name, int *err)
 {
-	char c[DIRSIZ + 1];
+	char c[NAME_MAX + 1];	/* cut to DIRSIZ in this system's own directories */
 	struct inode *ip, *np;
 	u16 ino;
 	int i;
@@ -788,7 +788,7 @@ static struct inode *walk(const char *p, char *name, int *err)
 			return ip;
 		}
 		for (i = 0; *p && *p != '/'; p++)
-			if (i < DIRSIZ)
+			if (i < NAME_MAX)
 				c[i++] = *p;
 		c[i] = 0;
 		while (*p == '/')

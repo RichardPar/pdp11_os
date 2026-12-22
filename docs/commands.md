@@ -157,8 +157,9 @@ end of a pipeline.
 
 ## Archives
 
-Names on this system have at most 14 characters, and a longer one is cut. These
-programs will not let two files become one that way: the second is reported and
+Names on this system have at most 14 characters, and a longer one is cut (an
+ext mount holds 255, and cuts nothing). These programs will not let two files
+become one that way: the second is reported and
 left out. Nothing is ever extracted outside the current directory (a leading `/`
 is dropped, and a name with `..` refused), and there are no symbolic links.
 Files get back their modes and times.
@@ -191,8 +192,8 @@ Compress each file to `file.gz`, or expand `file.gz` to `file` (and `file.tgz` t
 standard output. `-c` writes to standard output and keeps the file, `-k` keeps it,
 `-f` replaces without asking, `-t` only tests, `-v` reports the sizes, `-n` leaves
 out the name and time, `-d` expands. `-1` is the quickest, `-9` the smallest; `-6`
-is usual. `gzip` refuses a file whose name with `.gz` would be over 14 characters:
-use `gzip -c file > short.gz`.
+is usual. `gzip` refuses a file whose name with `.gz` would be over 14 characters
+(except on an ext mount): use `gzip -c file > short.gz`.
 
 ### zip, unzip
 `zip [-jqr] [-0 to -9] archive file...`, `zip -d archive member...`
@@ -545,8 +546,11 @@ by that process, in its own memory:
   refused, as is anything past 2^32 blocks. A journal is not replayed: one
   not unmounted cleanly elsewhere is mounted with a warning, and may lack
   what was written last.
-- Names longer than 14 characters are shortened, keeping the extension, with
-  `~` and three characters made from the whole name (`a very~ji1.txt`).
+- Names are whole, up to 255 characters, for every program that reads
+  directories (`ls`, `find`, the shell's `*` and Tab, `xfilemanager`,
+  `ftpd`, `httpd`, the archivers). A path can have 511 characters.
+  `fald` leaves out names over 14 characters, and `xfilemanager` shows the
+  first 13 of one, then `>`.
 - A symbolic link reads as a small file holding where it points. Devices,
   fifos and sockets are not shown, and none can be made. Set-user-ID bits
   are not shown. Creating a file where it cannot be written says "disk full".
@@ -714,7 +718,7 @@ A data connection is made only to or from the caller's own address. If `ftpd` is
 NAT, `-P 2100-2103` keeps the ports of passive ones in that range, to be let through too. Each caller
 takes two of the system's 16 sockets while a file is moving; one who says nothing for 15 minutes is
 cut off. A name longer than 14 characters is refused, as the system would cut it short and could
-replace another file. `-f` stays in the foreground and logs each command.
+replace another file; on an ext mount, one of up to 255 is taken. `-f` stays in the foreground and logs each command.
 
 ### ftp
 `ftp [-Ainv] [host [port]]`

@@ -62,8 +62,9 @@ static void list(void)
 /* One above every uid in use, by an account or by a directory in /home. */
 static unsigned newuid(void)
 {
-	char l[200], path[32], *f[7];
-	struct dirent de;
+	char l[200], path[6 + NAME_MAX + 1], *f[7];
+	struct direct *de;
+	DIR *d;
 	struct stat st;
 	unsigned max = 99, u;
 	int fd = open(PW, O_RDONLY);
@@ -75,17 +76,14 @@ static unsigned newuid(void)
 			max = u;
 	}
 	close(fd);
-	if ((fd = open("/home", O_RDONLY)) >= 0) {
-		while (read(fd, &de, sizeof de) == sizeof de) {
-			if (!de.d_ino)
-				continue;
+	if ((d = opendir("/home"))) {
+		while ((de = readdir(d))) {
 			strcpy(path, "/home/");
-			strncpy(path + 6, de.d_name, DIRSIZ);
-			path[6 + DIRSIZ] = 0;
+			strcpy(path + 6, de->d_name);
 			if (stat(path, &st) == 0 && st.st_uid > max)
 				max = st.st_uid;
 		}
-		close(fd);
+		closedir(d);
 	}
 	if (max >= 60000u)
 		die("add", "no free uid");
@@ -157,26 +155,26 @@ static void add(int argc, char **argv)
 static int rmtree(char *path, unsigned max)
 {
 	struct stat st;
-	struct dirent de;
-	int fd, n = strlen(path), found;
+	struct direct *de;
+	DIR *d;
+	int n = strlen(path), found;
 
 	if (stat(path, &st) < 0)
 		return -1;
 	if ((st.st_mode & S_IFMT) != S_IFDIR)
 		return unlink(path);
 	do {
-		if ((fd = open(path, O_RDONLY)) < 0)
+		if (!(d = opendir(path)))
 			return -1;
 		found = 0;
-		while (!found && read(fd, &de, sizeof de) == sizeof de)
-			found = de.d_ino && strncmp(de.d_name, ".", DIRSIZ) && strncmp(de.d_name, "..", DIRSIZ);
-		close(fd);
+		while (!found && (de = readdir(d)))
+			found = strcmp(de->d_name, ".") && strcmp(de->d_name, "..");
+		closedir(d);
 		if (found) {
-			if (n + DIRSIZ + 2u > max)
+			if (n + de->d_namlen + 2u > max)
 				return -1;
 			path[n] = '/';
-			memcpy(path + n + 1, de.d_name, DIRSIZ);
-			path[n + 1 + DIRSIZ] = 0;
+			strcpy(path + n + 1, de->d_name);
 			if (rmtree(path, max) < 0)
 				return -1;	/* path names the culprit */
 			path[n] = 0;

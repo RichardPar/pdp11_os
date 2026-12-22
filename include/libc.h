@@ -59,6 +59,16 @@ long fsend(int fd);		/* block after the native filesystem's room: partition 1's 
 char *diskname(unsigned minor, char *buf);	/* rl0-3, rk0-7, rp0-7, tu0-1 */
 int putline(int fd, const char *);	/* adds \n; -1 unless all written */
 
+/* Directories by name, whatever holds them (lib/libc/dir.c) */
+struct direct { unsigned d_ino, d_namlen; char d_name[NAME_MAX + 1]; };
+typedef struct { int fd, n, i; char first, lng; struct direct e; char b[272]; } DIR;	/* b: 17 entries, or a long one */
+DIR *opendir(const char *);
+struct direct *readdir(DIR *);
+void rewinddir(DIR *);
+int closedir(DIR *);
+int namemax(const char *dir);	/* DIRSIZ, or NAME_MAX on an ext mount */
+int namefits(const char *path);	/* its last part not cut by its directory */
+
 struct passwd { char name[16], home[40], shell[40]; unsigned uid, gid; };
 int getpwnam(const char *, struct passwd *), getpwuid(unsigned, struct passwd *);
 void pwhash(char *out, const char *salt, const char *pw);

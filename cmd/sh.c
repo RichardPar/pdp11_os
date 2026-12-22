@@ -118,9 +118,10 @@ static int noglob;			/* keep the word whole, marks and all */
 
 static int glob(char *w)
 {
-	char dir[64], name[DIRSIZ + 1], *base = w, *p;
-	struct dirent de;
-	int fd, first = ntok, i, j, wild = 0;
+	char dir[PATH_MAX], *base = w, *p;
+	struct direct *de;
+	DIR *dp;
+	int first = ntok, i, j, wild = 0;
 
 	if (noglob)
 		return addtok(w, "", 1);
@@ -133,18 +134,16 @@ static int glob(char *w)
 	if (wild && base - w < (int)sizeof dir) {
 		memcpy(dir, w, base - w);
 		dir[base - w] = 0;
-		if ((fd = open(*dir ? dir : ".", O_RDONLY)) >= 0) {
-			while (read(fd, &de, sizeof de) == sizeof de) {
-				if (!de.d_ino || (de.d_name[0] == '.' && *base != '.'))
+		if ((dp = opendir(*dir ? dir : "."))) {
+			while ((de = readdir(dp))) {
+				if (de->d_name[0] == '.' && *base != '.')
 					continue;
-				memcpy(name, de.d_name, DIRSIZ);
-				name[DIRSIZ] = 0;
-				if (match(base, name) && addtok(dir, name, 1) < 0) {
-					close(fd);
+				if (match(base, de->d_name) && addtok(dir, de->d_name, 1) < 0) {
+					closedir(dp);
 					return -1;
 				}
 			}
-			close(fd);
+			closedir(dp);
 		}
 		for (i = first + 1; i < ntok; i++)	/* sort */
 			for (j = i; j > first && strcmp(tok[j - 1], tok[j]) > 0; j--) {
@@ -1279,18 +1278,18 @@ static void insert(char *b, int *len, int *at, int max, const char *t, int n)
 /* ---- Tab: complete the word before the cursor ---- */
 
 #define NCAND 64
-static char cand[NCAND][DIRSIZ + 1];
-static int ncand;
+static char *cand[NCAND], cpool[1536];	/* the names, one after another */
+static int ncand, cused;
 
 static void addcand(const char *name, int n)
 {
-	int i;
+	int i, l = strlen(name) + 1;
 	for (i = 0; i < ncand; i++)
 		if (!strcmp(cand[i], name))
 			return;
-	if (ncand < NCAND) {
-		strncpy(cand[ncand], name, DIRSIZ);
-		cand[ncand++][DIRSIZ] = 0;
+	if (ncand < NCAND && cused + l <= (int)sizeof cpool) {
+		cand[ncand++] = strcpy(cpool + cused, name);
+		cused += l;
 	}
 	(void)n;
 }
@@ -1298,27 +1297,24 @@ static void addcand(const char *name, int n)
 /* Names in directory d starting with the n characters of w. */
 static void fromdir(const char *d, const char *w, int n)
 {
-	struct dirent de;
-	char name[DIRSIZ + 1];
-	int fd = open(*d ? d : ".", O_RDONLY);
-	if (fd < 0)
+	struct direct *de;
+	char *name;
+	DIR *dp = opendir(*d ? d : ".");
+	if (!dp)
 		return;
-	while (read(fd, &de, sizeof de) == sizeof de) {
-		if (!de.d_ino)
-			continue;
-		memcpy(name, de.d_name, DIRSIZ);
-		name[DIRSIZ] = 0;
+	while ((de = readdir(dp))) {
+		name = de->d_name;
 		if ((name[0] == '.' && (!n || w[0] != '.')) || !strcmp(name, ".") || !strcmp(name, ".."))
 			continue;
 		if (!strncmp(name, w, n))
 			addcand(name, n);
 	}
-	close(fd);
+	closedir(dp);
 }
 
 static int isdir(const char *dir, int dn, const char *name)
 {
-	char p[128];
+	char p[PATH_MAX];
 	struct stat st;
 	if (dn + strlen(name) + 2 > sizeof p)
 		return 0;
@@ -1334,7 +1330,7 @@ __attribute__((noinline)) static void complete(const char *pr, char *b, int *len
 {
 	static const char *const bi[] = { "break", "cd", "continue", "exec", "exit",
 		"export", "false", "read", "set", "shift", "true", "umask", "unset", "wait", 0 };
-	char dir[128];
+	char dir[PATH_MAX], *t;
 	const char *w, *d, *p;
 	int ws = *at, i, k, n, dn = 0, cmd, col;
 
@@ -1345,7 +1341,7 @@ __attribute__((noinline)) static void complete(const char *pr, char *b, int *len
 	cmd = i == 0 || strchr(";|&(`", b[i - 1]);
 	w = b + ws;
 	n = *at - ws;
-	ncand = 0;
+	ncand = cused = 0;
 	for (i = n; i > 0 && w[i - 1] != '/'; i--)
 		;
 	if (i) {			/* a directory part: w[0..i) */
@@ -1400,9 +1396,9 @@ __attribute__((noinline)) static void complete(const char *pr, char *b, int *len
 		return;
 	for (i = 1; i < ncand; i++)	/* in order: insertion sort */
 		for (k = i; k > 0 && strcmp(cand[k - 1], cand[k]) > 0; k--) {
-			memcpy(dir, cand[k], DIRSIZ + 1);
-			memcpy(cand[k], cand[k - 1], DIRSIZ + 1);
-			memcpy(cand[k - 1], dir, DIRSIZ + 1);
+			t = cand[k];
+			cand[k] = cand[k - 1];
+			cand[k - 1] = t;
 		}
 	for (i = col = 0; i < ncand; i++)	/* list them in columns, as ls does */
 		if ((k = strlen(cand[i])) > col)
@@ -1415,7 +1411,8 @@ __attribute__((noinline)) static void complete(const char *pr, char *b, int *len
 		for (k = i; k < ncand; k += n) {
 			out(cand[k], strlen(cand[k]));
 			if (k + n < ncand)
-				out("                ", col - strlen(cand[k]));
+				for (ws = strlen(cand[k]); ws < col; ws++)
+					out(" ", 1);
 		}
 	}
 	out("\r\n", 2);

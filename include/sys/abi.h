@@ -81,8 +81,10 @@ struct stat {
 	u16 st_dev;	/* disk: 0 rp0, 1-4 rl0-rl3 */
 };
 
-#define DIRSIZ 14
+#define DIRSIZ 14	/* a name in this system's own filesystem */
 struct dirent { u16 d_ino; char d_name[DIRSIZ]; };
+#define NAME_MAX 255	/* a name anywhere: a remote mount's may be longer than DIRSIZ */
+#define PATH_MAX 512	/* with its 0 */
 
 /* gtty/stty flags */
 #define T_ECHO 1

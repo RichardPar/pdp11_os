@@ -493,7 +493,7 @@ static int hashbang(struct inode *ip, char *line, char **av)
  */
 int exec(struct frame *f, u16 upath, u16 uargv, u16 uenvp)
 {
-	char path[128], line[64], *extra[3];
+	char path[PATH_MAX], line[64], *extra[3];
 	int nextra = 0, skip = 0, n;
 	u16 hdr[8], argc, i, sp, va, need, strs, uv, slot, dsz, sclick = 0, dclick = 0;
 	u32 sz, spa;

@@ -104,6 +104,7 @@ if '--part' in sys.argv:      # the root disk divided: 10 MB for the system, ext
     open(f'{tree}/hello.txt', 'w').write('hello from ext3\n')
     open(f'{tree}/a very long file name.txt', 'w').write('long one\n')
     open(f'{tree}/a very long file name.c', 'w').write('long two\n')
+    open(f'{tree}/{"n" * 196}.txt', 'w').write('two hundred\n')     # the longest a line here takes
     open(f'{tree}/sub/nested.txt', 'w').write('nested\n')
     rnd = random.Random(7)
     bigdata = bytes(rnd.getrandbits(8) for _ in range(300000))   # double indirect, 1 KB blocks
@@ -2045,12 +2046,16 @@ def parttest():
     con.cmd('mkdir /mnt; mount /dev/rootp2 /mnt; mount', r'/dev/rootp2 on /mnt')
     out = con.cmd('ls /mnt')
     names = [n.strip() for n in out.splitlines()]
-    check('ls shows the ext3 files, long names shortened, the fifo hidden',
-          {'hello.txt', 'big.bin', 'sub', 'link', 'lost+found'} <= set(names) and 'fifo' not in names and
-          sum(1 for n in names if re.fullmatch(r'a very~\w{3}\.txt', n)) == 1 and
-          sum(1 for n in names if re.fullmatch(r'a very l~\w{3}\.c', n)) == 1, out)
+    check('ls shows the ext3 files, long names whole, the fifo hidden',
+          {'hello.txt', 'big.bin', 'sub', 'link', 'lost+found', 'a very long file name.txt',
+           'a very long file name.c', 'n' * 196 + '.txt'} <= set(names) and 'fifo' not in names, out)
     con.cmd('cat /mnt/hello.txt /mnt/sub/nested.txt /mnt/link; echo', r'^hello from ext3\r*\nnested\r*\nhello\.txt\r*\n$')
-    con.cmd('cat "/mnt/$(ls /mnt | grep txt$ | grep very)"', r'^long one')
+    con.cmd('cat "/mnt/a very long file name.txt" "/mnt/a very long file name.c"', r'^long one\r*\nlong two')
+    con.cmd('cat /mnt/nnnn*; cp /mnt/nnnn* "$(echo /mnt/nnnn*).copy"; find /mnt -name "*.copy"',
+            r'^two hundred\r*\n/mnt/n{196}\.txt\.copy\r*\n$')
+    con.cmd('mkdir /mnt/r /mnt/r/s; cp /mnt/nnnn*.txt /mnt/r/s; cp /mnt/a* /mnt/r; rm -r /mnt/r; ls /mnt | grep -c "^r$"', r'^0')
+    con.cmd('cd /mnt/sub; mkdir "a directory of a long name"; cd a*; pwd; cd /', r'^/mnt/sub/a directory of a long name\r*\n')
+    con.cmd('echo x > /tmp/abcdefghijklmnopq; ls /tmp | grep abcdef; rm /tmp/abcdefghijklmn', r'^abcdefghijklmn\r*\n$')
     con.cmd('wc -c /mnt/big.bin', r'300000')
     con.cmd('cp /mnt/big.bin /big.bin', r'^$', 120)
     con.cmd('cd /mnt/sub; pwd; cd /', r'^/mnt/sub')
@@ -2086,7 +2091,9 @@ def parttest():
         return subprocess.run(['/usr/sbin/debugfs', '-R', cmd, p2], capture_output=True).stdout
     check('Linux reads what was written', ext('cat /keep/sub/kept.bin') == bigdata and
           ext('cat /hello.txt') == b'hello from ext3\nmore\n' and ext('cat /new2') == b'trunc\n' and
-          b'new.txt' not in ext('ls /') and b'link' not in ext('ls /'), ext('ls -l /'))
+          b'new.txt' not in ext('ls /') and b'link' not in ext('ls /') and
+          ext(f'cat /{"n" * 196}.txt.copy') == b'two hundred\n' and b'a directory of a long name' in ext('ls /sub'),
+          ext('ls -l /'))
     sys.path.insert(0, 'tools')
     import upgrade
     got = upgrade.Image(disk).files['/big.bin'][5]

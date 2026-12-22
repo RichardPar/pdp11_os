@@ -24,9 +24,9 @@
  * checked; inline data, encryption and meta_bg are refused, and so is a
  * block past 2^32.  A journal is not replayed: a filesystem not unmounted
  * cleanly elsewhere is mounted with a warning, and may lack what was
- * written last.  Names longer than 14 characters are shortened, keeping
- * the extension, with ~ and three characters made from the whole name.
- * Symbolic links read as small files holding where they point; devices,
+ * written last.  Names are whole, to 255 characters: the kernel sends a
+ * name after its request, and a listing is in the long form readdir()
+ * knows (lib/libc/dir.c).  Symbolic links read as small files holding where they point; devices,
  * fifos and sockets are not shown, nor can they be made.  Set-user-ID bits
  * are not shown.  Inode numbers past 64511 are given numbers of their own
  * while there is room for them (1024).
@@ -605,33 +605,6 @@ static u16 mode(struct ino *ip)
 	       t == 0xa000 ? S_IFREG | 0444 : S_IFREG | (ip->mode & 01777);
 }
 
-/* The name shown for an ext one of n bytes. */
-static void shorten(const u8 *name, u16 n, char *out)
-{
-	static const char d36[] = "0123456789abcdefghijklmnopqrstuvwxyz";
-	u16 h = 5381, i, e = 0, keep;
-	if (n <= DIRSIZ) {
-		memcpy(out, name, n);
-		out[n] = 0;
-		return;
-	}
-	for (i = 0; i < n; i++)
-		h = (h << 5) + h + name[i];
-	for (i = n - 1; i > 0 && n - i <= 5; i--)
-		if (name[i] == '.') {
-			e = n - i;
-			break;
-		}
-	keep = DIRSIZ - 4 - e;
-	memcpy(out, name, keep);
-	out[keep] = '~';
-	out[keep + 1] = d36[h % 36];
-	out[keep + 2] = d36[h / 36 % 36];
-	out[keep + 3] = d36[h / 1296 % 36];
-	memcpy(out + keep + 4, name + n - e, e);
-	out[DIRSIZ] = 0;
-}
-
 /* The entry of directory dp at byte *pos (moved on past it), in the cache,
  * and its disk block; 0 at the end. */
 static u8 *dent(struct ino *dp, u32 *pos, u32 *blk)
@@ -657,7 +630,7 @@ static u8 *dent(struct ino *dp, u32 *pos, u32 *blk)
 }
 
 /* The next entry of directory dp from byte *pos on that is shown: its
- * handle (and name), or 0 at the end. */
+ * handle (and its name, with a 0), or 0 at the end. */
 static u16 dnext(struct ino *dp, u32 *pos, char *name)
 {
 	u8 *p;
@@ -667,7 +640,8 @@ static u16 dnext(struct ino *dp, u32 *pos, char *name)
 		e = g32(p);
 		if (!e || e > ninodes || (incompat & I_FILETYPE && p[7] > 2 && p[7] != 7))
 			continue;
-		shorten(p + 8, p[6], name);	/* before handle(): p may go */
+		memcpy(name, p + 8, p[6]);	/* before handle(): p may go */
+		name[p[6]] = 0;
 		if (!(h = handle(e)))
 			continue;
 		return h;
@@ -678,12 +652,12 @@ static u16 dnext(struct ino *dp, u32 *pos, char *name)
 /* Where a listing left off, to go on from there. */
 static u32 ldir, loff, lpos;
 
-/* The inode of name in dp (as shown here); 0 if none.  *at: where its entry
- * starts, *prev: the one before it in its block, or ~0. */
+/* The inode of name in dp; 0 if none.  *at: where its entry starts,
+ * *prev: the one before it in its block, or ~0. */
 static u32 dfind(struct ino *dp, const char *name, u32 *at, u32 *prev)
 {
-	char s[DIRSIZ + 1];
 	u32 pos = 0, here, b, last = ~0UL;
+	u16 n = strlen(name);
 	u8 *p;
 	for (;;) {
 		here = pos;
@@ -691,12 +665,9 @@ static u32 dfind(struct ino *dp, const char *name, u32 *at, u32 *prev)
 			return 0;
 		if (!(here & (bs - 1)))
 			last = ~0UL;
-		if (g32(p)) {
-			shorten(p + 8, p[6], s);
-			if (!strcmp(s, name)) {
-				*at = here, *prev = last;
-				return g32(p);
-			}
+		if (g32(p) && p[6] == n && !memcmp(p + 8, name, n)) {
+			*at = here, *prev = last;
+			return g32(p);
 		}
 		last = here;
 	}
@@ -931,15 +902,32 @@ static int runlink(struct rfsmsg *q, const char *nm)
 	return 0;
 }
 
-/* Answer q into r, with data after it; the length of the data. */
-static int answer(struct rfsmsg *q, struct rfsmsg *r, u8 *rd)
+/* One entry of a listing (see readdir), at p; its length. */
+static u16 lent(u8 *p, u16 h, const char *name)
+{
+	u16 n = strlen(name);
+	p16(p, h);
+	p[2] = n;
+	memcpy(p + 3, name, n);
+	return (3 + n + 1) & ~1;
+}
+#define LHEAD 16		/* the listing's first: a struct dirent, inode 0, "\377L" */
+
+/* Answer q, with nd bytes of data after it, into r, with data after it;
+ * the length of the data. */
+static int answer(struct rfsmsg *q, u16 nd, struct rfsmsg *r, u8 *rd)
 {
 	struct ino *ip;
-	char nm[DIRSIZ + 1], s[DIRSIZ + 1];
-	u32 pos, at, e;
+	static char nm[NAME_MAX + 1], s[NAME_MAX + 1];
+	u32 pos, at, e, was;
 	u16 h, k, o, c;
-	memcpy(nm, q->name, DIRSIZ);
-	nm[DIRSIZ] = 0;
+	if (q->op != RFS_WRITE && nd && nd <= NAME_MAX) {	/* the whole name */
+		memcpy(nm, q + 1, nd);
+		nm[nd] = 0;
+	} else {
+		memcpy(nm, q->name, DIRSIZ);
+		nm[DIRSIZ] = 0;
+	}
 	switch (q->op) {
 	case RFS_GETATTR:
 		attrs(iget(inum(q->ino)), r);
@@ -957,21 +945,31 @@ static int answer(struct rfsmsg *q, struct rfsmsg *r, u8 *rd)
 	case RFS_READ:
 		e = inum(q->ino);
 		ip = iget(e);
-		if ((ip->mode & 0xf000) == 0x4000) {	/* a listing: struct dirents */
-			struct dirent de;
-			if (ldir == e && loff == q->off)
+		if ((ip->mode & 0xf000) == 0x4000) {	/* a listing, the long form */
+			k = 0;
+			pos = 0;
+			if (!q->off) {
+				if (q->n < LHEAD)
+					REFUSE(EINVAL);
+				memset(rd, 0, LHEAD);
+				rd[2] = 0377, rd[3] = 'L';
+				k = at = LHEAD;
+			} else if (ldir == e && loff == q->off)
 				pos = lpos, at = q->off;
 			else
-				for (pos = at = 0; at < q->off && dnext(ip, &pos, s); at += sizeof de)
+				for (at = LHEAD; at < q->off && (h = dnext(ip, &pos, s)); at += (3 + strlen(s) + 1) & ~1)
 					;
-			for (k = 0; k + sizeof de <= q->n; k += sizeof de) {
-				memset(&de, 0, sizeof de);
-				if (!(de.d_ino = dnext(iget(e), &pos, s)))
+			for (;;) {
+				was = pos;
+				if (!(h = dnext(iget(e), &pos, s)))
 					break;
-				memcpy(de.d_name, s, DIRSIZ);
-				memcpy(rd + k, &de, sizeof de);
+				if (k + ((3 + strlen(s) + 1) & ~1) > q->n) {
+					pos = was;	/* the next time */
+					break;
+				}
+				k += lent(rd + k, h, s);
 			}
-			ldir = e, loff = at + k, lpos = pos;
+			ldir = e, loff = q->off + k, lpos = pos;
 			r->n = k;
 			r->size = iget(e)->size;
 			return k;
@@ -1023,12 +1021,13 @@ static int answer(struct rfsmsg *q, struct rfsmsg *r, u8 *rd)
 static void serve(void)
 {
 	struct rfsmsg *q = (struct rfsmsg *)buf, *r = (struct rfsmsg *)rep;
-	int k;
+	static int k, n;
 	for (;;) {
-		if (read(ch, buf, sizeof buf) <= 0)
+		if ((n = read(ch, buf, sizeof buf)) < (int)sizeof *q)
 			return;		/* unmounted */
 		if (trace)
-			fprintf(stderr, "request %d on %u, %.14s\n", q->op, q->ino, q->name);
+			fprintf(stderr, "request %d on %u, %.*s\n", q->op, q->ino,
+				q->op == RFS_WRITE ? 0 : n - (int)sizeof *q, (char *)(q + 1));
 		*r = *q;
 		r->err = r->n = 0;
 		if (setjmp(failed)) {
@@ -1038,7 +1037,7 @@ static void serve(void)
 			if (trace)
 				fprintf(stderr, "request %d on %u: error %d\n", q->op, q->ino, failerr);
 		} else
-			k = answer(q, r, rep + sizeof *r);
+			k = answer(q, n - sizeof *q, r, rep + sizeof *r);
 		if (sbdirty && !setjmp(failed))
 			sbput();
 		write(ch, rep, sizeof *r + k);
