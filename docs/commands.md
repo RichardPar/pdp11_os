@@ -533,17 +533,20 @@ partition such as `/dev/rootp2`, is served by `/lib/extmount` until it is
 unmounted. The kernel keeps only its own filesystem; the ext one is handled
 by that process, in its own memory:
 
-- ext2, and ext3 with nothing in its journal, can be written: files made,
-  written, truncated, linked and removed, directories made and removed,
-  modes, owners and times. As with an ext2 driver, the journal is not
+- ext2, ext3 and ext4 can be written: files made, written, truncated,
+  linked and removed, directories made and removed, modes, owners and
+  times. ext4 as `mke2fs` makes it: extents, 64-bit descriptors, flex_bg,
+  and metadata checksums, made right on everything written. A directory's
+  htree index is dropped when a name is added (Linux reads it without one;
+  `e2fsck -D` makes it again). As with an ext2 driver, the journal is not
   written. While mounted it is marked not clean; `umount` marks it clean.
 - It is mounted read-only, saying why, with `-r` (or `-o ro` in
-  `/etc/mounts`), on a write-protected pack, for ext4, for metadata
-  checksums, for a journal that cannot be replayed, and for a filesystem not
-  unmounted cleanly or with errors (`e2fsck` it on Linux first).
-- ext4 as `mke2fs` makes it is read: extents, 64-bit descriptors, flex_bg;
-  its checksums are not checked. Inline data, encryption and meta_bg are
-  refused, as is anything past 2^32 blocks.
+  `/etc/mounts`), on a write-protected pack, for features not written here
+  (bigalloc, quotas, MMP, inline data), for a journal that cannot be
+  replayed, and for a filesystem not unmounted cleanly or with errors
+  (`e2fsck` it on Linux first).
+- Checksums are not checked when reading. Inline data, encryption and
+  meta_bg are refused, as is anything past 2^32 blocks.
 - A filesystem whose system stopped without unmounting it has transactions
   left in its journal: they are replayed at mount, as Linux does
   ("journal replayed, 3 blocks"), ext3 or ext4, its checksums kept right.

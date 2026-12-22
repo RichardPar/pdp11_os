@@ -122,7 +122,8 @@ if '--part' in sys.argv:      # the root disk divided: 10 MB for the system, ext
     open(f'{tree}/big.bin', 'wb').write(bigdata)
     os.symlink('hello.txt', f'{tree}/link')
     os.mkfifo(f'{tree}/fifo')
-    subprocess.run([sys.executable, 'tools/part.py', disk, '10', '--ext3', tree], check=True, capture_output=True)
+    subprocess.run([sys.executable, 'tools/part.py', disk, '10', '--ext4' if '--p2ext4' in sys.argv else '--ext3', tree],
+                   check=True, capture_output=True)    # --p2ext4: for --speed, ext4 there too
     e4 = f'{tmp}/e4'                      # ext4 as mke2fs makes it: extents, 64-bit, checksums
     os.makedirs(e4)
     open(f'{e4}/hello.txt', 'w').write('hello from ext4\n')
@@ -135,10 +136,27 @@ if '--part' in sys.argv:      # the root disk divided: 10 MB for the system, ext
             f.seek(i * 4096)
             f.write(piece)
     fragdata = bytes(fragdata)
-    for n, opts in ((0, ['-d', e4]), (1, ['-O', 'inline_data'])):
+    os.makedirs(f'{e4}/many')
+    for i in range(120):                                          # a directory of 4 blocks, indexed below
+        open(f'{e4}/many/name{i}', 'w').write(f'file {i}\n')
+    # The RA82: ext4 of 1 KB blocks, 75 groups of 16 inodes each, so that
+    # what is made here goes in groups mke2fs left with no bitmaps yet.
+    with open(f'{tmp}/ra0.img', 'wb') as f:
+        f.truncate(1216665 * 512)
+    subprocess.run(['/usr/sbin/mke2fs', '-q', '-F', '-t', 'ext4', '-b', '1024', '-N', '1200', '-d', e4, f'{tmp}/ra0.img'], check=True)
+    subprocess.run(['/usr/sbin/e2fsck', '-fyD', f'{tmp}/ra0.img'], capture_output=True)    # many/ gets an htree
+    def uninit(img):
+        """The groups whose bitmaps mke2fs left to be made, and which."""
+        out = subprocess.run(['/usr/sbin/dumpe2fs', img], capture_output=True, text=True).stdout
+        return {int(g): f for g, f in re.findall(r'^Group (\d+):.*\[([^]]*)\]', out, re.M)}
+    uninit_before = uninit(f'{tmp}/ra0.img')
+    e4small = f'{tmp}/e4s'
+    os.makedirs(e4small)
+    open(f'{e4small}/hello.txt', 'w').write('hello from 4 KB blocks\n')
+    for n, opts in ((0, ['-b', '4096', '-d', e4small]), (1, ['-b', '1024', '-O', 'inline_data'])):
         with open(f'{tmp}/rl{n}.img', 'wb') as f:
             f.truncate(10485760)
-        subprocess.run(['/usr/sbin/mke2fs', '-q', '-F', '-t', 'ext4', '-b', '1024', *opts, f'{tmp}/rl{n}.img', '10000'], check=True)
+        subprocess.run(['/usr/sbin/mke2fs', '-q', '-F', '-t', 'ext4', *opts, f'{tmp}/rl{n}.img', '10000' if n else '2500'], check=True)
     # Left as by a system that stopped: transactions in the journal, one of
     # them revoked and one not committed, and a file on the orphan list.
     def debugfs(img, *cmds):
@@ -166,10 +184,13 @@ if '--part' in sys.argv:      # the root disk divided: 10 MB for the system, ext
             j[0xfc:0x100] = struct.pack('>I', crc32c(0xffffffff, bytes(j[:0xfc]) + bytes(4) + bytes(j[0x100:])))
             f.seek(o)
             f.write(j)
-    journal_v3(f'{tmp}/rl0.img')
-    debugfs(f'{tmp}/rl0.img', 'jo', f'jw -b {bmap(f"{tmp}/rl0.img", "hello.txt")} {block("h4", b"HELLO FROM EXT4\n")}', 'jc')
+    ra0 = f'{tmp}/ra0.img'
+    journal_v3(ra0)
+    debugfs(ra0, 'jo', f'jw -b {bmap(ra0, "hello.txt")} {block("h4", b"HELLO FROM EXT4\n")}', 'jc',
+            'write /dev/null pre', 'fallocate pre 0 39')          # 40 blocks, unwritten
     ini = ini.replace('boot rp0', f'set rl enabled\nset rl0 rl02\nset rl1 rl02\nattach rl0 {tmp}/rl0.img\n'
-                                  f'attach rl1 {tmp}/rl1.img\nboot rp0')
+                                  f'attach rl1 {tmp}/rl1.img\nset rq enabled\nset rq uda50\nset rq0 ra82\n'
+                                  f'attach rq0 {ra0}\nboot rp0')
 if '--rh11' in sys.argv:      # an 11/84: Unibus, its RP06 behind an RH11
     ini = ini.replace('set cpu 11/70', 'set cpu 11/84')
 open(f'{tmp}/boot.ini', 'w').write(ini)
@@ -2073,6 +2094,50 @@ def telnat():
     rc, out = hostfsck(disk)
     check('fsck', rc == 0, out)
 
+def speedtest():
+    """--part --speed: the same work timed on this system's own filesystem
+    and on ext3, ext4 of 1 KB blocks and ext4 of 4 KB blocks, by extmount.
+    Seconds of the host's, less a command's own round trip."""
+    global sim
+    con = sim = Console()
+    con.login('root', 'root')
+    con.expect(rb'# $')
+    con.cmd('mkdir /mnt /e4 /e4k; mount /dev/rootp2 /mnt; mount /dev/ra0 /e4; mount /dev/rl0 /e4k; mount', r'rl0 on /e4k')
+    con.cmd('dd if=/dev/zero of=/m bs=1k count=1024', r'1024\+0')
+    def t(c, n=3):
+        best = None
+        for _ in range(n):
+            t0 = time.time()
+            con.cmd(c, None, 900)
+            d = time.time() - t0
+            best = d if best is None or d < best else best
+        return best
+    zero = t('true', 5)
+    rows = []
+    for name, d in (('native', '/tmp'), (('ext4' if '--p2ext4' in sys.argv else 'ext3') + ' 1K', '/mnt'),
+                    ('ext4 1K RA', '/e4'), ('ext4 4K', '/e4k')):
+        con.cmd(f'rm -f {d}/m; mkdir {d}/s', None)
+        r = {'write 1 MB': t(f'cp /m {d}/m', 1)}
+        r['rewrite 1 MB'] = t(f'cp /m {d}/m', 1)
+        r['read 1 MB'] = t(f'cat {d}/m > /dev/null', 2)
+        t0 = time.time()
+        con.cmd(f'for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; '
+                f'do echo $i > {d}/s/f$i; done', None, 900)
+        r['30 files made'] = time.time() - t0
+        r['ls -l of 30'] = t(f'ls -l {d}/s > /dev/null', 2)
+        t0 = time.time()
+        con.cmd(f'rm -r {d}/s {d}/m', None, 900)
+        r['30 removed'] = time.time() - t0
+        rows.append((name, {k: v - zero for k, v in r.items()}))
+    keys = list(rows[0][1])
+    print(f'info  one command\'s round trip: {zero:.2f} s')
+    print('info  ' + 'seconds'.ljust(14) + ''.join(n.rjust(11) for n, _ in rows))
+    for k in keys:
+        print('info  ' + k.ljust(14) + ''.join(f'{r[k]:11.2f}' for _, r in rows))
+    con.cmd('umount /mnt; umount /e4; umount /e4k', None)
+    con.send('halt\r')
+    con.expect(rb'system halted')
+
 def parttest():
     """A divided root disk: the system's filesystem stays in partition 1, and
     an ext3 one in partition 2 is mounted read-only through extmount."""
@@ -2112,10 +2177,26 @@ def parttest():
     con.cmd('chmod 600 /mnt/new2; ls -l /mnt/new2', r'-rw-------')
     con.cmd('rm /mnt/link; mkdir /mnt/keep /mnt/keep/sub; cp /big.bin /mnt/keep/sub/kept.bin', r'^$', 120)
     con.cmd('umount /mnt; mount', r'^(?!.*rootp2)')
-    con.cmd('mount /dev/rl0 /mnt; mount; cat /mnt/hello.txt', r'journal replayed, 1 block\b(?s:.*)read-only: ext4 is read-only here(?s:.*)/dev/rl0 on /mnt(?s:.*)HELLO FROM EXT4')
-    con.cmd('echo no > /mnt/x; rm /mnt/hello.txt', r'(?s)^/mnt/x: .*/mnt/hello\.txt: write protected')
+    # ext4 on the RA82: its journal replayed, then written
+    out = con.cmd('mount /dev/ra0 /mnt; mount; cat /mnt/hello.txt')
+    check('ext4: the journal replayed, mounted to be written', re.search(r'journal replayed, 1 block\b(?s:.*)/dev/ra0 on /mnt'
+          r'(?s:.*)HELLO FROM EXT4', out) and 'read-only' not in out, out)
     con.cmd('wc -c /mnt/frag.bin /mnt/big.bin', r'816128(?s:.*)300000')
-    con.cmd('cp /mnt/frag.bin /frag.bin; cp /mnt/big.bin /big4.bin; umount /mnt', r'^$', 180)
+    con.cmd('cp /mnt/frag.bin /frag.bin; cp /mnt/big.bin /big4.bin', r'^$', 180)
+    con.cmd('echo new > /mnt/new.txt; cp /big.bin /mnt/big2; mkdir /mnt/w; cat /mnt/new.txt; wc -c /mnt/big2',
+            r'^new\r*\n(?s:.*)300000 /mnt/big2', 180)
+    con.cmd('for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do echo $i > /mnt/w/f$i; done; cat /mnt/w/f20',
+            r'^20\r*\n$', 120)              # past the groups mke2fs made: theirs made here
+    con.cmd('s=0; while test $s -lt 180; do echo x | dd of=/mnt/holes bs=1k seek=$s conv=notrunc; '
+            's=$(expr $s + 2); done; wc /mnt/holes', r'182274 /mnt/holes', 600)    # 90 extents: the tree grows, a leaf splits
+    con.cmd('cp /mnt/holes /mnt/gone; wc /mnt/gone; rm /mnt/gone; echo short > /mnt/big2; cat /mnt/big2',
+            r'182274(?s:.*)\nshort\r*\n$', 180)
+    con.cmd('echo added > /mnt/many/added; rm /mnt/many/name5; ls /mnt/many | wc', r'^ *120 ')
+    con.cmd('echo data >> /mnt/pre; echo mid | dd of=/mnt/pre bs=1k seek=10 conv=notrunc; wc /mnt/pre',
+            r'10244')                         # into what fallocate left unwritten
+    con.cmd('umount /mnt; mount /dev/rl0 /mnt; cp /big.bin /mnt/b; mkdir /mnt/d; echo x > /mnt/d/x; cat /mnt/hello.txt /mnt/d/x',
+            r'^hello from 4 KB blocks\r*\nx\r*\n$', 180)
+    con.cmd('cp /mnt/b /mnt/c; rm /mnt/b; wc -c /mnt/c; umount /mnt', r'300000', 180)
     con.cmd('mount /dev/rl1 /mnt', r'cannot read \(inline data')
     con.cmd('mount /dev/rootp3 /mnt', r'no such partition')
     con.send('halt\r')
@@ -2143,8 +2224,28 @@ def parttest():
     check('ext4: one extent and an extent tree read right',
           files['/big4.bin'][5] == bigdata and files['/frag.bin'][5] == fragdata,
           (len(files['/big4.bin'][5]), len(files['/frag.bin'][5])))
-    r = subprocess.run(['/usr/sbin/e2fsck', '-fn', f'{tmp}/rl0.img'], capture_output=True, text=True)
-    check('e2fsck: the ext4 pack clean, its journal replayed', r.returncode == 0, r.stdout + r.stderr)
+    for img in (ra0, f'{tmp}/rl0.img'):
+        r = subprocess.run(['/usr/sbin/e2fsck', '-fn', img], capture_output=True, text=True)
+        check(f'e2fsck: ext4 {os.path.basename(img)} clean after writing', r.returncode == 0, r.stdout + r.stderr)
+    def cat(img, f):
+        return subprocess.run(['/usr/sbin/debugfs', '-R', f'cat {f}', img], capture_output=True).stdout
+    holes = bytearray(178 * 1024 + 2)
+    for i in range(0, 180, 2):
+        holes[i * 1024:i * 1024 + 2] = b'x\n'
+    ex = subprocess.run(['/usr/sbin/debugfs', '-R', 'ex holes', ra0], capture_output=True, text=True).stdout
+    seen = {'holes': cat(ra0, '/holes') == bytes(holes), 'big2': cat(ra0, '/big2'), 'f20': cat(ra0, '/w/f20'),
+            'added': cat(ra0, '/many/added'), 'name5 gone': not re.search(r'\) name5 ', subprocess.run(['/usr/sbin/debugfs', '-R', 'ls /many', ra0],
+                                                                 capture_output=True, text=True).stdout),
+            'pre': cat(ra0, '/pre') == b'data\n'.ljust(10240, b'\0') + b'mid\n', 'pre is': cat(ra0, '/pre')[:8],
+            'gone': cat(ra0, '/gone'), 'c': cat(f'{tmp}/rl0.img', '/c') == bigdata}
+    check('Linux reads the ext4 written', seen['holes'] and seen['big2'] == b'short\n' and seen['f20'] == b'20\n' and
+          seen['added'] == b'added\n' and seen['name5 gone'] and seen['pre'] and seen['gone'] == b'' and seen['c'], seen)
+    after = uninit(ra0)
+    made = [g for g in after if 'INODE_UNINIT' in uninit_before[g] and 'INODE_UNINIT' not in after[g] and
+            'BLOCK_UNINIT' in uninit_before[g] and 'BLOCK_UNINIT' not in after[g]]
+    check('groups mke2fs left unmade, made here', made, (uninit_before.get(9), after.get(9)))
+    check('the 90 extents: a tree two levels deep, two leaves', len(re.findall(r'^ *1/ *1 ', ex, re.M)) == 90 and
+          len(re.findall(r'^ *0/ *1 ', ex, re.M)) >= 2, ex)
 
 def rptest():
     """RH70 units 1-7: big packs to mount, used at once."""
@@ -3738,7 +3839,7 @@ def bbstest():
 
 
 try:
-    nfstest() if '--nfs' in sys.argv else bbstest() if '--bbs' in sys.argv else dntest() if '--decnet' in sys.argv else webtest() if '--web' in sys.argv else ftptest() if '--ftp' in sys.argv else telnat() if '--telnet' in sys.argv else socktest() if '--sock' in sys.argv else arctest() if '--arc' in sys.argv else ratest() if '--ra' in sys.argv else parttest() if '--part' in sys.argv else rptest() if '--rp' in sys.argv else tcptest() if '--tcp' in sys.argv else iptest() if '--ip' in sys.argv else nettest() if '--net' in sys.argv else fscktest() if '--fsck' in sys.argv else texttools() if '--text' in sys.argv else script() if '--script' in sys.argv else tools() if '--tools' in sys.argv else rlboot3() if '--rlboot3' in sys.argv else badboot() if '--badboot' in sys.argv else rl() if '--rl' in sys.argv else upgrade() if '--upgrade' in sys.argv else serial() if kl or both else main()
+    nfstest() if '--nfs' in sys.argv else bbstest() if '--bbs' in sys.argv else dntest() if '--decnet' in sys.argv else webtest() if '--web' in sys.argv else ftptest() if '--ftp' in sys.argv else telnat() if '--telnet' in sys.argv else socktest() if '--sock' in sys.argv else arctest() if '--arc' in sys.argv else ratest() if '--ra' in sys.argv else speedtest() if '--speed' in sys.argv else parttest() if '--part' in sys.argv else rptest() if '--rp' in sys.argv else tcptest() if '--tcp' in sys.argv else iptest() if '--ip' in sys.argv else nettest() if '--net' in sys.argv else fscktest() if '--fsck' in sys.argv else texttools() if '--text' in sys.argv else script() if '--script' in sys.argv else tools() if '--tools' in sys.argv else rlboot3() if '--rlboot3' in sys.argv else badboot() if '--badboot' in sys.argv else rl() if '--rl' in sys.argv else upgrade() if '--upgrade' in sys.argv else serial() if kl or both else main()
     print(f'login test: all {passed} checks passed')
 except AssertionError as e:
     print('FAIL', e)
