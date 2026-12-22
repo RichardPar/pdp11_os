@@ -97,6 +97,24 @@ if '--grow' in sys.argv:      # the RA81-sized image on an RA92: init's resizefs
 if '--q22' in sys.argv:       # a Q-bus machine: no Unibus map, no size register, an RQDX3
     ini = ini.replace('set cpu 11/70', 'set cpu 11/73')
     ini = ini.replace('set rq uda50', 'set rq rqdx3')
+if '--part' in sys.argv:      # the root disk divided: 10 MB for the system, ext3 after; an ext4 RL02
+    import random
+    tree = f'{tmp}/tree'
+    os.makedirs(f'{tree}/sub')
+    open(f'{tree}/hello.txt', 'w').write('hello from ext3\n')
+    open(f'{tree}/a very long file name.txt', 'w').write('long one\n')
+    open(f'{tree}/a very long file name.c', 'w').write('long two\n')
+    open(f'{tree}/sub/nested.txt', 'w').write('nested\n')
+    rnd = random.Random(7)
+    bigdata = bytes(rnd.getrandbits(8) for _ in range(300000))   # double indirect, 1 KB blocks
+    open(f'{tree}/big.bin', 'wb').write(bigdata)
+    os.symlink('hello.txt', f'{tree}/link')
+    os.mkfifo(f'{tree}/fifo')
+    subprocess.run([sys.executable, 'tools/part.py', disk, '10', '--ext3', tree], check=True, capture_output=True)
+    with open(f'{tmp}/rl0.img', 'wb') as f:
+        f.truncate(10485760)
+    subprocess.run(['/usr/sbin/mke2fs', '-q', '-F', '-t', 'ext4', '-b', '1024', f'{tmp}/rl0.img', '10000'], check=True)
+    ini = ini.replace('boot rp0', f'set rl enabled\nset rl0 rl02\nattach rl0 {tmp}/rl0.img\nboot rp0')
 if '--rh11' in sys.argv:      # an 11/84: Unibus, its RP06 behind an RH11
     ini = ini.replace('set cpu 11/70', 'set cpu 11/84')
 open(f'{tmp}/boot.ini', 'w').write(ini)
@@ -2000,6 +2018,47 @@ def telnat():
     rc, out = hostfsck(disk)
     check('fsck', rc == 0, out)
 
+def parttest():
+    """A divided root disk: the system's filesystem stays in partition 1, and
+    an ext3 one in partition 2 is mounted read-only through extmount."""
+    global sim
+    con = sim = Console()
+    con.login('root', 'root')
+    con.expect(rb'# $')
+    con.cmd('df | head -2', r'rp0 +10112 ')               # resizefs at boot kept to partition 1
+    con.cmd('resizefs /dev/root', r'already fills the disk, 20224 blocks|busy')
+    con.cmd('part /dev/root', r'p1 +1 +20479 +9 +7f pdp11_os\r*\np2 +20480 +320190 +156 +83 Linux')
+    con.cmd('mkdir /mnt; mount /dev/rootp2 /mnt; mount', r'/dev/rootp2 on /mnt')
+    out = con.cmd('ls /mnt')
+    names = [n.strip() for n in out.splitlines()]
+    check('ls shows the ext3 files, long names shortened, the fifo hidden',
+          {'hello.txt', 'big.bin', 'sub', 'link', 'lost+found'} <= set(names) and 'fifo' not in names and
+          sum(1 for n in names if re.fullmatch(r'a very~\w{3}\.txt', n)) == 1 and
+          sum(1 for n in names if re.fullmatch(r'a very l~\w{3}\.c', n)) == 1, out)
+    con.cmd('cat /mnt/hello.txt /mnt/sub/nested.txt /mnt/link; echo', r'^hello from ext3\r*\nnested\r*\nhello\.txt\r*\n$')
+    con.cmd('cat "/mnt/$(ls /mnt | grep txt$ | grep very)"', r'^long one')
+    con.cmd('wc -c /mnt/big.bin', r'300000')
+    con.cmd('cp /mnt/big.bin /big.bin', r'^$', 120)
+    con.cmd('cd /mnt/sub; pwd; cd /', r'^/mnt/sub')
+    con.cmd('echo no >> /mnt/hello.txt; mkdir /mnt/d; rm /mnt/hello.txt; cat /mnt/hello.txt; ls /mnt | wc',
+            r'(?s)/mnt/d: .*/mnt/hello\.txt: write protected\r*\nhello from ext3\r*\n +7 ')
+    con.cmd('umount /mnt; mount', r'^(?!.*rootp2)')
+    con.cmd('mount /dev/rl0 /mnt', r'ext4 is not supported')
+    con.cmd('mount /dev/rootp3 /mnt', r'no such partition')
+    con.send('halt\r')
+    con.expect(rb'system halted')
+    time.sleep(0.5)
+    sim.p.kill()
+    sim.p.wait()
+    rc, out = hostfsck(disk)
+    check('fsck', rc == 0, out)
+    r = subprocess.run(['/usr/sbin/e2fsck', '-fn', f'{disk}?offset={20480 * 512}'], capture_output=True, text=True)
+    check('e2fsck: partition 2 untouched', r.returncode == 0, r.stdout + r.stderr)
+    sys.path.insert(0, 'tools')
+    import upgrade
+    got = upgrade.Image(disk).files['/big.bin'][5]
+    check('big.bin came across whole', got == bigdata, len(got))
+
 def rptest():
     """RH70 units 1-7: big packs to mount, used at once."""
     global sim
@@ -3592,7 +3651,7 @@ def bbstest():
 
 
 try:
-    nfstest() if '--nfs' in sys.argv else bbstest() if '--bbs' in sys.argv else dntest() if '--decnet' in sys.argv else webtest() if '--web' in sys.argv else ftptest() if '--ftp' in sys.argv else telnat() if '--telnet' in sys.argv else socktest() if '--sock' in sys.argv else arctest() if '--arc' in sys.argv else ratest() if '--ra' in sys.argv else rptest() if '--rp' in sys.argv else tcptest() if '--tcp' in sys.argv else iptest() if '--ip' in sys.argv else nettest() if '--net' in sys.argv else fscktest() if '--fsck' in sys.argv else texttools() if '--text' in sys.argv else script() if '--script' in sys.argv else tools() if '--tools' in sys.argv else rlboot3() if '--rlboot3' in sys.argv else badboot() if '--badboot' in sys.argv else rl() if '--rl' in sys.argv else upgrade() if '--upgrade' in sys.argv else serial() if kl or both else main()
+    nfstest() if '--nfs' in sys.argv else bbstest() if '--bbs' in sys.argv else dntest() if '--decnet' in sys.argv else webtest() if '--web' in sys.argv else ftptest() if '--ftp' in sys.argv else telnat() if '--telnet' in sys.argv else socktest() if '--sock' in sys.argv else arctest() if '--arc' in sys.argv else ratest() if '--ra' in sys.argv else parttest() if '--part' in sys.argv else rptest() if '--rp' in sys.argv else tcptest() if '--tcp' in sys.argv else iptest() if '--ip' in sys.argv else nettest() if '--net' in sys.argv else fscktest() if '--fsck' in sys.argv else texttools() if '--text' in sys.argv else script() if '--script' in sys.argv else tools() if '--tools' in sys.argv else rlboot3() if '--rlboot3' in sys.argv else badboot() if '--badboot' in sys.argv else rl() if '--rl' in sys.argv else upgrade() if '--upgrade' in sys.argv else serial() if kl or both else main()
     print(f'login test: all {passed} checks passed')
 except AssertionError as e:
     print('FAIL', e)

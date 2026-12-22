@@ -18,6 +18,9 @@ is on and what is fitted. It needs split I/D and 22-bit addressing, so not the
 - **Network:** TCP/IP with telnet logins and a small web server, and DECnet
   Phase IV, on a DEUNA/DELUA (Unibus) or DEQNA/DELQA (Q-bus) Ethernet card.
 - **Archives:** `tar`, `gzip`, `zip` and `lha` files, made and read, to and from other systems
+- **Other filesystems:** a disk can be divided (`make part`, `part`), with the
+  system's own filesystem in partition 1. An ext2 or ext3 one elsewhere is
+  mounted read-only, served by a process of its own rather than the kernel.
 - **X programs:** a desktop among them, drawing on another machine's screen
   over DECnet.
 

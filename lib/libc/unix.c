@@ -59,6 +59,64 @@ int fsbase(int fd)
 	       ((s.st_rdev & 0377) == 19 || (s.st_rdev & 0377) == 20) ? 0 : 256;
 }
 
+/* Partition n (1-4) of a disk's MBR table, in blocks; 0, or -1 if the disk
+ * has no table or no such partition. */
+int readpart(int fd, int n, long *start, long *len)
+{
+	static unsigned char b[512];
+	unsigned char *e;
+	long at = lseek(fd, 0L, 1);
+	int k;
+	if (n < 1 || n > 4 || lseek(fd, 0L, 0) < 0)
+		return -1;
+	e = b + 446 + 16 * (n - 1);
+	k = read(fd, b, 512);
+	lseek(fd, at, 0);
+	if (k != 512 || b[510] != 0x55 || b[511] != 0xaa || !e[4])
+		return -1;
+	*start = (long)e[8] | (long)e[9] << 8 | (long)e[10] << 16 | (long)e[11] << 24;
+	*len = (long)e[12] | (long)e[13] << 8 | (long)e[14] << 16 | (long)e[15] << 24;
+	return 0;
+}
+
+/* The block after the last the native filesystem may use: the end of
+ * partition 1 if there is a table, else of the disk; -1 if not known. */
+long fsend(int fd)
+{
+	long s, n, end = lseek(fd, 0L, 2);
+	if (end < 0)
+		return -1;
+	end /= 512;
+	if (!readpart(fd, 1, &s, &n) && s + n < end)
+		end = s + n;
+	return end;
+}
+
+/* Open a disk read-only, or one of its partitions, named as the disk with
+ * p1-p4 after it (/dev/rootp2); its first block in *start.  -1 if not. */
+int partopen(const char *name, long *start)
+{
+	char b[32];
+	long len;
+	int fd, n = strlen(name), p;
+	struct stat s;
+	*start = 0;
+	if (stat(name, &s) == 0 || n < 3 || n >= (int)sizeof b || name[n - 2] != 'p' ||
+	    name[n - 1] < '1' || name[n - 1] > '4')
+		return open(name, O_RDONLY);
+	p = name[n - 1] - '0';
+	memcpy(b, name, n - 2);
+	b[n - 2] = 0;
+	if ((fd = open(b, O_RDONLY)) < 0)
+		return -1;
+	if (readpart(fd, p, start, &len) < 0) {
+		close(fd);
+		errno = ENXIO;
+		return -1;
+	}
+	return fd;
+}
+
 /* The name in /dev of disk minor m. */
 char *diskname(unsigned m, char *b)
 {

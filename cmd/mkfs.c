@@ -31,12 +31,12 @@ int main(int argc, char **argv)
 		fdprintf(2, "usage: mkfs [-f] device\n");
 		return 1;
 	}
-	if ((fd = open(argv[argc - 1], O_RDWR)) < 0 || (n = lseek(fd, 0, 2)) < 0) {
+	if ((fd = open(argv[argc - 1], O_RDWR)) < 0 || (n = fsend(fd)) < 0) {
 		perror(argv[argc - 1]);
 		return 1;
 	}
 	base = fsbase(fd);
-	n = n / 512 - base;
+	n -= base;		/* partition 1, if the disk has a table */
 	if (n < 100) {
 		fdprintf(2, "mkfs: not a disk\n");
 		return 1;

@@ -126,7 +126,8 @@ int inuse(int dev)
 /* Raw devices: minor 0-3 are the RL drives, 4-11 the RK drives, 12-18 RH70
  * units 1-7, 255 the root disk. */
 int diskno(u16 minor) { return minor == 255 ? rootdev : (int)minor + 1; }
-u32 disksize(int dev) { return dev ? packsize(dev) : fs[0].nblocks + FSBASE; }
+/* The whole drive: a partition after the filesystem is reached through it. */
+u32 disksize(int dev) { return dev ? packsize(dev) : rpsize(0); }
 
 /* The root disk may be written directly at boot, while only init and fsck
  * exist.  fsreload then picks up what was changed. */
