@@ -264,8 +264,12 @@ Besides the root disk, these can be formatted and mounted:
 | RK05 (2.4 MB) | RK11 at 17777400, vector 220 | `/dev/rk0`-`/dev/rk7` |
 | MSCP disks: RA81, RA92, RD54 and the like, and so a UDA50, UD33 or KDA50 with its drives | one controller at 17772150, vector 154, units 0-7 | `/dev/ra0`-`/dev/ra7` |
 
-In simh, add a drive with, for example, `set rp1 rp06` and `attach -n rp1
-rp1.dsk` before `boot`. `make rl02` boots with blank packs `run/rl0.img` and
+In simh, add a drive with, for example, `set rp1 rp06` and `attach -n -f rp1
+SIMH rp1.dsk` before `boot`. `-f SIMH` still makes a plain image, but without
+it simh takes the file as RAW, which it opens to write every 512-byte block
+through to the host's disk: writes then take about 5 s a MB, not 0.2.
+`set noasynch` (as in `sim/*.ini`) stops simh's I/O thread making disk times
+erratic while the CPU idles. `make rl02` boots with blank packs `run/rl0.img` and
 `run/rl1.img` in RL drives 0 and 1. As root:
 
     mkfs /dev/rp1                 # first time only; -f to erase an old filesystem

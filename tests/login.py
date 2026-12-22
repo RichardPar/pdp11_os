@@ -191,6 +191,17 @@ if '--part' in sys.argv:      # the root disk divided: 10 MB for the system, ext
     ini = ini.replace('boot rp0', f'set rl enabled\nset rl0 rl02\nset rl1 rl02\nattach rl0 {tmp}/rl0.img\n'
                                   f'attach rl1 {tmp}/rl1.img\nset rq enabled\nset rq uda50\nset rq0 ra82\n'
                                   f'attach rq0 {ra0}\nboot rp0')
+if '--rplog' in sys.argv:     # every RP06 transfer, for --writes
+    ini = ini.replace('boot rp0', f'set debug {tmp}/../rp.log\nset rp debug=REQ\nboot rp0')
+# Disks in simh's own format, as sim/*.ini attach them: a plain image too, but
+# RAW (the default for one) opens it O_DSYNC, a host disk write per block,
+# 5 s a MB.  --raw for that, to measure.
+if '--raw' in sys.argv:
+    ini = re.sub(r'(?m)^attach (-n )?-f (r[plqk]\d) SIMH ', r'attach \1\2 ', ini)
+else:
+    ini = re.sub(r'(?m)^attach (-n )?(r[plqk]\d) ', lambda m: f'attach {m.group(1) or ""}-f {m.group(2)} SIMH ', ini)
+if '--noidle' in sys.argv:    # simh not sleeping while the machine waits: for timing
+    ini = ini.replace('set cpu idle\n', 'set cpu noidle\n')
 if '--rh11' in sys.argv:      # an 11/84: Unibus, its RP06 behind an RH11
     ini = ini.replace('set cpu 11/70', 'set cpu 11/84')
 open(f'{tmp}/boot.ini', 'w').write(ini)
@@ -2094,6 +2105,53 @@ def telnat():
     rc, out = hostfsck(disk)
     check('fsck', rc == 0, out)
 
+def writetest():
+    """--writes: where the time of writing a file goes, by dd's block size."""
+    global sim
+    con = sim = Console()
+    con.login('root', 'root')
+    con.expect(rb'# $')
+    def t(c):
+        t0 = time.time()
+        con.cmd(c, None, 900)
+        return time.time() - t0
+    zero = min(t('true') for _ in range(5))
+    if '--rplog' in sys.argv:           # the RP06's transfers while it writes (simh's debug, from boot)
+        c = 'dd if=/dev/zero of=/tmp/x bs=16k count=64'
+        con.cmd(c + '; sync', None, 300)
+        con.cmd('echo mark > /dev/null; sleep 1', None)
+        con.cmd(c + ' conv=notrunc; sync', None, 300)
+        print(f'info  log in {tmp}/../rp.log')
+        return
+    if '--sample' in sys.argv:          # where the machine is while it writes: PC and PSW, sampled
+        c = 'dd if=/dev/zero of=/tmp/x bs=16k count=64 conv=notrunc'
+        con.cmd(c.replace(' conv=notrunc', ''), None, 300)
+        con.send(c + '\r')
+        con.expect(re.escape(c.encode()) + rb'\r*\n')
+        samples = []
+        for _ in range(120):
+            time.sleep(0.02)
+            os.kill(sim.p.pid, 2)
+            con.expect(rb'sim> ')
+            con.send('ex pc\r')
+            pc = int(con.expect(rb'PC:\s+([0-7]+)').group(1), 8)
+            con.expect(rb'sim> ')
+            con.send('ex psw\r')
+            psw = int(con.expect(rb'PSW:\s+([0-7]+)').group(1), 8)
+            con.expect(rb'sim> ')
+            con.send('c\r')
+            samples.append((pc, psw))
+        con.expect(rb'(?s).*?[$#] $', 300)
+        open(f'{tmp}/../pcsamples.txt', 'w').write('\n'.join(f'{pc:o} {psw:o}' for pc, psw in samples))
+        print(f'info  {len(samples)} samples in {tmp}/../pcsamples.txt')
+        return
+    for c in ('dd if=/dev/zero of=/dev/null bs=512 count=2048', 'dd if=/dev/zero of=/dev/null bs=16k count=64',
+              'dd if=/dev/zero of=/tmp/x bs=512 count=2048', 'dd if=/dev/zero of=/tmp/x bs=4k count=256',
+              'dd if=/dev/zero of=/tmp/x bs=16k count=64', 'dd if=/dev/zero of=/tmp/x bs=16k count=64 conv=notrunc',
+              'sync', 'cat /tmp/x > /dev/null', 'cat /tmp/x > /dev/null', 'sleep 5', 'cat /tmp/x > /dev/null',
+              'cp /tmp/x /tmp/y', 'rm /tmp/x /tmp/y', 'sync'):
+        print(f'info  {t(c) - zero:6.2f} s  {c}')
+
 def speedtest():
     """--part --speed: the same work timed on this system's own filesystem
     and on ext3, ext4 of 1 KB blocks and ext4 of 4 KB blocks, by extmount.
@@ -3839,7 +3897,7 @@ def bbstest():
 
 
 try:
-    nfstest() if '--nfs' in sys.argv else bbstest() if '--bbs' in sys.argv else dntest() if '--decnet' in sys.argv else webtest() if '--web' in sys.argv else ftptest() if '--ftp' in sys.argv else telnat() if '--telnet' in sys.argv else socktest() if '--sock' in sys.argv else arctest() if '--arc' in sys.argv else ratest() if '--ra' in sys.argv else speedtest() if '--speed' in sys.argv else parttest() if '--part' in sys.argv else rptest() if '--rp' in sys.argv else tcptest() if '--tcp' in sys.argv else iptest() if '--ip' in sys.argv else nettest() if '--net' in sys.argv else fscktest() if '--fsck' in sys.argv else texttools() if '--text' in sys.argv else script() if '--script' in sys.argv else tools() if '--tools' in sys.argv else rlboot3() if '--rlboot3' in sys.argv else badboot() if '--badboot' in sys.argv else rl() if '--rl' in sys.argv else upgrade() if '--upgrade' in sys.argv else serial() if kl or both else main()
+    nfstest() if '--nfs' in sys.argv else bbstest() if '--bbs' in sys.argv else dntest() if '--decnet' in sys.argv else webtest() if '--web' in sys.argv else ftptest() if '--ftp' in sys.argv else telnat() if '--telnet' in sys.argv else socktest() if '--sock' in sys.argv else arctest() if '--arc' in sys.argv else ratest() if '--ra' in sys.argv else writetest() if '--writes' in sys.argv else speedtest() if '--speed' in sys.argv else parttest() if '--part' in sys.argv else rptest() if '--rp' in sys.argv else tcptest() if '--tcp' in sys.argv else iptest() if '--ip' in sys.argv else nettest() if '--net' in sys.argv else fscktest() if '--fsck' in sys.argv else texttools() if '--text' in sys.argv else script() if '--script' in sys.argv else tools() if '--tools' in sys.argv else rlboot3() if '--rlboot3' in sys.argv else badboot() if '--badboot' in sys.argv else rl() if '--rl' in sys.argv else upgrade() if '--upgrade' in sys.argv else serial() if kl or both else main()
     print(f'login test: all {passed} checks passed')
 except AssertionError as e:
     print('FAIL', e)

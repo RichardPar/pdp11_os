@@ -26,11 +26,12 @@ ptx, prx = freeport(), freeport()
 open(f'{tmp}/boot.ini', 'w').write(f'''set cpu 11/70 4M
 set cpu noidle
 set rp0 rp06
-attach rp0 {tmp}/disk.img
+attach -f rp0 SIMH {tmp}/disk.img
 set dz disabled
 set xu enabled
 set xu mac=08:00:2B:01:02:03
 attach xu nat:tcp={ptx}:10.0.2.15:5001,tcp={prx}:10.0.2.15:5002
+set noasynch
 boot rp0
 ''')
 
