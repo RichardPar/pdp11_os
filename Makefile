@@ -207,12 +207,14 @@ bridge: run/disk.img
 	$(SIMH) sim/bridge.ini
 
 # Divide run/disk.img: partition 1, MB megabytes (10 if not given), for the
-# system; the rest for an ext2/ext3 filesystem, made from directory EXT if
-# given (mke2fs -d), mounted on the PDP-11 with mount /dev/rootp2 /mnt.  The
-# system's filesystem must already fit in partition 1; nothing is changed if not.
+# system; the rest for an ext filesystem (EXTFS: ext2, ext3 or ext4), made
+# from directory EXT if given (mke2fs -d), mounted on the PDP-11 with
+# mount /dev/rootp2 /mnt.  The system's filesystem must already fit in
+# partition 1; nothing is changed if not.
 MB ?= 10
+EXTFS ?= ext3
 part: run/disk.img
-	python3 tools/part.py run/disk.img $(MB) $(if $(EXT),--ext3 $(EXT))
+	python3 tools/part.py run/disk.img $(MB) $(if $(EXT),--$(EXTFS) $(EXT))
 
 # The system on an RL02 pack, run/rlroot.img: as run, fresh and upgrade.
 run/rlroot.img:

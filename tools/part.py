@@ -1,16 +1,15 @@
 #!/usr/bin/env python3
-"""part.py IMAGE MB [--ext3 DIR | --ext2 DIR | --ext4 DIR]
+"""part.py IMAGE MB [--ext2 DIR | --ext3 DIR | --ext4 DIR]
 
 Divide a disk image: partition 1, the first MB megabytes, keeps the boot
 block, kernel and this system's filesystem; partition 2, the rest, is for
-another, which the PDP-11 mounts read-only as devicep2 (mount /dev/rootp2 /mnt).
+another, which the PDP-11 mounts as devicep2 (mount /dev/rootp2 /mnt).
 The table is the PC's (MBR), so Linux sees the partitions too (losetup -P).
 
 The filesystem is cut down to fit partition 1, which it must already do: no
-block it uses may lie beyond.  It must be clean (tools/fsck.py).  With --ext3
-or --ext2, partition 2 gets a new filesystem of that kind holding a copy of
-DIR (mke2fs -d); --ext4 makes one the PDP-11 should refuse.  Nothing is
-changed if anything is wrong."""
+block it uses may lie beyond.  It must be clean (tools/fsck.py).  With
+--ext2, --ext3 or --ext4, partition 2 gets a new filesystem of that kind
+holding a copy of DIR (mke2fs -d).  Nothing is changed if anything is wrong."""
 import os, struct, subprocess, sys
 
 BLK, FSBASE, MAGIC = 512, 256, 0x50444631
@@ -64,8 +63,6 @@ def divide(path, mb, ext=None, src=None):
         kb = (total - end) // 2
         cmd = ['mke2fs', '-q', '-F', '-t', ext, '-b', '1024', '-N', '8192',
                '-E', f'offset={end * BLK}', '-L', 'pdp11', '-d', src, path, str(kb)]
-        if ext == 'ext4':
-            cmd[-4:-4] = ['-O', '^metadata_csum']
         r = subprocess.run(cmd, capture_output=True, text=True,
                            env={**os.environ, 'PATH': os.environ.get('PATH', '') + ':/usr/sbin:/sbin'})
         if r.returncode:

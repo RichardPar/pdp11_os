@@ -97,7 +97,7 @@ if '--grow' in sys.argv:      # the RA81-sized image on an RA92: init's resizefs
 if '--q22' in sys.argv:       # a Q-bus machine: no Unibus map, no size register, an RQDX3
     ini = ini.replace('set cpu 11/70', 'set cpu 11/73')
     ini = ini.replace('set rq uda50', 'set rq rqdx3')
-if '--part' in sys.argv:      # the root disk divided: 10 MB for the system, ext3 after; an ext4 RL02
+if '--part' in sys.argv:      # the root disk divided: 10 MB for the system, ext3 after; ext4 RL02s
     import random
     tree = f'{tmp}/tree'
     os.makedirs(f'{tree}/sub')
@@ -111,10 +111,24 @@ if '--part' in sys.argv:      # the root disk divided: 10 MB for the system, ext
     os.symlink('hello.txt', f'{tree}/link')
     os.mkfifo(f'{tree}/fifo')
     subprocess.run([sys.executable, 'tools/part.py', disk, '10', '--ext3', tree], check=True, capture_output=True)
-    with open(f'{tmp}/rl0.img', 'wb') as f:
-        f.truncate(10485760)
-    subprocess.run(['/usr/sbin/mke2fs', '-q', '-F', '-t', 'ext4', '-b', '1024', f'{tmp}/rl0.img', '10000'], check=True)
-    ini = ini.replace('boot rp0', f'set rl enabled\nset rl0 rl02\nattach rl0 {tmp}/rl0.img\nboot rp0')
+    e4 = f'{tmp}/e4'                      # ext4 as mke2fs makes it: extents, 64-bit, checksums
+    os.makedirs(e4)
+    open(f'{e4}/hello.txt', 'w').write('hello from ext4\n')
+    open(f'{e4}/big.bin', 'wb').write(bigdata)                  # one extent, in the inode
+    fragdata = bytearray(199 * 4096 + 1024)                       # 200 extents: an index node
+    with open(f'{e4}/frag.bin', 'wb') as f:
+        for i in range(200):
+            piece = bytes(rnd.getrandbits(8) for _ in range(1024))
+            fragdata[i * 4096:i * 4096 + 1024] = piece
+            f.seek(i * 4096)
+            f.write(piece)
+    fragdata = bytes(fragdata)
+    for n, opts in ((0, ['-d', e4]), (1, ['-O', 'inline_data'])):
+        with open(f'{tmp}/rl{n}.img', 'wb') as f:
+            f.truncate(10485760)
+        subprocess.run(['/usr/sbin/mke2fs', '-q', '-F', '-t', 'ext4', '-b', '1024', *opts, f'{tmp}/rl{n}.img', '10000'], check=True)
+    ini = ini.replace('boot rp0', f'set rl enabled\nset rl0 rl02\nset rl1 rl02\nattach rl0 {tmp}/rl0.img\n'
+                                  f'attach rl1 {tmp}/rl1.img\nboot rp0')
 if '--rh11' in sys.argv:      # an 11/84: Unibus, its RP06 behind an RH11
     ini = ini.replace('set cpu 11/70', 'set cpu 11/84')
 open(f'{tmp}/boot.ini', 'w').write(ini)
@@ -2040,10 +2054,23 @@ def parttest():
     con.cmd('wc -c /mnt/big.bin', r'300000')
     con.cmd('cp /mnt/big.bin /big.bin', r'^$', 120)
     con.cmd('cd /mnt/sub; pwd; cd /', r'^/mnt/sub')
-    con.cmd('echo no >> /mnt/hello.txt; mkdir /mnt/d; rm /mnt/hello.txt; cat /mnt/hello.txt; ls /mnt | wc',
-            r'(?s)/mnt/d: .*/mnt/hello\.txt: write protected\r*\nhello from ext3\r*\n +7 ')
+    # writing: files, directories, links, truncation, removal
+    con.cmd('echo more >> /mnt/hello.txt; echo new > /mnt/new.txt; cat /mnt/hello.txt /mnt/new.txt',
+            r'^hello from ext3\r*\nmore\r*\nnew\r*\n$')
+    con.cmd('mkdir /mnt/d; echo x > /mnt/d/f; cp /big.bin /mnt/d/big2; ls /mnt/d; wc -c /mnt/d/big2',
+            r'(?s)^big2\r*\nf\r*\n.*300000', 120)
+    con.cmd('rmdir /mnt/d', r'not empty|exists')
+    con.cmd('rm /mnt/d/f /mnt/d/big2; rmdir /mnt/d; ls /mnt | grep -c "^d$"', r'^0')
+    con.cmd('ln /mnt/new.txt /mnt/new2; echo trunc > /mnt/new2; cat /mnt/new.txt; rm /mnt/new.txt; cat /mnt/new2',
+            r'^trunc\r*\ntrunc\r*\n$')
+    con.cmd('chmod 600 /mnt/new2; ls -l /mnt/new2', r'-rw-------')
+    con.cmd('rm /mnt/link; mkdir /mnt/keep /mnt/keep/sub; cp /big.bin /mnt/keep/sub/kept.bin', r'^$', 120)
     con.cmd('umount /mnt; mount', r'^(?!.*rootp2)')
-    con.cmd('mount /dev/rl0 /mnt', r'ext4 is not supported')
+    con.cmd('mount /dev/rl0 /mnt; mount; cat /mnt/hello.txt', r'read-only: ext4 is read-only here(?s:.*)/dev/rl0 on /mnt(?s:.*)hello from ext4')
+    con.cmd('echo no > /mnt/x; rm /mnt/hello.txt', r'(?s)^/mnt/x: .*/mnt/hello\.txt: write protected')
+    con.cmd('wc -c /mnt/frag.bin /mnt/big.bin', r'816128(?s:.*)300000')
+    con.cmd('cp /mnt/frag.bin /frag.bin; cp /mnt/big.bin /big4.bin; umount /mnt', r'^$', 180)
+    con.cmd('mount /dev/rl1 /mnt', r'cannot read \(inline data')
     con.cmd('mount /dev/rootp3 /mnt', r'no such partition')
     con.send('halt\r')
     con.expect(rb'system halted')
@@ -2052,12 +2079,24 @@ def parttest():
     sim.p.wait()
     rc, out = hostfsck(disk)
     check('fsck', rc == 0, out)
-    r = subprocess.run(['/usr/sbin/e2fsck', '-fn', f'{disk}?offset={20480 * 512}'], capture_output=True, text=True)
-    check('e2fsck: partition 2 untouched', r.returncode == 0, r.stdout + r.stderr)
+    p2 = f'{disk}?offset={20480 * 512}'
+    r = subprocess.run(['/usr/sbin/e2fsck', '-fn', p2], capture_output=True, text=True)
+    check('e2fsck: partition 2 clean after writing', r.returncode == 0, r.stdout + r.stderr)
+    def ext(cmd):
+        return subprocess.run(['/usr/sbin/debugfs', '-R', cmd, p2], capture_output=True).stdout
+    check('Linux reads what was written', ext('cat /keep/sub/kept.bin') == bigdata and
+          ext('cat /hello.txt') == b'hello from ext3\nmore\n' and ext('cat /new2') == b'trunc\n' and
+          b'new.txt' not in ext('ls /') and b'link' not in ext('ls /'), ext('ls -l /'))
     sys.path.insert(0, 'tools')
     import upgrade
     got = upgrade.Image(disk).files['/big.bin'][5]
     check('big.bin came across whole', got == bigdata, len(got))
+    files = upgrade.Image(disk).files
+    check('ext4: one extent and an extent tree read right',
+          files['/big4.bin'][5] == bigdata and files['/frag.bin'][5] == fragdata,
+          (len(files['/big4.bin'][5]), len(files['/frag.bin'][5])))
+    r = subprocess.run(['/usr/sbin/e2fsck', '-fn', f'{tmp}/rl0.img'], capture_output=True, text=True)
+    check('e2fsck: the ext4 pack untouched', r.returncode == 0, r.stdout + r.stderr)
 
 def rptest():
     """RH70 units 1-7: big packs to mount, used at once."""

@@ -214,6 +214,7 @@ void iinit(void);
 void fsinit(void);
 void inodeinfo(struct minfo *);
 int fsbusy(int dev);
+u32 fsguard(int dev);
 int diskno(u16 minor);
 u32 disksize(int dev);
 int fixable(int dev);

@@ -111,6 +111,13 @@ void fsinit(void)
 
 int fsbusy(int dev) { return fs[dev].busy; }
 
+/* The bytes of a disk a raw write may not touch: up to the end of its
+ * mounted filesystem, unless it is the root that fsck may fix at boot. */
+u32 fsguard(int dev)
+{
+	return fs[dev].busy && !fixable(dev) ? (fs[dev].nblocks + FSB(dev)) << 9 : 0;
+}
+
 /* The directory a disk or remote mount is on; 0 if none. */
 static struct inode *mnton(int dev) { return REMOTE(dev) ? rfson(dev) : fs[dev].on; }
 

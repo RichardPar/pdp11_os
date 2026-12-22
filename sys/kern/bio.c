@@ -225,8 +225,8 @@ void binval(int dev)
  * MSCP disk the whole blocks of a request, from a block boundary and an even
  * address, go as one command straight to or from the caller's memory; the
  * cache is flushed first, and a write drops what it held, to stay in step.
- * Refused with -EBUSY while a filesystem on the disk is mounted, unless
- * fixable() says it is the fsck case.
+ * A write to a mounted filesystem, or what is before it, is refused with
+ * -EBUSY unless fixable() says it is the fsck case (see fsguard()).
  */
 int rawio(int dev, u32 pa, u32 off, u16 n, int write)
 {
@@ -234,7 +234,7 @@ int rawio(int dev, u32 pa, u32 off, u16 n, int write)
 	u16 done = 0, o, k;
 	struct buf *b;
 
-	if (write && fsbusy(dev) && !fixable(dev))
+	if (write && off < fsguard(dev))
 		return -EBUSY;
 	if (off >= size)
 		return write ? -ENOSPC : 0;

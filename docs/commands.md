@@ -472,7 +472,7 @@ after the disk: `/dev/rootp2`, `/dev/rl1p2`.
     mount -a                               # (root) everything in /etc/mounts
     mount [-t] 'NODE::dir' directory       # (root) another DECnet node's files
     mount [-t] [-o opts] host:/path dir    # (root) a directory exported by NFS
-    mount [-t] device[p1-4] directory      # (root) an ext2 or ext3 filesystem
+    mount [-t] [-r] device[p1-4] directory # (root) an ext2, ext3 or ext4 filesystem
 List what is mounted, or mount a disk on a directory, given by its full path.
 
 A source with `::` mounts a directory on another node, through its file
@@ -527,18 +527,29 @@ A source `host:/path` mounts a directory another machine exports by NFS
       mkdir /mnt/pub
       mount -o uid=1000,gid=1000 192.168.10.151:/srv/pub /mnt/pub
 
-A device holding an ext2 or ext3 filesystem (Linux's), a whole pack or a
-partition such as `/dev/rootp2`, is served read-only by `/lib/extmount`
-until it is unmounted. The kernel keeps only its own filesystem; the ext
-one is read by that process, in its own memory:
+A device holding an ext2, ext3 or ext4 filesystem (Linux's), a whole pack or a
+partition such as `/dev/rootp2`, is served by `/lib/extmount` until it is
+unmounted. The kernel keeps only its own filesystem; the ext one is handled
+by that process, in its own memory:
 
-- Nothing can be written. ext3's journal is not replayed: one not unmounted
-  cleanly elsewhere is mounted with a warning, and may lack what was written
-  last. ext4 (extents, 64-bit) is refused.
+- ext2, and ext3 with nothing in its journal, can be written: files made,
+  written, truncated, linked and removed, directories made and removed,
+  modes, owners and times. As with an ext2 driver, the journal is not
+  written. While mounted it is marked not clean; `umount` marks it clean.
+- It is mounted read-only, saying why, with `-r` (or `-o ro` in
+  `/etc/mounts`), on a write-protected pack, for ext4, for metadata
+  checksums, for a journal waiting to be replayed, and for a filesystem not
+  unmounted cleanly or with errors (`e2fsck` it on Linux first).
+- ext4 as `mke2fs` makes it is read: extents, 64-bit descriptors, flex_bg;
+  its checksums are not checked. Inline data, encryption and meta_bg are
+  refused, as is anything past 2^32 blocks. A journal is not replayed: one
+  not unmounted cleanly elsewhere is mounted with a warning, and may lack
+  what was written last.
 - Names longer than 14 characters are shortened, keeping the extension, with
   `~` and three characters made from the whole name (`a very~ji1.txt`).
 - A symbolic link reads as a small file holding where it points. Devices,
-  fifos and sockets are not shown. Set-user-ID bits are dropped.
+  fifos and sockets are not shown, and none can be made. Set-user-ID bits
+  are not shown. Creating a file where it cannot be written says "disk full".
 - Inode numbers above 64511 get numbers of their own, up to 1024 of them;
   make big filesystems with `mke2fs -N` to keep under that.
 - `-t` writes what is done to `/tmp/extmount.log`.
@@ -598,13 +609,13 @@ grows only to the end of partition 1.
     part -n device MB                      # (root) divide a pack
 List or make a disk's partition table. `-n` makes partition 1 the first MB
 megabytes, for this system's filesystem (and the boot block and kernel), and
-partition 2 the rest, for an ext2 or ext3 filesystem made elsewhere. The
+partition 2 the rest, for an ext2, ext3 or ext4 filesystem made elsewhere. The
 table is the PC's (MBR), so Linux sees the partitions too. The pack must be
 unused, and a filesystem on it must already fit in MB megabytes.
 
 The root disk is divided before it boots, on the host: `make part` (or
 `make part MB=20 EXT=dir`, which also fills partition 2 with an ext3 copy of
-`dir`) runs `tools/part.py` on `run/disk.img`. It cuts the filesystem down to
+`dir`; `EXTFS=ext4` for ext4) runs `tools/part.py` on `run/disk.img`. It cuts the filesystem down to
 partition 1, which needs every block in use to lie inside it. `make upgrade`
 keeps the table and partition 2 as they are.
 

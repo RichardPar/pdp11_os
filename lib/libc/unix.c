@@ -92,9 +92,9 @@ long fsend(int fd)
 	return end;
 }
 
-/* Open a disk read-only, or one of its partitions, named as the disk with
- * p1-p4 after it (/dev/rootp2); its first block in *start.  -1 if not. */
-int partopen(const char *name, long *start)
+/* Open a disk, or one of its partitions, named as the disk with p1-p4 after
+ * it (/dev/rootp2); its first block in *start.  -1 if not. */
+int partopen(const char *name, int flags, long *start)
 {
 	char b[32];
 	long len;
@@ -103,11 +103,11 @@ int partopen(const char *name, long *start)
 	*start = 0;
 	if (stat(name, &s) == 0 || n < 3 || n >= (int)sizeof b || name[n - 2] != 'p' ||
 	    name[n - 1] < '1' || name[n - 1] > '4')
-		return open(name, O_RDONLY);
+		return open(name, flags);
 	p = name[n - 1] - '0';
 	memcpy(b, name, n - 2);
 	b[n - 2] = 0;
-	if ((fd = open(b, O_RDONLY)) < 0)
+	if ((fd = open(b, flags)) < 0)
 		return -1;
 	if (readpart(fd, p, start, &len) < 0) {
 		close(fd);

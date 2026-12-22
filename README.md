@@ -19,8 +19,9 @@ is on and what is fitted. It needs split I/D and 22-bit addressing, so not the
   Phase IV, on a DEUNA/DELUA (Unibus) or DEQNA/DELQA (Q-bus) Ethernet card.
 - **Archives:** `tar`, `gzip`, `zip` and `lha` files, made and read, to and from other systems
 - **Other filesystems:** a disk can be divided (`make part`, `part`), with the
-  system's own filesystem in partition 1. An ext2 or ext3 one elsewhere is
-  mounted read-only, served by a process of its own rather than the kernel.
+  system's own filesystem in partition 1. An ext2, ext3 or ext4 one elsewhere is
+  mounted, served by a process of its own rather than the kernel: ext2 and
+  ext3 read and written, ext4 read.
 - **X programs:** a desktop among them, drawing on another machine's screen
   over DECnet.
 

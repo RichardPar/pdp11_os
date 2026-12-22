@@ -1,23 +1,35 @@
-/* /lib/extmount: serve an ext2 or ext3 filesystem, read-only, for mount,
- * which runs it when the device holds one:
+/* /lib/extmount: serve an ext2, ext3 or ext4 filesystem for mount, which
+ * runs it when the device holds one:
  *
- *	mount [-t] /dev/rootp2 /mnt	partition 2 of the root disk
- *	mount /dev/rl1 /mnt		a whole pack
+ *	mount [-t] [-r] /dev/rootp2 /mnt	partition 2 of the root disk
+ *	mount /dev/rl1 /mnt			a whole pack
  *	umount /mnt
  *
  * A disk's partitions are its MBR table's (see part), named as the disk with
- * p1-p4 after it; the disk itself is read, raw.  The filesystem stays in the
- * kernel's own format only on partition 1: anything else is served from
- * here, in this process's memory, by way of a remote mount (sys/kern/rfs.c).
+ * p1-p4 after it; the disk itself is read and written, raw (O_PASTFS: on the
+ * root disk the kernel lets nothing before the end of its own filesystem be
+ * written).  The kernel's own format stays in the kernel: this is served
+ * from here, in this process's memory, by way of a remote mount
+ * (sys/kern/rfs.c).
  *
- * Nothing is written.  ext3's journal is not replayed: a filesystem not
- * unmounted cleanly elsewhere is mounted with a warning, and may lack what
- * was written last.  ext4 (extents, 64-bit) is refused.  Names longer than
- * 14 characters are shortened, keeping the extension, with ~ and three
- * characters made from the whole name.  Symbolic links read as small files
- * holding where they point; devices, fifos and sockets are not shown.
- * Set-user-ID bits are dropped.  Inode numbers past 64511 are given
- * numbers of their own while there is room for them (1024).
+ * ext2, and ext3 with nothing in its journal, can be written: files made,
+ * written, truncated and removed, directories made and removed, links,
+ * modes, owners and times.  The journal is not written, as by an ext2
+ * driver.  Anything else is mounted read-only, saying why: -r (or -o ro),
+ * a write-protected pack, ext4's extents or checksums, a journal to replay,
+ * or a filesystem not unmounted cleanly (e2fsck it).  While mounted for
+ * writing it is marked not clean, and clean again at umount.
+ *
+ * Read: ext4's extents and 64-bit descriptors too, its checksums not
+ * checked; inline data, encryption and meta_bg are refused, and so is a
+ * block past 2^32.  A journal is not replayed: a filesystem not unmounted
+ * cleanly elsewhere is mounted with a warning, and may lack what was
+ * written last.  Names longer than 14 characters are shortened, keeping
+ * the extension, with ~ and three characters made from the whole name.
+ * Symbolic links read as small files holding where they point; devices,
+ * fifos and sockets are not shown, nor can they be made.  Set-user-ID bits
+ * are not shown.  Inode numbers past 64511 are given numbers of their own
+ * while there is room for them (1024).
  *
  * It runs as a daemon from the mount until umount; -t writes what it does to
  * /tmp/extmount.log. */
@@ -29,9 +41,21 @@
 #define I_RECOVER 0x4
 #define I_EXTENTS 0x40
 #define I_64BIT 0x80
+#define I_MMP 0x100
 #define I_FLEX_BG 0x200
+#define I_EA_INODE 0x400
 #define I_CSUM_SEED 0x2000
-#define I_OK (I_FILETYPE | I_RECOVER | I_FLEX_BG | I_CSUM_SEED)
+#define I_LARGEDIR 0x4000
+#define I_OK (I_FILETYPE | I_RECOVER | I_EXTENTS | I_64BIT | I_MMP | I_FLEX_BG | \
+	      I_EA_INODE | I_CSUM_SEED | I_LARGEDIR)	/* all that matters to a reader */
+#define I_WRITE (I_FILETYPE | I_FLEX_BG)		/* and to a writer */
+/* read-only features a writer may leave as they are: sparse_super,
+ * large_file, huge_file, dir_nlink, extra_isize */
+#define R_WRITE 0x6b
+#define F_INDEX 0x1000		/* a directory has an htree index */
+#define F_EXTENTS 0x80000	/* an inode's blocks are an extent tree */
+#define X_MAGIC 0xf30a
+#define XATTR_MAGIC 0xea020000UL
 
 #define POOL 16384		/* block cache: 16, 8 or 4 blocks */
 #define NI 16			/* inodes cached */
@@ -43,17 +67,21 @@ static int failerr, trace, fd, ch = -1;
 #define REFUSE(e) (failerr = (e), longjmp(failed, 1))
 
 static long part;			/* first block of the filesystem's partition */
-static u8 lbs;				/* log2 of the block size */
-static u16 bs, isz;			/* block size, inode size */
+static u8 lbs, rw, sbdirty;		/* log2 of the block size; writable */
+static u16 bs, isz, dsz, extra;		/* block, inode, group descriptor size; i_extra_isize */
 static u32 ninodes, ipg, gdt, nhigh;	/* gdt: the first group descriptor block */
+static u32 nblocks, fdb, bpg, ngroups, firstino, irotor;
 static u32 incompat;
 static u32 high[NHIGH];			/* the inode of handle HIGH + i */
+static u8 sb[1024];			/* the superblock */
 
 static u32 g32(const u8 *p)
 {
 	return (u32)p[0] | (u32)p[1] << 8 | (u32)p[2] << 16 | (u32)p[3] << 24;
 }
 static u16 g16(const u8 *p) { return p[0] | p[1] << 8; }
+static void p32(u8 *p, u32 v) { p[0] = v, p[1] = v >> 8, p[2] = v >> 16, p[3] = v >> 24; }
+static void p16(u8 *p, u16 v) { p[0] = v, p[1] = v >> 8; }
 
 static void say(const char *f, long a)
 {
@@ -70,35 +98,155 @@ static u32 ctag[POOL / 1024];
 static u16 cage[POOL / 1024], tick;
 static u8 cvalid[POOL / 1024];
 
+static long where(u32 blk, u16 off) { return (part << 9) + ((long)blk << lbs) + off; }
+
 static int rdat(u32 blk, u16 off, void *b, u16 n)
 {
-	long at = (part << 9) + ((long)blk << lbs) + off;
+	long at = where(blk, off);
 	return lseek(fd, at, 0) == at && read(fd, b, n) == (int)n ? 0 : -1;
 }
 
-/* Block blk, from the cache. */
-static u8 *block(u32 blk)
+static void wrat(u32 blk, u16 off, const void *b, u16 n)
+{
+	long at = where(blk, off);
+	if (lseek(fd, at, 0) != at || write(fd, b, n) != (int)n) {
+		say("write error, block %ld", (long)blk);
+		REFUSE(EIO);
+	}
+}
+
+/* Block blk, from the cache; read: from the disk if not there, else zeros. */
+static u8 *slot(u32 blk, int read)
 {
 	int i, n = POOL >> lbs, old = 0;
+	u8 *p;
 	for (i = 0; i < n; i++) {
 		if (cvalid[i] && ctag[i] == blk) {
 			cage[i] = ++tick;
-			return pool + ((u16)i << lbs);
+			p = pool + ((u16)i << lbs);
+			if (!read)
+				memset(p, 0, bs);
+			return p;
 		}
 		if (!cvalid[i] || (u16)(tick - cage[i]) > (u16)(tick - cage[old]))
 			old = i;
 		if (!cvalid[i])
 			break;
 	}
+	p = pool + ((u16)old << lbs);
 	cvalid[old] = 0;
-	if (rdat(blk, 0, pool + ((u16)old << lbs), bs) < 0) {
+	if (!read)
+		memset(p, 0, bs);
+	else if (rdat(blk, 0, p, bs) < 0) {
 		say("read error, block %ld", (long)blk);
 		REFUSE(EIO);
 	}
 	ctag[old] = blk;
 	cvalid[old] = 1;
 	cage[old] = ++tick;
-	return pool + ((u16)old << lbs);
+	return p;
+}
+static u8 *block(u32 blk) { return slot(blk, 1); }
+
+/* Write the cached block that p points into: at once, so the cache is never
+ * ahead of the disk (the kernel's own cache then holds it a while). */
+static void bput(u8 *p)
+{
+	u16 i = (u16)(p - pool) >> lbs;
+	wrat(ctag[i], 0, pool + (i << lbs), bs);
+}
+
+static void sbput(void)
+{
+	long at = where(0, 1024);
+	if (lseek(fd, at, 0) != at || write(fd, sb, sizeof sb) != sizeof sb)
+		REFUSE(EIO);
+	sbdirty = 0;
+}
+
+/* Group g's descriptor. */
+static u8 *gd(u32 g)
+{
+	u32 at = g * dsz;
+	return block(gdt + (at >> lbs)) + ((u16)at & (bs - 1));
+}
+
+static void far(void)
+{
+	say("a block number past 2^32", 0L);
+	REFUSE(EIO);
+}
+
+/* Find a clear bit in group g's bitmap at block bm, of n, from lo; set it. */
+static int takebit(u32 bm, u32 n, u32 lo)
+{
+	u8 *b = block(bm);
+	u32 i;
+	for (i = lo; i < n; i++) {
+		if (b[i >> 3] == 0xff && !(i & 7)) {
+			i += 7;
+			continue;
+		}
+		if (!(b[i >> 3] >> (i & 7) & 1)) {
+			b[i >> 3] |= 1 << (i & 7);
+			bput(b);
+			return (int)i;
+		}
+	}
+	return -1;
+}
+
+static void dropbit(u32 bm, u32 i)
+{
+	u8 *b = block(bm);
+	if (!(b[i >> 3] >> (i & 7) & 1))
+		say("freeing what is free: %ld", (long)i);
+	b[i >> 3] &= ~(1 << (i & 7));
+	bput(b);
+}
+
+/* Count field o (2 bytes) of group g's descriptor, and the superblock's at so, by d. */
+static void count(u32 g, u16 o, u16 so, int d)
+{
+	u8 *p = gd(g);
+	p16(p + o, g16(p + o) + d);
+	bput(p);
+	if (so) {
+		p32(sb + so, g32(sb + so) + d);
+		sbdirty = 1;
+	}
+}
+
+/* A new block, near group goal; 0s in the cache, not yet written. */
+static u32 balloc(u32 goal)
+{
+	u32 k, g, n;
+	int i;
+	for (k = 0; k < ngroups; k++) {
+		g = goal + k < ngroups ? goal + k : goal + k - ngroups;
+		if (!g16(gd(g) + 12))
+			continue;
+		n = g == ngroups - 1 ? nblocks - fdb - g * bpg : bpg;
+		if ((i = takebit(g32(gd(g)), n, 0)) < 0)
+			continue;
+		count(g, 12, 12, -1);
+		slot(fdb + g * bpg + i, 0);
+		return fdb + g * bpg + i;
+	}
+	REFUSE(ENOSPC);
+	return 0;
+}
+
+static void bfree(u32 b)
+{
+	u32 g;
+	if (b < fdb || b >= nblocks) {
+		say("freeing block %ld, not in the filesystem", (long)b);
+		return;
+	}
+	g = (b - fdb) / bpg;
+	dropbit(g32(gd(g)), b - fdb - g * bpg);
+	count(g, 12, 12, 1);
 }
 
 /* ---- inodes ---- */
@@ -106,8 +254,12 @@ static u8 *block(u32 blk)
 static struct ino {
 	u32 e;				/* 0: slot free */
 	u16 mode, uid, gid, nlink, age;
-	u32 size, mtime, nblk, acl;
-	u8 ib[60];			/* i_block: 15 addresses, or a short link */
+	u32 size, mtime, nblk, acl, flags, dtime;
+	u8 ib[60];			/* i_block: 15 addresses, an extent tree's root, or a short link */
+	u32 xl, xn, xp;			/* the extent last used: from file block xl, xn blocks at xp (0: unwritten) */
+	u32 iblk;			/* where it is */
+	u16 ioff;
+	u8 big;				/* 4 GB or more */
 } ic[NI];
 static u16 iage;
 
@@ -150,49 +302,298 @@ static struct ino *iget(u32 e)
 			old = ip;
 	}
 	ip = old;
+	ip->e = 0;
 	g = (e - 1) / ipg;
 	idx = (e - 1) - g * ipg;
-	at = g * 32;			/* its group's descriptor */
-	p = block(gdt + (at >> lbs)) + ((u16)at & (bs - 1));
+	p = gd(g);
+	if (dsz >= 64 && g32(p + 40))
+		far();			/* the inode table past 2^32 */
 	at = idx * isz;
-	p = block(g32(p + 8) + (at >> lbs)) + ((u16)at & (bs - 1));
-	ip->e = e;
+	ip->iblk = g32(p + 8) + (at >> lbs);
+	ip->ioff = (u16)at & (bs - 1);
+	p = block(ip->iblk) + ip->ioff;
 	ip->mode = g16(p);
 	ip->uid = g16(p + 2);
 	ip->size = g32(p + 4);
 	ip->mtime = g32(p + 16);
+	ip->dtime = g32(p + 20);
 	ip->gid = g16(p + 24);
 	ip->nlink = g16(p + 26);
 	ip->nblk = g32(p + 28);
 	ip->acl = g32(p + 104);
+	ip->flags = g32(p + 32);
+	ip->big = (ip->mode & 0xf000) == 0x8000 && g32(p + 108);
+	if (ip->big)
+		ip->size = 0xffffffffUL;	/* 4 GB or more: what of it fits */
 	memcpy(ip->ib, p + 40, 60);
+	ip->xn = 0;
+	ip->e = e;
 	ip->age = ++iage;
 	return ip;
+}
+
+/* Write an inode back: what is kept here; the rest as it was. */
+static void iput(struct ino *ip)
+{
+	u8 *p = block(ip->iblk) + ip->ioff;
+	u32 t = time(0);
+	p16(p, ip->mode);
+	p16(p + 2, ip->uid);
+	p32(p + 4, ip->size);
+	p32(p + 12, t);			/* ctime */
+	p32(p + 16, ip->mtime);
+	p32(p + 20, ip->dtime);
+	p16(p + 24, ip->gid);
+	p16(p + 26, ip->nlink);
+	p32(p + 28, ip->nblk);
+	p32(p + 32, ip->flags);
+	memcpy(p + 40, ip->ib, 60);
+	p32(p + 104, ip->acl);
+	bput(p);
+}
+
+/* A new inode, all 0s: no links yet (RFS_ALLOC, then RFS_LINK names it). */
+static u32 ialloc(void)
+{
+	u32 k, g, e;
+	struct ino *ip;
+	u8 *p;
+	int i;
+	for (k = 0; k < ngroups; k++) {
+		g = irotor + k < ngroups ? irotor + k : irotor + k - ngroups;
+		if (!g16(gd(g) + 14))
+			continue;
+		if ((i = takebit(g32(gd(g) + 4), ipg, g ? 0 : firstino - 1)) < 0)
+			continue;
+		count(g, 14, 16, -1);
+		irotor = g;
+		e = g * ipg + i + 1;
+		for (ip = ic; ip < ic + NI; ip++)
+			if (ip->e == e)
+				ip->e = 0;
+		ip = iget(e);
+		p = block(ip->iblk) + ip->ioff;
+		memset(p, 0, isz);
+		if (isz > 128)
+			p16(p + 128, extra);
+		p32(p + 8, time(0));
+		p32(p + 16, time(0));
+		bput(p);
+		ip->e = 0;		/* read it again */
+		return e;
+	}
+	REFUSE(ENOSPC);
+	return 0;
+}
+
+static void ifree(struct ino *ip)
+{
+	u32 g = (ip->e - 1) / ipg;
+	dropbit(g32(gd(g) + 4), ip->e - 1 - g * ipg);
+	count(g, 14, 16, 1);
+	if ((ip->mode & 0xf000) == 0x4000)
+		count(g, 16, 0, -1);
+	ip->nlink = 0;
+	ip->dtime = time(0);
+	iput(ip);
 }
 
 /* A short symbolic link keeps its target in i_block. */
 static int fastlink(struct ino *ip)
 {
-	return (ip->mode & 0xf000) == 0xa000 && ip->nblk == (ip->acl ? (u32)bs >> 9 : 0);
+	return (ip->mode & 0xf000) == 0xa000 && !(ip->flags & F_EXTENTS) &&
+	       ip->nblk == (ip->acl ? (u32)bs >> 9 : 0);
 }
 
 static u32 ind(u32 b, u32 i) { return b ? g32(block(b) + ((u16)i << 2)) : 0; }
 
-/* The disk block of a file's block lb; 0 for a hole. */
-static u32 bmap(struct ino *ip, u32 lb)
+/* ext4: the disk block of file block lb, from the extent tree: a node is a
+ * header (magic, entries, most, depth) then 12-byte entries, in order of
+ * file block.  A leaf's entries are extents; an index's, the nodes below. */
+static u32 xmap(struct ino *ip, u32 lb)
+{
+	u8 *n = ip->ib, *e, *c;
+	u16 k, i, len, depth = 0;
+	if (ip->xn && lb - ip->xl < ip->xn)
+		return ip->xp ? ip->xp + (lb - ip->xl) : 0;
+	for (;;) {
+		k = g16(n + 2);
+		if (g16(n) != X_MAGIC || ++depth > 6 || k > (n == ip->ib ? 4 : (bs - 12) / 12)) {
+			say("bad extent tree, inode %ld", (long)ip->e);
+			REFUSE(EIO);
+		}
+		e = n + 12;
+		if (!g16(n + 6)) {		/* a leaf */
+			for (i = 0; i < k; i++, e += 12) {
+				len = g16(e + 4);
+				if (lb < g32(e) || lb - g32(e) >= (len > 32768 ? len - 32768u : len))
+					continue;
+				if (g16(e + 6))
+					far();
+				ip->xl = g32(e);
+				ip->xn = len > 32768 ? len - 32768u : len;
+				ip->xp = len > 32768 ? 0 : g32(e + 8);	/* unwritten: reads as zeros */
+				return ip->xp ? ip->xp + (lb - ip->xl) : 0;
+			}
+			return 0;		/* a hole */
+		}
+		for (c = 0, i = 0; i < k && g32(e) <= lb; i++, e += 12)
+			c = e;
+		if (!c)
+			return 0;
+		if (g16(c + 8))
+			far();
+		n = block(g32(c + 4));
+	}
+}
+
+/* Where file block lb is found: the depth of indirection (0-3), the i_block
+ * entry it starts from, and the index at each level after. */
+static int path(u32 lb, u16 *top, u16 idx[3])
 {
 	u8 sh = lbs - 2;
 	u32 m = ((u32)1 << sh) - 1;
-	if (lb < 12)
-		return g32(ip->ib + 4 * (u16)lb);
+	if (lb < 12) {
+		*top = lb;
+		return 0;
+	}
 	lb -= 12;
-	if (lb <= m)
-		return ind(g32(ip->ib + 48), lb);
+	if (lb <= m) {
+		*top = 12, idx[0] = lb;
+		return 1;
+	}
 	lb -= m + 1;
-	if (lb < (u32)1 << 2 * sh)
-		return ind(ind(g32(ip->ib + 52), lb >> sh), lb & m);
+	if (lb < (u32)1 << 2 * sh) {
+		*top = 13, idx[0] = lb >> sh, idx[1] = lb & m;
+		return 2;
+	}
 	lb -= (u32)1 << 2 * sh;
-	return ind(ind(ind(g32(ip->ib + 56), lb >> 2 * sh), lb >> sh & m), lb & m);
+	*top = 14, idx[0] = lb >> 2 * sh, idx[1] = lb >> sh & m, idx[2] = lb & m;
+	return 3;
+}
+
+/* The disk block of a file's block lb; 0 for a hole. */
+static u32 bmap(struct ino *ip, u32 lb)
+{
+	u16 top, idx[3];
+	u32 b;
+	int n, i;
+	if (ip->flags & F_EXTENTS)
+		return xmap(ip, lb);
+	n = path(lb, &top, idx);
+	b = g32(ip->ib + 4 * top);
+	for (i = 0; i < n; i++)
+		b = ind(b, idx[i]);
+	return b;
+}
+
+/* A new block for a file: counted in it; an indirect one is written now. */
+static u32 newblk(struct ino *ip, int indirect)
+{
+	u32 b = balloc((ip->e - 1) / ipg);
+	if (indirect)
+		bput(slot(b, 0));
+	ip->nblk += bs >> 9;
+	return b;
+}
+
+/* As bmap, making the block (zeros, in the cache only) and the indirect
+ * blocks to it if there are none.  The inode is to be written after. */
+static u32 bmapw(struct ino *ip, u32 lb, u8 *fresh)
+{
+	u16 top, idx[3];
+	u32 b, c;
+	u8 *p;
+	int n = path(lb, &top, idx), i;
+	*fresh = 0;
+	if (!(b = g32(ip->ib + 4 * top))) {
+		b = newblk(ip, n > 0);
+		p32(ip->ib + 4 * top, b);
+		*fresh = !n;
+	}
+	for (i = 0; i < n; i++) {
+		if (!(c = g32(block(b) + 4 * idx[i]))) {
+			c = newblk(ip, i < n - 1);
+			p = block(b) + 4 * idx[i];
+			p32(p, c);
+			bput(p);
+			*fresh = i == n - 1;
+		}
+		b = c;
+	}
+	return b;
+}
+
+/* Free what of the tree under b (depth level, from file block base) holds
+ * file blocks keep on; 1 if b itself went. */
+static int ftree(struct ino *ip, u32 b, int level, u32 base, u32 keep)
+{
+	u32 span, i, c, ppb = (u32)bs >> 2;
+	u8 *p;
+	if (level) {
+		span = (u32)1 << (lbs - 2) * (level - 1);
+		for (i = 0; i < ppb; i++) {
+			if (!(c = g32(block(b) + 4 * i)) || base + (i + 1) * span <= keep)
+				continue;
+			if (ftree(ip, c, level - 1, base + i * span, keep) && base < keep) {
+				p = block(b) + 4 * i;
+				p32(p, 0);
+				bput(p);
+			}
+		}
+	}
+	if (base < keep)
+		return 0;
+	bfree(b);
+	ip->nblk -= bs >> 9;
+	return 1;
+}
+
+/* Cut a file (not an ext4 one) down to size bytes. */
+static void trunc(struct ino *ip, u32 size)
+{
+	u32 keep = (size + bs - 1) >> lbs, base = 12, span = (u32)bs >> 2, b;
+	u16 i, w = (u16)size & (bs - 1);
+	u8 *p;
+	if (!fastlink(ip)) {
+		for (i = 0; i < 15; i++) {
+			if (!(b = g32(ip->ib + 4 * i)))
+				;
+			else if (i < 12 ? i >= keep && (bfree(b), ip->nblk -= bs >> 9, 1) :
+				 ftree(ip, b, i - 11, base, keep))
+				p32(ip->ib + 4 * i, 0);
+			if (i >= 12) {
+				base += span;
+				span <<= lbs - 2;
+			}
+		}
+		if (w && (b = bmap(ip, size >> lbs))) {	/* what follows the end reads as 0s */
+			p = block(b);
+			memset(p + w, 0, bs - w);
+			bput(p);
+		}
+	}
+	ip->size = size;
+	ip->xn = 0;
+}
+
+/* The last link has gone: its blocks, its attribute block and itself. */
+static void destroy(struct ino *ip)
+{
+	u8 *p;
+	trunc(ip, 0);
+	if (ip->acl) {
+		p = block(ip->acl);
+		if (g32(p) == XATTR_MAGIC && g32(p + 4) > 1) {
+			p32(p + 4, g32(p + 4) - 1);
+			bput(p);
+		} else {
+			bfree(ip->acl);
+			ip->nblk -= bs >> 9;
+		}
+		ip->acl = 0;
+	}
+	ifree(ip);
 }
 
 /* ---- directories ---- */
@@ -231,33 +632,44 @@ static void shorten(const u8 *name, u16 n, char *out)
 	out[DIRSIZ] = 0;
 }
 
-/* The next entry of directory dp from byte *pos on that is shown: its
- * handle (and name), or 0 at the end. */
-static u16 dnext(struct ino *dp, u32 *pos, char *name)
+/* The entry of directory dp at byte *pos (moved on past it), in the cache,
+ * and its disk block; 0 at the end. */
+static u8 *dent(struct ino *dp, u32 *pos, u32 *blk)
 {
 	u8 *p;
-	u16 o, len, h;
-	u32 e;
+	u16 o, len;
 	while (*pos < dp->size) {
 		o = (u16)*pos & (bs - 1);
-		e = bmap(dp, *pos >> lbs);
-		if (!e) {		/* a hole: none here */
+		if (!(*blk = bmap(dp, *pos >> lbs))) {	/* a hole: none here */
 			*pos = (*pos | (bs - 1)) + 1;
 			continue;
 		}
-		p = block(e) + o;
+		p = block(*blk) + o;
 		len = g16(p + 4);
 		if (len < 8 || len & 3 || o + len > bs || (u16)p[6] + 8 > len) {
 			say("bad directory entry, inode %ld", (long)dp->e);
 			REFUSE(EIO);
 		}
 		*pos += len;
+		return p;
+	}
+	return 0;
+}
+
+/* The next entry of directory dp from byte *pos on that is shown: its
+ * handle (and name), or 0 at the end. */
+static u16 dnext(struct ino *dp, u32 *pos, char *name)
+{
+	u8 *p;
+	u32 e, b;
+	u16 h;
+	while ((p = dent(dp, pos, &b))) {
 		e = g32(p);
 		if (!e || e > ninodes || (incompat & I_FILETYPE && p[7] > 2 && p[7] != 7))
 			continue;
+		shorten(p + 8, p[6], name);	/* before handle(): p may go */
 		if (!(h = handle(e)))
 			continue;
-		shorten(p + 8, p[6], name);
 		return h;
 	}
 	return 0;
@@ -265,6 +677,82 @@ static u16 dnext(struct ino *dp, u32 *pos, char *name)
 
 /* Where a listing left off, to go on from there. */
 static u32 ldir, loff, lpos;
+
+/* The inode of name in dp (as shown here); 0 if none.  *at: where its entry
+ * starts, *prev: the one before it in its block, or ~0. */
+static u32 dfind(struct ino *dp, const char *name, u32 *at, u32 *prev)
+{
+	char s[DIRSIZ + 1];
+	u32 pos = 0, here, b, last = ~0UL;
+	u8 *p;
+	for (;;) {
+		here = pos;
+		if (!(p = dent(dp, &pos, &b)))
+			return 0;
+		if (!(here & (bs - 1)))
+			last = ~0UL;
+		if (g32(p)) {
+			shorten(p + 8, p[6], s);
+			if (!strcmp(s, name)) {
+				*at = here, *prev = last;
+				return g32(p);
+			}
+		}
+		last = here;
+	}
+}
+
+static u8 *dat(struct ino *dp, u32 pos) { return block(bmap(dp, pos >> lbs)) + ((u16)pos & (bs - 1)); }
+
+/* Write an entry for inode e, of type t (an ext file type), at q. */
+static void dset(u8 *q, u32 e, const char *name, u16 n, u16 rec, int t)
+{
+	p32(q, e);
+	p16(q + 4, rec);
+	q[6] = n;
+	q[7] = incompat & I_FILETYPE ? t : 0;
+	memcpy(q + 8, name, n);
+}
+
+/* Name inode e (type t) in directory dp. */
+static void dlink(struct ino *dp, const char *name, u32 e, int t)
+{
+	u16 n = strlen(name), need = (8 + n + 3) & ~3, used, len;
+	u32 pos = 0, b;
+	u8 *p, fresh;
+	while ((p = dent(dp, &pos, &b))) {
+		len = g16(p + 4);
+		used = g32(p) ? (8 + p[6] + 3) & ~3 : 0;
+		if (len - used < need)
+			continue;
+		if (used)
+			p16(p + 4, used);
+		dset(p + used, e, name, n, len - used, t);
+		bput(p);
+		goto done;
+	}
+	b = bmapw(dp, dp->size >> lbs, &fresh);	/* a new block at the end */
+	p = slot(b, 0);
+	dset(p, e, name, n, bs, t);
+	bput(p);
+	dp->size += bs;
+done:
+	dp->flags &= ~F_INDEX;	/* its index, if any, no longer says where all are */
+	dp->mtime = time(0);
+	iput(dp);
+	ldir = 0;
+}
+
+/* Is directory dp empty but for . and ..? */
+static int dempty(struct ino *dp)
+{
+	u32 pos = 0, b;
+	u8 *p;
+	while ((p = dent(dp, &pos, &b)))
+		if (g32(p) && !(p[6] == 1 && p[8] == '.') && !(p[6] == 2 && p[8] == '.' && p[9] == '.'))
+			return 0;
+	return 1;
+}
 
 /* ---- requests ---- */
 
@@ -281,6 +769,168 @@ static void attrs(struct ino *ip, struct rfsmsg *r)
 	r->mtime = ip->mtime;
 }
 
+/* An inode to change: there, and not one removed while the kernel held it. */
+static struct ino *mine(u16 h)
+{
+	struct ino *ip;
+	if (!rw)
+		REFUSE(EROFS);
+	ip = iget(inum(h));
+	if (!ip->nlink && ip->dtime)
+		REFUSE(ENOENT);
+	return ip;
+}
+
+static struct ino *dir(u16 h, int write)
+{
+	struct ino *ip = write ? mine(h) : iget(inum(h));
+	if ((ip->mode & 0xf000) != 0x4000)
+		REFUSE(ENOTDIR);
+	return ip;
+}
+
+static int writes(struct rfsmsg *q, struct rfsmsg *r, u8 *data)
+{
+	struct ino *ip = mine(q->ino);
+	u32 at = q->off, b;
+	u16 o, c, w;
+	u8 *p, fresh;
+	if ((ip->mode & 0xf000) != 0x8000)
+		REFUSE((ip->mode & 0xf000) == 0x4000 ? EISDIR : EPERM);
+	if (ip->big || ip->flags & F_EXTENTS)
+		REFUSE(EFBIG);
+	for (o = 0; o < q->n; o += c, at += c) {
+		w = (u16)at & (bs - 1);
+		c = bs - w < q->n - o ? bs - w : q->n - o;
+		b = bmapw(ip, at >> lbs, &fresh);
+		p = fresh || c == bs ? slot(b, 0) : block(b);
+		memcpy(p + w, data + o, c);
+		bput(p);
+	}
+	if (at > ip->size)
+		ip->size = at;
+	ip->mtime = time(0);
+	iput(ip);
+	r->n = q->n;
+	r->size = ip->size;
+	return 0;
+}
+
+static int setattr(struct rfsmsg *q)
+{
+	struct ino *ip = mine(q->ino);
+	u16 m;
+	if (!ip->nlink && !q->nlink) {	/* made, never named: a create that failed */
+		ifree(ip);
+		return 0;
+	}
+	m = ip->mode & 0xf000 ? ip->mode & 0xf000 : (q->mode & S_IFMT) == S_IFDIR ? 0x4000 : 0x8000;
+	m |= q->mode & 07777;
+	if ((ip->mode & 0xf000) == 0x8000 && q->size != ip->size) {
+		if (ip->big || ip->flags & F_EXTENTS)
+			REFUSE(EFBIG);
+		if (q->size < ip->size)
+			trunc(ip, q->size);
+		else
+			ip->size = q->size;
+	} else if (m == ip->mode && q->uid == ip->uid && q->gid == ip->gid && q->mtime == ip->mtime)
+		return 0;
+	ip->mode = m;
+	ip->uid = q->uid;
+	ip->gid = q->gid;
+	ip->mtime = q->mtime;
+	iput(ip);
+	return 0;
+}
+
+/* LINK: a new file or directory (made by ALLOC, no links yet), or another
+ * name for a file. */
+static int rlink(struct rfsmsg *q, const char *nm)
+{
+	struct ino *dp = dir(q->ino, 1), *ip;
+	u32 e, at, prev, pe = dp->e;
+	u8 *p, fresh;
+	int t;
+	if (!*nm || strchr(nm, '/'))
+		REFUSE(EINVAL);
+	if (dfind(dp, nm, &at, &prev))
+		REFUSE(EEXIST);
+	ip = mine((u16)q->off);
+	e = ip->e;
+	if (!ip->nlink) {
+		if ((q->mode & S_IFMT) != S_IFDIR && (q->mode & S_IFMT) != S_IFREG)
+			REFUSE(EPERM);		/* no devices here */
+		t = (q->mode & S_IFMT) == S_IFDIR ? 2 : 1;
+		ip->mode = (t == 2 ? 0x4000 : 0x8000) | (q->mode & 07777);
+		ip->nlink = 1;
+		if (t == 2) {			/* its . and .. */
+			ip->nlink = 2;
+			p = slot(bmapw(ip, 0, &fresh), 0);
+			dset(p, e, ".", 1, 12, 2);
+			dset(p + 12, pe, "..", 2, bs - 12, 2);
+			bput(p);
+			ip->size = bs;
+			count((e - 1) / ipg, 16, 0, 1);
+		}
+		iput(ip);
+		if (t == 2 && (dp = iget(pe))->nlink < 65000) {
+			dp->nlink++;
+			iput(dp);
+		}
+	} else {
+		if ((ip->mode & 0xf000) == 0x4000 || ip->nlink >= 65000)
+			REFUSE(EPERM);
+		t = (ip->mode & 0xf000) == 0xa000 ? 7 : 1;
+		ip->nlink++;
+		iput(ip);
+	}
+	dlink(iget(pe), nm, e, t);
+	return 0;
+}
+
+static int runlink(struct rfsmsg *q, const char *nm)
+{
+	struct ino *dp = dir(q->ino, 1), *ip;
+	u32 e, at, prev, pe = dp->e;
+	u8 *p;
+	if (!(e = dfind(dp, nm, &at, &prev)))
+		REFUSE(ENOENT);
+	ip = iget(e);
+	if ((ip->mode & 0xf000) == 0x4000) {
+		if ((q->mode & S_IFMT) != S_IFDIR)
+			REFUSE(EISDIR);
+		if (!dempty(ip))
+			REFUSE(ENOTEMPTY);
+	} else if ((q->mode & S_IFMT) == S_IFDIR)
+		REFUSE(ENOTDIR);
+	dp = iget(pe);
+	if (prev != ~0UL) {		/* the one before takes its room */
+		p = dat(dp, prev);
+		p16(p + 4, g16(p + 4) + g16(dat(dp, at) + 4));
+		p = dat(dp, prev);
+	} else {
+		p = dat(dp, at);
+		p32(p, 0);
+	}
+	bput(p);
+	if ((ip = iget(e))->mode >> 12 == 4) {
+		if ((dp = iget(pe))->nlink > 2)
+			dp->nlink--;
+		dp->mtime = time(0);
+		iput(dp);
+		destroy(iget(e));
+	} else {
+		(dp = iget(pe))->mtime = time(0);
+		iput(dp);
+		if (!--(ip = iget(e))->nlink)
+			destroy(ip);
+		else
+			iput(ip);
+	}
+	ldir = 0;
+	return 0;
+}
+
 /* Answer q into r, with data after it; the length of the data. */
 static int answer(struct rfsmsg *q, struct rfsmsg *r, u8 *rd)
 {
@@ -288,16 +938,14 @@ static int answer(struct rfsmsg *q, struct rfsmsg *r, u8 *rd)
 	char nm[DIRSIZ + 1], s[DIRSIZ + 1];
 	u32 pos, at, e;
 	u16 h, k, o, c;
+	memcpy(nm, q->name, DIRSIZ);
+	nm[DIRSIZ] = 0;
 	switch (q->op) {
 	case RFS_GETATTR:
 		attrs(iget(inum(q->ino)), r);
 		return 0;
 	case RFS_LOOKUP:
-		ip = iget(inum(q->ino));
-		if ((ip->mode & 0xf000) != 0x4000)
-			REFUSE(ENOTDIR);
-		memcpy(nm, q->name, DIRSIZ);
-		nm[DIRSIZ] = 0;
+		ip = dir(q->ino, 0);
 		pos = 0;
 		while ((h = dnext(ip, &pos, s)))
 			if (!strcmp(s, nm)) {
@@ -318,14 +966,14 @@ static int answer(struct rfsmsg *q, struct rfsmsg *r, u8 *rd)
 					;
 			for (k = 0; k + sizeof de <= q->n; k += sizeof de) {
 				memset(&de, 0, sizeof de);
-				if (!(de.d_ino = dnext(ip, &pos, s)))
+				if (!(de.d_ino = dnext(iget(e), &pos, s)))
 					break;
 				memcpy(de.d_name, s, DIRSIZ);
 				memcpy(rd + k, &de, sizeof de);
 			}
 			ldir = e, loff = at + k, lpos = pos;
 			r->n = k;
-			r->size = ip->size;
+			r->size = iget(e)->size;
 			return k;
 		}
 		r->size = ip->size;
@@ -349,10 +997,26 @@ static int answer(struct rfsmsg *q, struct rfsmsg *r, u8 *rd)
 		}
 		r->n = k;
 		return k;
+	case RFS_WRITE:
+		return writes(q, r, (u8 *)(q + 1));
+	case RFS_SETATTR:
+		return setattr(q);
+	case RFS_ALLOC:
+		if (!rw)
+			REFUSE(EROFS);
+		if (!(r->ino = handle(e = ialloc()))) {
+			ifree(iget(e));
+			REFUSE(ENFILE);
+		}
+		return 0;
+	case RFS_LINK:
+		return rlink(q, nm);
+	case RFS_UNLINK:
+		return runlink(q, nm);
 	case RFS_RELEASE:
 		return 0;
 	}
-	REFUSE(EROFS);
+	REFUSE(EINVAL);
 	return 0;
 }
 
@@ -375,6 +1039,8 @@ static void serve(void)
 				fprintf(stderr, "request %d on %u: error %d\n", q->op, q->ino, failerr);
 		} else
 			k = answer(q, r, rep + sizeof *r);
+		if (sbdirty && !setjmp(failed))
+			sbput();
 		write(ch, rep, sizeof *r + k);
 	}
 }
@@ -384,33 +1050,55 @@ static void serve(void)
 /* Read and check the superblock: 0, or why not. */
 static const char *super(void)
 {
-	static u8 sb[256];
 	u32 log, compat;
 	if (rdat(0, 1024, sb, sizeof sb) < 0)
 		return "cannot read it";
 	if (g16(sb + 56) != EXT_MAGIC)
-		return "not an ext2 or ext3 filesystem";
+		return "not an ext2, ext3 or ext4 filesystem";
 	ninodes = g32(sb);
+	nblocks = g32(sb + 4);
+	fdb = g32(sb + 20);
 	log = g32(sb + 24);
+	bpg = g32(sb + 32);
 	ipg = g32(sb + 40);
 	isz = g32(sb + 76) ? g16(sb + 88) : 128;
+	firstino = g32(sb + 76) ? g32(sb + 84) : 11;
 	incompat = g32(sb + 76) ? g32(sb + 96) : 0;
 	compat = g32(sb + 92);
 	if (log > 2)
 		return "blocks bigger than 4 KB";
-	if (!ipg || isz < 128 || isz & (isz - 1))
+	if (!ipg || !bpg || isz < 128 || isz & (isz - 1) || fdb >= nblocks || firstino < 2)
 		return "its superblock is damaged";
-	if (incompat & (I_EXTENTS | I_64BIT))
-		return "ext4 is not supported";
 	if (incompat & ~I_OK)
-		return "it uses features this cannot read";
+		return "it uses features this cannot read (inline data, encryption, meta_bg)";
 	lbs = 10 + log;
 	bs = 1 << lbs;
-	gdt = g32(sb + 20) + 1;
+	dsz = incompat & I_64BIT ? g16(sb + 254) : 32;
+	if (dsz < 32 || dsz > bs || dsz & (dsz - 1))
+		return "its superblock is damaged";
+	gdt = fdb + 1;
+	ngroups = (nblocks - fdb + bpg - 1) / bpg;
+	extra = isz > 128 ? g16(sb + 0x15e) : 0;	/* s_want_extra_isize */
+	if (extra > isz - 128)
+		extra = 0;
 	if (incompat & I_RECOVER)
 		fprintf(stderr, "extmount: warning: the journal was not replayed (not unmounted cleanly); "
 				"what was written last may be missing\n");
-	say("ext%d", compat & 4 ? 3 : 2);
+	say("ext%d", incompat & I_EXTENTS ? 4 : compat & 4 ? 3 : 2);
+	return 0;
+}
+
+/* Why it cannot be written; 0 if it can. */
+static const char *readonly(void)
+{
+	if (incompat & I_RECOVER)
+		return "its journal needs replaying (e2fsck it elsewhere)";
+	if (incompat & (I_EXTENTS | I_64BIT))
+		return "ext4 is read-only here";
+	if (incompat & ~I_WRITE || g32(sb + 100) & ~R_WRITE)
+		return "it has features this does not write (metadata checksums, or others)";
+	if (!(g16(sb + 58) & 1) || g16(sb + 58) & 2)
+		return "it was not unmounted cleanly, or has errors (e2fsck it)";
 	return 0;
 }
 
@@ -418,19 +1106,31 @@ int main(int argc, char **argv)
 {
 	char from[48];
 	const char *why;
-	static int i = 1;
+	static int i = 1, ro;
 	int n;
-	if (i < argc && !strcmp(argv[i], "-t"))
-		trace = 1, i++;
+	for (; i < argc && argv[i][0] == '-'; i++)
+		if (!strcmp(argv[i], "-t"))
+			trace = 1;
+		else if (!strcmp(argv[i], "-r"))
+			ro = 1;
+		else if (!strcmp(argv[i], "-o") && i + 1 < argc && (!strcmp(argv[i + 1], "ro") || !strcmp(argv[i + 1], "rw")))
+			ro = argv[++i][1] == 'o';
+		else
+			break;
 	if (argc - i != 2) {
-		fprintf(stderr, "usage: mount [-t] device[p1-4] /dir\n");
+		fprintf(stderr, "usage: mount [-t] [-r] device[p1-4] /dir\n");
 		return 2;
 	}
 	if (argv[i + 1][0] != '/') {
 		fprintf(stderr, "extmount: %s: give the directory's full path\n", argv[i + 1]);
 		return 2;
 	}
-	if ((fd = partopen(argv[i], &part)) < 0) {
+	if ((fd = partopen(argv[i], ro ? O_RDONLY : O_RDWR | O_PASTFS, &part)) < 0 && !ro && errno == EROFS) {
+		fprintf(stderr, "extmount: %s: write protected: read-only\n", argv[i]);
+		ro = 1;
+		fd = partopen(argv[i], O_RDONLY, &part);
+	}
+	if (fd < 0) {
 		fprintf(stderr, "extmount: %s: %s\n", argv[i],
 			errno == ENXIO ? "the disk has no such partition" : strerror(errno));
 		return 1;
@@ -439,6 +1139,9 @@ int main(int argc, char **argv)
 		fprintf(stderr, "extmount: %s: %s\n", argv[i], why);
 		return 1;
 	}
+	if (!ro && (why = readonly()))
+		fprintf(stderr, "extmount: %s: read-only: %s\n", argv[i], why);
+	rw = !ro && !why;
 	if (setjmp(failed)) {
 		fprintf(stderr, "extmount: %s: cannot read its root directory\n", argv[i]);
 		return 1;
@@ -451,6 +1154,16 @@ int main(int argc, char **argv)
 	if ((ch = rfsmount(argv[i + 1], from)) < 0) {
 		fprintf(stderr, "extmount: %s: %s\n", argv[i + 1], strerror(errno));
 		return 1;
+	}
+	if (rw) {			/* in use: not clean until umount */
+		if (setjmp(failed)) {
+			fprintf(stderr, "extmount: %s: cannot write it\n", argv[i]);
+			return 1;
+		}
+		p16(sb + 58, g16(sb + 58) & ~1);
+		p16(sb + 52, g16(sb + 52) + 1);	/* mounts */
+		p32(sb + 44, time(0));		/* when */
+		sbput();
 	}
 	if ((n = fork()) < 0) {
 		perror("extmount: fork");
@@ -469,8 +1182,14 @@ int main(int argc, char **argv)
 			dup2(t, 2);
 			close(t);
 		}
-		fprintf(stderr, "serving %s on %s\n", from, argv[i + 1]);
+		fprintf(stderr, "serving %s on %s%s\n", from, argv[i + 1], rw ? "" : ", read-only");
 	}
 	serve();
+	if (rw && !setjmp(failed)) {	/* unmounted: clean */
+		p16(sb + 58, g16(sb + 58) | 1);
+		p32(sb + 48, time(0));
+		sbput();
+		sync();
+	}
 	return 0;
 }

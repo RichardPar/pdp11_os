@@ -12,6 +12,7 @@
 #define O_TRUNC 0200
 #define O_EXCL 0400
 #define O_NONBLOCK 04000	/* reads and writes that would wait fail with EAGAIN */
+#define O_PASTFS 01000	/* a disk: for writing while its filesystem is mounted, past its end only */
 
 struct timespec { u32 tv_sec; long tv_nsec; };
 #define CLOCK_REALTIME 0

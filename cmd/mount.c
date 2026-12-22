@@ -4,9 +4,9 @@
  *					/lib/dnmount; -t traces its DAP
  * mount [-t] [-o opts] host:/path dir	a directory another machine exports by
  *					NFS, served by /lib/nfsmount
- * mount [-t] device[p1-4] directory	an ext2 or ext3 filesystem, on a disk or
- *					one of its partitions, served read-only
- *					by /lib/extmount */
+ * mount [-t] [-r] device[p1-4] directory	an ext2, ext3 or ext4 filesystem, on a
+ *					disk or one of its partitions, served by
+ *					/lib/extmount; -r read-only */
 #include <libc.h>
 
 #define MOUNTS "/etc/mounts"
@@ -31,12 +31,12 @@ static int has(int fd, long at, int a, int b)
 	return lseek(fd, at, 0) == at && read(fd, m, 2) == 2 && m[0] == a && m[1] == b;
 }
 
-/* Does src name an ext2 or ext3 filesystem (and not this system's, whose
+/* Does src name an ext2, ext3 or ext4 filesystem (and not this system's, whose
  * loader lies where ext's magic would), or a partition (devicep2)? */
 static int isext(const char *src)
 {
 	long start;
-	int fd = partopen(src, &start), r;
+	int fd = partopen(src, O_RDONLY, &start), r;
 	struct stat s;
 	if (fd < 0)
 		return stat(src, &s) < 0;	/* devicepN, not there: extmount says why */
@@ -64,7 +64,7 @@ static int one(char *src, char *dir, char *opts, int quiet)
 			execv("/lib/dnmount", a);
 		else if (strstr(src, ":/"))
 			execv("/lib/nfsmount", a);
-		else if (!*opts && isext(src))
+		else if (isext(src))
 			execv("/lib/extmount", a);
 		else if (!*opts && mount(src, dir) == 0)
 			_exit(0);
@@ -178,7 +178,7 @@ int main(int argc, char **argv)
 			    "       mount -a\n"
 			    "       mount 'NODE::dir' directory\n"
 			    "       mount [-o options] host:/path directory\n"
-			    "       mount [-t] device[p1-4] directory  (ext2, ext3)\n");
+			    "       mount [-t] [-r] device[p1-4] directory  (ext2, ext3, ext4)\n");
 		return 1;
 	}
 	if (mount(argv[1], argv[2]) < 0) {

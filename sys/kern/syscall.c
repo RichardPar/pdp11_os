@@ -114,16 +114,17 @@ out:
 	return ip;
 }
 
-/* Open an RL or RK pack itself.  Discards what was cached from an earlier pack. */
-static int diskopen(int u, int write)
+/* Open an RL or RK pack itself.  Discards what was cached from an earlier pack.
+ * past: O_PASTFS, writing only after a mounted filesystem (rawio sees to it). */
+static int diskopen(int u, int write, int past)
 {
 	int err;
 	if (u == 255)		/* the root disk */
-		return write && !fixable(rootdev) ? -EBUSY : 0;
+		return write && !past && !fixable(rootdev) ? -EBUSY : 0;
 	if (u >= NDISK - 1)
 		return -ENODEV;
 	if (fsbusy(u + 1))
-		return write ? -EBUSY : 0;
+		return write && !past ? -EBUSY : 0;
 	bflush(u + 1);		/* before packopen accepts a changed pack */
 	if ((err = packopen(u + 1, write)))
 		return err;
@@ -182,7 +183,7 @@ static long s_open(u16 *a)
 		else if (dev >> 8 == 3 && (dev & 0377) == 254)
 			err = cur->euid ? -EPERM : tuattach(f);
 		else if (dev >> 8 == 3)
-			err = diskopen(dev & 0377, acc);
+			err = diskopen(dev & 0377, acc, a[1] & O_PASTFS);
 		else if (dev >> 8 == 4) {
 			if (!(err = netopen(f)))
 				f->mode |= F_NET;
