@@ -194,6 +194,7 @@ int bflush(int dev)
 		}
 	}
 	rpwait();		/* write-behind may still be queued */
+	rawait();
 	rlwait();
 	rkwait();
 	tuwait();
@@ -222,11 +223,13 @@ void binval(int dev)
  * @return bytes moved, 0 at the end of the disk, or -errno if nothing moved.
  *
  * A write of a whole block skips the read it would only overwrite.  On an
- * MSCP disk the whole blocks of a request, from a block boundary and an even
- * address, go as one command straight to or from the caller's memory; the
- * cache is flushed first, and a write drops what it held, to stay in step.
- * Refused with -EBUSY while a filesystem on the disk is mounted, unless
- * fixable() says it is the fsck case.
+ * MSCP disk the whole blocks of a request of more than 4 KB, from a block
+ * boundary and an even address, go as one command straight to or from the
+ * caller's memory; the cache is flushed first, and a write drops what it
+ * held, to stay in step.  Smaller ones (a filesystem's blocks, as extmount
+ * writes them) stay in the cache, written later, as on any other disk.
+ * A write to a mounted filesystem, or what is before it, is refused with
+ * -EBUSY unless fixable() says it is the fsck case (see fsguard()).
  */
 int rawio(int dev, u32 pa, u32 off, u16 n, int write)
 {
@@ -234,13 +237,13 @@ int rawio(int dev, u32 pa, u32 off, u16 n, int write)
 	u16 done = 0, o, k;
 	struct buf *b;
 
-	if (write && fsbusy(dev) && !fixable(dev))
+	if (write && off < fsguard(dev))
 		return -EBUSY;
 	if (off >= size)
 		return write ? -ENOSPC : 0;
 	if (n > size - off)
 		n = (u16)(size - off);
-	if (ISRA(dev) && n >= 2 * BLK && !((u16)off & (BLK - 1)) && !((u16)pa & 1)) {
+	if (ISRA(dev) && n > 8 * BLK && !((u16)off & (BLK - 1)) && !((u16)pa & 1)) {
 		int r;
 		k = n & ~(BLK - 1);
 		bflush(dev);

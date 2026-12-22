@@ -6,7 +6,9 @@ settings and files.  The filesystem is rebuilt and checked before anything
 is replaced, and the old image is kept beside it under a dated name.
 
 From the new build:  boot block, kernel, /dev, and every file it supplies.
-Kept from the old:   the files in KEEP, and everything the build does not supply."""
+Kept from the old:   the files in KEEP, and everything the build does not supply.
+A disk divided by tools/part.py keeps its table and every partition after the
+first as they are; the filesystem stays the size of partition 1."""
 import glob, os, struct, subprocess, sys, time
 import mkfs
 
@@ -168,6 +170,15 @@ def inuse(path):
             maybe = maybe or pid
     return maybe, maybe is None
 
+def p1end(path):
+    """The end of partition 1 if the disk has a table (tools/part.py), else None."""
+    with open(path, 'rb') as f:
+        b = f.read(BLK)
+    if b[510:] != b'\x55\xaa' or b[446 + 4] != 0x7f:
+        return None
+    start, n = struct.unpack('<II', b[446 + 8:446 + 16])
+    return start + n
+
 def main(run, newimg, force=False):
     pid, sure = inuse(run)
     if pid and sure:
@@ -179,8 +190,12 @@ def main(run, newimg, force=False):
     if rc:
         sys.exit(f'{out}upgrade: {run} is damaged; nothing changed')
     old, new = Image(run), Image(newimg)
-    if os.path.getsize(run) != os.path.getsize(newimg) or old.size != new.size:
+    end = p1end(run)
+    if os.path.getsize(run) != os.path.getsize(newimg) or old.size[1] != new.size[1] or \
+       (old.size != new.size and not (end and old.size[0] + FSBASE <= end)):
         sys.exit(f'upgrade: {run} and {newimg} are for different disks; nothing changed')
+    if end:
+        new.size = old.size             # partition 1's, not the whole disk's
     size, old, new = new.size, old.files, new.files
     tree = merge(old, new)
     tmp = run + '.tmp'
@@ -193,6 +208,18 @@ def main(run, newimg, force=False):
             else:
                 o.seek(len(d), 1)
         o.truncate(os.path.getsize(newimg))
+        if end:                         # the table, and what follows partition 1
+            with open(run, 'rb') as r:
+                b0 = r.read(BLK)
+                o.seek(446)
+                o.write(b0[446:])
+                r.seek(end * BLK)
+                o.seek(end * BLK)
+                while d := r.read(1 << 20):
+                    if any(d):
+                        o.write(d)
+                    else:
+                        o.seek(len(d), 1)
     os.remove(tmp + '.fs')
     rc, out = fsck(tmp)
     # read the result back and compare every file with what was intended

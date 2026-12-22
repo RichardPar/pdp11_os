@@ -12,7 +12,7 @@ failure. Commands marked *(root)* refuse other users or need root's files.
 | [Text](#text) | `echo grep sort uniq head tail cut tr wc expr test [` |
 | [Processes and the system](#processes-and-the-system) | `ps kill nice nohup sleep cron date sysinfo mem who whoami id env sync halt reboot` |
 | [Users and logins](#users-and-logins) | `user passwd su edit config login getty init` |
-| [Disks](#disks) | `mount umount df dd mkfs fsck resizefs tu58d` |
+| [Disks](#disks) | `mount umount df dd mkfs fsck resizefs part tu58d` |
 | [Network hardware](#network-hardware) | `modload modunload lsmod ether` |
 | [TCP/IP](#tcpip) | `netd telnetd httpd ftpd ftp ifconfig ping host ntpdate nc` |
 | [DECnet](#decnet) | `dnetd nmld ncp loop dndir dntype dncopy dndel dnrename sethost ctermd fald` |
@@ -37,7 +37,7 @@ Alphabetically: [`[`](#test), [`basic`](#basic), [`bbs`](#bbs), [`bbsadm`](#bbsa
 [`modload`](#modload-modunload-lsmod),
 [`modunload`](#modload-modunload-lsmod), [`more`](#more),
 [`mount`](#mount), [`mv`](#cp-mv), [`nc`](#nc), [`ncp`](#ncp),
-[`netd`](#netd), [`nice`](#nice), [`nohup`](#nohup), [`ntpdate`](#ntpdate), [`passwd`](#passwd), [`ping`](#ping),
+[`netd`](#netd), [`nice`](#nice), [`nohup`](#nohup), [`ntpdate`](#ntpdate), [`part`](#part), [`passwd`](#passwd), [`ping`](#ping),
 [`ps`](#ps), [`pwd`](#pwd), [`reboot`](#reboot), [`resizefs`](#resizefs), [`rm`](#rm), [`rmdir`](#mkdir-rmdir),
 [`serseq`](#test-programs), [`sethost`](#sethost), [`sh`](#the-shell), [`sleep`](#sleep), [`sort`](#sort),
 [`stress`](#test-programs), [`su`](#su), [`sync`](#sync),
@@ -157,8 +157,9 @@ end of a pipeline.
 
 ## Archives
 
-Names on this system have at most 14 characters, and a longer one is cut. These
-programs will not let two files become one that way: the second is reported and
+Names on this system have at most 14 characters, and a longer one is cut (an
+ext or NFS mount holds 255, and cuts nothing). These programs will not let two files
+become one that way: the second is reported and
 left out. Nothing is ever extracted outside the current directory (a leading `/`
 is dropped, and a name with `..` refused), and there are no symbolic links.
 Files get back their modes and times.
@@ -191,8 +192,8 @@ Compress each file to `file.gz`, or expand `file.gz` to `file` (and `file.tgz` t
 standard output. `-c` writes to standard output and keeps the file, `-k` keeps it,
 `-f` replaces without asking, `-t` only tests, `-v` reports the sizes, `-n` leaves
 out the name and time, `-d` expands. `-1` is the quickest, `-9` the smallest; `-6`
-is usual. `gzip` refuses a file whose name with `.gz` would be over 14 characters:
-use `gzip -c file > short.gz`.
+is usual. `gzip` refuses a file whose name with `.gz` would be over 14 characters
+(except on an ext mount): use `gzip -c file > short.gz`.
 
 ### zip, unzip
 `zip [-jqr] [-0 to -9] archive file...`, `zip -d archive member...`
@@ -463,7 +464,8 @@ not run by hand.
 Up to 8 disks can be mounted at once. Devices: `/dev/rp0`-`/dev/rp7` (RP04/05/06; `rp0` only if it is not the root), `/dev/rl0`-`/dev/rl3`
 (RL01/02), `/dev/rk0`-`/dev/rk7` (RK05), `/dev/ra0`-`/dev/ra7` (MSCP disks:
 UDA50, UD33, RQDX3 and the like). `/dev/root` is the disk the system booted
-from.
+from. A disk divided by [`part`](#part) names its partitions with `p1`-`p4`
+after the disk: `/dev/rootp2`, `/dev/rl1p2`.
 
 ### mount
     mount                                  # what is mounted
@@ -471,6 +473,7 @@ from.
     mount -a                               # (root) everything in /etc/mounts
     mount [-t] 'NODE::dir' directory       # (root) another DECnet node's files
     mount [-t] [-o opts] host:/path dir    # (root) a directory exported by NFS
+    mount [-t] [-r] device[p1-4] directory # (root) an ext2, ext3 or ext4 filesystem
 List what is mounted, or mount a disk on a directory, given by its full path.
 
 A source with `::` mounts a directory on another node, through its file
@@ -511,7 +514,9 @@ A source `host:/path` mounts a directory another machine exports by NFS
   if the server does not answer. Directories can be made and removed; `mv` links and
   unlinks, or renames where the server cannot link.
 - A directory is listed when it is looked in, and again after 30 seconds.
-  Names longer than 14 characters are shortened as above.
+  Names are the server's, whole, up to 255 characters, as on an ext mount
+  (below). Room for them is shared: a directory of very many very long
+  names may not all be shown at once.
 - Files belong to root here, with the permissions the server gives, so
   other users may only read them; `-o owner=NAME` gives them to that user
   instead (as `owner=bbs` for a BBS file area). The server decides what may
@@ -524,6 +529,56 @@ A source `host:/path` mounts a directory another machine exports by NFS
 
       mkdir /mnt/pub
       mount -o uid=1000,gid=1000 192.168.10.151:/srv/pub /mnt/pub
+
+A device holding an ext2, ext3 or ext4 filesystem (Linux's), a whole pack or a
+partition such as `/dev/rootp2`, is served by `/lib/extmount` until it is
+unmounted. The kernel keeps only its own filesystem; the ext one is handled
+by that process, in its own memory:
+
+- ext2, ext3 and ext4 can be written: files made, written, truncated,
+  linked and removed, directories made and removed, modes, owners and
+  times. ext4 as `mke2fs` makes it: extents, 64-bit descriptors, flex_bg,
+  and metadata checksums, made right on everything written. A directory's
+  htree index is dropped when a name is added (Linux reads it without one;
+  `e2fsck -D` makes it again).
+- ext3's and ext4's journal is written, as Linux does with `data=ordered`:
+  a change to the metadata is kept until it is committed, a second after
+  the last request (or sooner, when the cache fills), into the journal and
+  only then where it belongs; a file's data is written first. If the system
+  stops (a crash, or `halt` without `umount`), the next mount replays the
+  journal, here or on Linux, and the filesystem is as it was at the last
+  commit, not half way through a change. While mounted it is marked
+  needs_recovery, as Linux marks it. ext2 has no journal: while mounted it
+  is marked not clean, and `umount` marks it clean.
+- It is mounted read-only, saying why, with `-r` (or `-o ro` in
+  `/etc/mounts`), on a write-protected pack, for features not written here
+  (bigalloc, quotas, MMP, inline data), for a journal that cannot be
+  replayed, and for a filesystem not unmounted cleanly or with errors
+  (`e2fsck` it on Linux first).
+- Checksums are not checked when reading. Inline data, encryption and
+  meta_bg are refused, as is anything past 2^32 blocks.
+- A filesystem whose system stopped without unmounting it has transactions
+  left in its journal: they are replayed at mount, as Linux does
+  ("journal replayed, 3 blocks"), ext3 or ext4, its checksums kept right.
+  Then files left on the orphan list (removed while open, or being cut
+  short) are finished, where it can be written. With `-r`, or a
+  write-protected pack, nothing is replayed: it says so, and what was
+  written last may be missing.
+- Names are whole, up to 255 characters, for every program that reads
+  directories (`ls`, `find`, the shell's `*` and Tab, `xfilemanager`,
+  `ftpd`, `httpd`, the archivers). A path can have 511 characters.
+  `fald` leaves out names over 14 characters, and `xfilemanager` shows the
+  first 13 of one, then `>`.
+- A symbolic link reads as a small file holding where it points. Devices,
+  fifos and sockets are not shown, and none can be made. Set-user-ID bits
+  are not shown. Creating a file where it cannot be written says "disk full".
+- Inode numbers above 64511 get numbers of their own, up to 1024 of them;
+  make big filesystems with `mke2fs -N` to keep under that.
+- `-t` writes what is done to `/tmp/extmount.log`.
+
+      mkdir /mnt
+      mount /dev/rootp2 /mnt
+      cp /mnt/notes.txt /home/guest
 
 ### umount
 `umount device`, `umount directory`, `umount NODE::dir`, `umount host:/path` *(root)*
@@ -555,7 +610,8 @@ both are discarded) are in `/dev`.
 Make an empty filesystem on a pack. It refuses a pack that already has one
 unless given `-f`, which erases it. On an MSCP disk (`/dev/ra0`-`/dev/ra7`) it
 fills the whole drive as one filesystem, whatever its size; a write-protected or
-empty drive is refused ("write protected", "drive not ready").
+empty drive is refused ("write protected", "drive not ready"). On a divided
+disk (see [`part`](#part)) it fills partition 1 only.
 
 ### resizefs
 `resizefs [-p] device` *(root)*
@@ -567,7 +623,23 @@ unused: an unmounted pack, or the root at boot, when only `init` and
 `resizefs` run. `init` runs `resizefs -p /dev/root` at every boot, so the MSCP
 image grows to fit its drive the first time it starts (a Sabre 850 is twice an
 RA81); `-p` says nothing unless it grows something. Nothing moves, so it takes
-a second. It cannot shrink a filesystem or add inodes.
+a second. It cannot shrink a filesystem or add inodes. On a divided disk it
+grows only to the end of partition 1.
+
+### part
+    part device                            # list a disk's partitions
+    part -n device MB                      # (root) divide a pack
+List or make a disk's partition table. `-n` makes partition 1 the first MB
+megabytes, for this system's filesystem (and the boot block and kernel), and
+partition 2 the rest, for an ext2, ext3 or ext4 filesystem made elsewhere. The
+table is the PC's (MBR), so Linux sees the partitions too. The pack must be
+unused, and a filesystem on it must already fit in MB megabytes.
+
+The root disk is divided before it boots, on the host: `make part` (or
+`make part MB=20 EXT=dir`, which also fills partition 2 with an ext3 copy of
+`dir`; `EXTFS=ext4` for ext4) runs `tools/part.py` on `run/disk.img`. It cuts the filesystem down to
+partition 1, which needs every block in use to lie inside it. `make upgrade`
+keeps the table and partition 2 as they are.
 
 ### fsck
 `fsck [-y | -p] device` *(root)*
@@ -664,7 +736,7 @@ A data connection is made only to or from the caller's own address. If `ftpd` is
 NAT, `-P 2100-2103` keeps the ports of passive ones in that range, to be let through too. Each caller
 takes two of the system's 16 sockets while a file is moving; one who says nothing for 15 minutes is
 cut off. A name longer than 14 characters is refused, as the system would cut it short and could
-replace another file. `-f` stays in the foreground and logs each command.
+replace another file; on an ext mount, one of up to 255 is taken. `-f` stays in the foreground and logs each command.
 
 ### ftp
 `ftp [-Ainv] [host [port]]`

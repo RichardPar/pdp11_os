@@ -1,7 +1,7 @@
 /* find [path...] [-name pattern] [-type f|d|c]: prints matching paths.
  * Patterns use * and ?. */
 #include <libc.h>
-static char path[128], *name;
+static char path[PATH_MAX], *name;
 static int type, rc;
 
 static int match(const char *p, const char *s)
@@ -22,10 +22,10 @@ static int match(const char *p, const char *s)
 static void walk(void)
 {
 	struct stat st;
-	struct dirent de;
-	unsigned n = strlen(path);
-	long off = 0;
-	int fd, m;
+	struct direct *de;
+	DIR *d;
+	unsigned n = strlen(path), done = 0, k;
+	int m;
 
 	if (stat(path, &st) < 0) {
 		perror(path);
@@ -38,29 +38,27 @@ static void walk(void)
 		printf("%s\n", path);
 	if (m != S_IFDIR)
 		return;
-	for (;; off += sizeof de) {	/* closed while below: see rm.c */
-		if ((fd = open(path, O_RDONLY)) < 0) {
+	for (;; done++) {	/* closed while below: see rm.c */
+		if (!(d = opendir(path))) {
 			perror(path);
 			rc = 1;
 			return;
 		}
-		lseek(fd, off, 0);
-		while ((m = read(fd, &de, sizeof de)) == sizeof de &&
-		       (!de.d_ino || !strncmp(de.d_name, ".", DIRSIZ) || !strncmp(de.d_name, "..", DIRSIZ)))
-			off += sizeof de;
-		close(fd);
-		if (m != sizeof de)
+		for (k = 0; (de = readdir(d)) &&
+		     (!strcmp(de->d_name, ".") || !strcmp(de->d_name, "..") || k++ < done);)
+			;
+		closedir(d);
+		if (!de)
 			return;
-		if (n + DIRSIZ + 2 > sizeof path) {
+		m = n && path[n - 1] == '/' ? 0 : 1;
+		if (n + m + de->d_namlen + 1 > sizeof path) {
 			fdprintf(2, "%s: path too long\n", path);
 			rc = 1;
 			return;
 		}
-		m = n && path[n - 1] == '/' ? 0 : 1;
 		if (m)
 			path[n] = '/';
-		strncpy(path + n + m, de.d_name, DIRSIZ);
-		path[n + m + DIRSIZ] = 0;
+		strcpy(path + n + m, de->d_name);
 		walk();
 		path[n] = 0;
 	}

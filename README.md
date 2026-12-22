@@ -18,6 +18,11 @@ is on and what is fitted. It needs split I/D and 22-bit addressing, so not the
 - **Network:** TCP/IP with telnet logins and a small web server, and DECnet
   Phase IV, on a DEUNA/DELUA (Unibus) or DEQNA/DELQA (Q-bus) Ethernet card.
 - **Archives:** `tar`, `gzip`, `zip` and `lha` files, made and read, to and from other systems
+- **Other filesystems:** a disk can be divided (`make part`, `part`), with the
+  system's own filesystem in partition 1. An ext2, ext3 or ext4 one elsewhere is
+  mounted, served by a process of its own rather than the kernel: ext2, ext3
+  and ext4 read and written, names whole to 255 characters, ext3's and
+  ext4's journal written and replayed after a crash.
 - **X programs:** a desktop among them, drawing on another machine's screen
   over DECnet.
 
@@ -259,8 +264,12 @@ Besides the root disk, these can be formatted and mounted:
 | RK05 (2.4 MB) | RK11 at 17777400, vector 220 | `/dev/rk0`-`/dev/rk7` |
 | MSCP disks: RA81, RA92, RD54 and the like, and so a UDA50, UD33 or KDA50 with its drives | one controller at 17772150, vector 154, units 0-7 | `/dev/ra0`-`/dev/ra7` |
 
-In simh, add a drive with, for example, `set rp1 rp06` and `attach -n rp1
-rp1.dsk` before `boot`. `make rl02` boots with blank packs `run/rl0.img` and
+In simh, add a drive with, for example, `set rp1 rp06` and `attach -n -f rp1
+SIMH rp1.dsk` before `boot`. `-f SIMH` still makes a plain image, but without
+it simh takes the file as RAW, which it opens to write every 512-byte block
+through to the host's disk: writes then take about 5 s a MB, not 0.2.
+`set noasynch` (as in `sim/*.ini`) stops simh's I/O thread making disk times
+erratic while the CPU idles. `make rl02` boots with blank packs `run/rl0.img` and
 `run/rl1.img` in RL drives 0 and 1. As root:
 
     mkfs /dev/rp1                 # first time only; -f to erase an old filesystem

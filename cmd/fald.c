@@ -234,19 +234,17 @@ static int cmpent(const void *a, const void *b) { return strcmp(a, b); }
 
 static int readdir1(const char *dir)
 {
-	struct dirent de;
-	int f = open(dir, O_RDONLY);
+	struct direct *de;
+	DIR *d = opendir(dir);
 	nents = 0;
-	if (f < 0)
+	if (!d)
 		return -1;
-	while (read(f, &de, sizeof de) == sizeof de)
-		if (de.d_ino && nents < NENT) {
-			memcpy(ents[nents], de.d_name, DIRSIZ);
-			ents[nents][DIRSIZ] = 0;
-			if (strcmp(ents[nents], ".") && strcmp(ents[nents], ".."))
-				nents++;
-		}
-	close(f);
+	/* Names of an ext mount longer than DIRSIZ are not served: an RMS
+	 * name is short, and the buffers here are sized for this system's. */
+	while ((de = readdir(d)))
+		if (de->d_namlen <= DIRSIZ && nents < NENT && strcmp(de->d_name, ".") && strcmp(de->d_name, ".."))
+			strcpy(ents[nents++], de->d_name);
+	closedir(d);
 	qsort(ents, nents, sizeof ents[0], cmpent);
 	return 0;
 }

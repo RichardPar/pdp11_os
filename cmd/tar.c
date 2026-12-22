@@ -463,8 +463,8 @@ usage:
 			oops("the archive", "not from or to a terminal: name it with f");
 			return 2;
 		}
-	} else if ((s = strrchr(file, '/') ? strrchr(file, '/') + 1 : file), key == 'c' && strlen(s) > DIRSIZ) {
-		oops(file, "longer than the 14 characters a name can have");
+	} else if ((s = strrchr(file, '/') ? strrchr(file, '/') + 1 : file), key == 'c' && !namefits(file)) {
+		oops(file, "longer than the 14 characters a name can have here");
 		return 2;
 	} else if ((fd = open(file, key == 'c' ? O_RDWR | O_CREAT | O_TRUNC : key == 'r' ? O_RDWR : O_RDONLY, 0666)) < 0) {
 		oops(file, 0);

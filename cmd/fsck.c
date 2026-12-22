@@ -599,7 +599,7 @@ int main(int argc, char **argv)
 	data = sb[5];
 	if (sb[0] != MAGIC || sb[3] != 1 || sb[2] < 8 || sb[2] > 65528L ||
 	    itab < 1 + ((nblocks + 4095) >> 12) || data != itab + sb[2] / 8 || data >= nblocks ||
-	    (nblocks + base) * 512 > (u32)lseek(fd, 0L, 2))
+	    nblocks + base > (u32)fsend(fd))
 		fatal("no filesystem, or its first block is damaged; cannot repair");
 	ninodes = (unsigned)sb[2];
 	unclean = root ? sb[7] == 2 : sb[7] != 0;

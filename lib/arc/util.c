@@ -304,13 +304,6 @@ char *cleanname(char *p)
 	return *p ? p : 0;
 }
 
-/* Names here have at most 14 characters and the kernel cuts longer ones, so
- * two files could become one: is the last part of this one cut? */
-static int cut(const char *path)
-{
-	const char *s = strrchr(path, '/');
-	return strlen(s ? s + 1 : path) > DIRSIZ;
-}
 
 static void parents(char *path)
 {
@@ -362,7 +355,7 @@ int outfile(char *path, int force)
 			oops(path, "is a directory");
 			return -1;
 		}
-		if (cut(path)) {
+		if (!namefits(path)) {
 			oops(path, "not extracted: cut to 14 characters, its name is another file's");
 			return -1;
 		}
@@ -403,10 +396,9 @@ int outdir(char *path, unsigned mode)
 int walk(char *path, int recurse, int (*fn)(const char *, struct stat *))
 {
 	struct stat st;
-	struct dirent de;
-	u16 n = strlen(path), m;
-	long off = 0;
-	int fd, r;
+	struct direct *de;
+	DIR *d;
+	u16 n = strlen(path), m, done, k;
 
 	if (stat(path, &st) < 0) {
 		oops(path, 0);
@@ -416,27 +408,25 @@ int walk(char *path, int recurse, int (*fn)(const char *, struct stat *))
 		return -1;
 	if (!recurse || !S_ISDIR(st.st_mode))
 		return 0;
-	for (;; off += sizeof de) {
-		if ((fd = open(path, O_RDONLY)) < 0) {
+	for (done = 0;; done++) {
+		if (!(d = opendir(path))) {
 			oops(path, 0);
 			return -1;
 		}
-		lseek(fd, off, 0);
-		while ((r = read(fd, &de, sizeof de)) == sizeof de &&
-		       (!de.d_ino || !strncmp(de.d_name, ".", DIRSIZ) || !strncmp(de.d_name, "..", DIRSIZ)))
-			off += sizeof de;
-		close(fd);
-		if (r != sizeof de)
+		for (k = 0; (de = readdir(d)) &&
+		     (!strcmp(de->d_name, ".") || !strcmp(de->d_name, "..") || k++ < done);)
+			;
+		closedir(d);
+		if (!de)
 			return 0;
-		if (n + DIRSIZ + 2 > MAXPATH) {
+		if (n + de->d_namlen + 2 > MAXPATH) {
 			oops(path, "path too long");
 			return -1;
 		}
 		m = n;
 		if (path[m - 1] != '/')
 			path[m++] = '/';
-		strncpy(path + m, de.d_name, DIRSIZ);
-		path[m + DIRSIZ] = 0;
+		strcpy(path + m, de->d_name);
 		walk(path, 1, fn);
 		path[n] = 0;
 	}

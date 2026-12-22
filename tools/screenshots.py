@@ -228,17 +228,18 @@ def ini(tmp, disk, xu):
     open(path, 'w').write(f'''set cpu 11/70 4M
 set cpu idle
 set rp0 rp06
-attach rp0 {disk}
+attach -f rp0 SIMH {disk}
 set rp1 rp06
-attach -n rp1 {tmp}/rp1.dsk
+attach -n -f rp1 SIMH {tmp}/rp1.dsk
 set rl enabled
 set rl0 rl02
-attach -n rl0 {tmp}/rl0.dsk
+attach -n -f rl0 SIMH {tmp}/rl0.dsk
 set dz lines=8
 attach dz 127.0.0.1:{free_port()}
 set xu enabled
 set xu mac=08:00:2B:11:70:02
 {xu}
+set noasynch
 boot rp0
 ''')
     return path

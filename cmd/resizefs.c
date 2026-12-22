@@ -1,7 +1,8 @@
-/* resizefs [-p] device: grow a filesystem to fill its disk.  Only for a new
- * filesystem made with room to grow (mkfs on an MSCP disk, or the MSCP image),
- * and only while nothing else uses it: an unmounted pack, or the root disk at
- * boot, when only init and this are running.  init runs "resizefs -p" first
+/* resizefs [-p] device: grow a filesystem to fill its disk, or partition 1 of
+ * a divided one (see part).  Only for a new filesystem made with room to grow
+ * (mkfs on an MSCP disk, or the MSCP image), and only while nothing else uses
+ * it: an unmounted pack, or the root disk at boot, when only init and this
+ * are running.  init runs "resizefs -p" first
  * thing, so a new system grows to fit its drive by itself the first time it
  * boots.  -p says nothing unless it grows the filesystem. */
 #include <libc.h>
@@ -42,13 +43,13 @@ int main(int argc, char **argv)
 		perror(argv[argc - 1]);
 		return 2;
 	}
-	if (fstat(fd, &s) < 0 || (n = lseek(fd, 0, 2)) < 0) {
+	if (fstat(fd, &s) < 0 || (n = fsend(fd)) < 0) {
 		perror(argv[argc - 1]);
 		return 2;
 	}
 	root = (s.st_rdev & 0377) == 0377;
 	base = fsbase(fd);
-	n = n / 512 - base;
+	n -= base;		/* up to partition 1's end, if the disk has a table */
 	rd(0L);
 	if (l[0] != MAGIC) {
 		if (!p)

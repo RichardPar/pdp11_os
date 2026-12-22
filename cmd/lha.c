@@ -305,8 +305,8 @@ static int change(const char *arc, int key, char **argv)
 	struct stat st;
 	int old = stat(arc, &st) >= 0 && key != 'c', r, n = 0, gone = 0;
 
-	if (strlen(basename((char *)arc)) > DIRSIZ) {
-		oops(arc, "longer than the 14 characters a name can have");
+	if (!namefits(arc)) {
+		oops(arc, "longer than the 14 characters a name can have here");
 		return 1;
 	}
 	if ((old || key == 'd') && (fd = open(arc, O_RDONLY)) < 0) {

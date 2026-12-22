@@ -17,10 +17,11 @@
 #define ROWS 18
 #define STATUS (LIST + ROWS * ROWH + 4)
 #define MAXFILES 400
-#define PATHLEN 200
+#define PATHLEN PATH_MAX
+#define POOL 12000		/* the names, one after another */
 
 static struct entry {
-	char name[DIRSIZ + 1];
+	char *name;
 	u16 mode;
 	long size;
 	long mtime;
@@ -29,13 +30,14 @@ static struct entry {
 static const char *display;
 static char cwd[PATHLEN] = "/";
 static char message[100];
-static int nfiles, top, sel = -1, truncated;
+static char pool[POOL];
+static int nfiles, top, sel = -1, truncated, longest = DIRSIZ;
 static int lastclick = -1;
 static unsigned long lasttime;
 
 /* a name being typed, for New folder and Rename */
 static int asking;		/* 0, or the button asking */
-static char typed[DIRSIZ + 1];
+static char typed[NAME_MAX + 1];
 static int sure;		/* Delete has been clicked once */
 
 enum { B_UP, B_HOME, B_VIEW, B_EDIT, B_NEW, B_RENAME, B_DELETE, NBUTTON };
@@ -71,37 +73,37 @@ static int join(char *p, const char *name)
 
 static int load(void)
 {
-	struct dirent de;
+	struct direct *de;
 	struct stat st;
 	char p[PATHLEN];
 	struct entry *e;
-	int fd = open(cwd, O_RDONLY);
+	DIR *d = opendir(cwd);
+	int used = 0;
 
 	nfiles = truncated = 0;
-	if (fd < 0) {
+	longest = namemax(cwd);
+	if (!d) {
 		snprintf(message, sizeof message, "%s", strerror(errno));
 		return -1;
 	}
-	while (read(fd, &de, sizeof de) == sizeof de) {
-		if (!de.d_ino)
-			continue;
-		if (nfiles == MAXFILES) {
+	while ((de = readdir(d))) {
+		if (nfiles == MAXFILES || used + de->d_namlen >= POOL) {
 			truncated = 1;
 			break;
 		}
 		e = &file[nfiles];
-		memcpy(e->name, de.d_name, DIRSIZ);
-		e->name[DIRSIZ] = 0;
-		if (!strcmp(e->name, ".") || (!strcmp(e->name, "..") && !strcmp(cwd, "/")))
+		if (!strcmp(de->d_name, ".") || (!strcmp(de->d_name, "..") && !strcmp(cwd, "/")))
 			continue;
-		if (!join(p, e->name) || stat(p, &st) < 0)
+		if (!join(p, de->d_name) || stat(p, &st) < 0)
 			continue;
+		e->name = strcpy(pool + used, de->d_name);
+		used += de->d_namlen + 1;
 		e->mode = st.st_mode;
 		e->size = st.st_size;
 		e->mtime = st.st_mtime;
 		nfiles++;
 	}
-	close(fd);
+	closedir(d);
 	qsort(file, nfiles, sizeof file[0], order);
 	return 0;
 }
@@ -142,7 +144,11 @@ static void row(int r)
 		if (e->mode & 0111)	/* a program */
 			ui_fill(C_SEL, 12, y + 7, 7, 5);
 	}
-	ui_say(isdir(e) ? C_PINK : C_TEXT, bg, 32, y + 13, DIRSIZ, e->name);
+	if (strlen(e->name) > DIRSIZ) {	/* the column has room for DIRSIZ */
+		snprintf(b, sizeof b, "%.*s>", DIRSIZ - 1, e->name);
+		ui_say(isdir(e) ? C_PINK : C_TEXT, bg, 32, y + 13, DIRSIZ, b);
+	} else
+		ui_say(isdir(e) ? C_PINK : C_TEXT, bg, 32, y + 13, DIRSIZ, e->name);
 	if (isdir(e))
 		strcpy(b, "         -");
 	else
@@ -243,12 +249,12 @@ static void enter(const char *dir)
 
 static void up(void)
 {
-	char from[DIRSIZ + 1];
+	char from[NAME_MAX + 1];
 	int i;
 	if (!strcmp(cwd, "/"))
 		return;
-	strncpy(from, strrchr(cwd, '/') + 1, DIRSIZ);
-	from[DIRSIZ] = 0;
+	strncpy(from, strrchr(cwd, '/') + 1, NAME_MAX);
+	from[NAME_MAX] = 0;
 	enter("..");
 	for (i = 0; i < nfiles; i++)	/* where we came from */
 		if (!strcmp(file[i].name, from))
@@ -399,7 +405,7 @@ static void key(unsigned k)
 			asking = 0;
 		else if (k == 0xff08 && n)
 			typed[n - 1] = 0;
-		else if (k > ' ' && k < 127 && k != '/' && n < DIRSIZ) {
+		else if (k > ' ' && k < 127 && k != '/' && n < longest) {
 			typed[n] = k;
 			typed[n + 1] = 0;
 		}
@@ -503,7 +509,8 @@ int main(int argc, char **argv)
 		}
 		/* a program done: it may have changed what is here */
 		while (waitpid(-1, &st, WNOHANG) > 0) {
-			char was[DIRSIZ + 1] = "";
+			static char was[NAME_MAX + 1];
+			was[0] = 0;
 			if (sel >= 0)
 				strcpy(was, file[sel].name);
 			refresh(was);

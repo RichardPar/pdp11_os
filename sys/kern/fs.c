@@ -111,6 +111,13 @@ void fsinit(void)
 
 int fsbusy(int dev) { return fs[dev].busy; }
 
+/* The bytes of a disk a raw write may not touch: up to the end of its
+ * mounted filesystem, unless it is the root that fsck may fix at boot. */
+u32 fsguard(int dev)
+{
+	return fs[dev].busy && !fixable(dev) ? (fs[dev].nblocks + FSB(dev)) << 9 : 0;
+}
+
 /* The directory a disk or remote mount is on; 0 if none. */
 static struct inode *mnton(int dev) { return REMOTE(dev) ? rfson(dev) : fs[dev].on; }
 
@@ -126,7 +133,8 @@ int inuse(int dev)
 /* Raw devices: minor 0-3 are the RL drives, 4-11 the RK drives, 12-18 RH70
  * units 1-7, 255 the root disk. */
 int diskno(u16 minor) { return minor == 255 ? rootdev : (int)minor + 1; }
-u32 disksize(int dev) { return dev ? packsize(dev) : fs[0].nblocks + FSBASE; }
+/* The whole drive: a partition after the filesystem is reached through it. */
+u32 disksize(int dev) { return dev ? packsize(dev) : rpsize(0); }
 
 /* The root disk may be written directly at boot, while only init and fsck
  * exist.  fsreload then picks up what was changed. */
@@ -754,7 +762,7 @@ struct inode *cross(struct inode *ip)
  */
 static struct inode *walk(const char *p, char *name, int *err)
 {
-	char c[DIRSIZ + 1];
+	char c[NAME_MAX + 1];	/* cut to DIRSIZ in this system's own directories */
 	struct inode *ip, *np;
 	u16 ino;
 	int i;
@@ -780,7 +788,7 @@ static struct inode *walk(const char *p, char *name, int *err)
 			return ip;
 		}
 		for (i = 0; *p && *p != '/'; p++)
-			if (i < DIRSIZ)
+			if (i < NAME_MAX)
 				c[i++] = *p;
 		c[i] = 0;
 		while (*p == '/')

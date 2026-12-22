@@ -294,34 +294,33 @@ static const char *type(const char *p)
 
 static void listing(const char *url, const char *path, int head)
 {
-	struct dirent de;
+	struct direct *de;
 	struct stat st;
-	char p[200], nm[DIRSIZ + 1];
-	int fd = open(path, O_RDONLY);
+	char p[200 + NAME_MAX + 2], *nm;
+	DIR *d;
 	header(200, "OK", "text/html", -1);
-	if (head) {
-		close(fd);
+	if (head)
 		return;
-	}
+	d = opendir(path);
 	top("Index", 0);
 	out("<section><h2>Index of ");
 	text(url);
 	out("</h2><table>\n");
-	while (read(fd, &de, sizeof de) == sizeof de) {
-		if (!de.d_ino)
-			continue;
-		memcpy(nm, de.d_name, DIRSIZ), nm[DIRSIZ] = 0;
+	while (d && (de = readdir(d))) {
+		nm = de->d_name;
 		if (nm[0] == '.')
 			continue;
 		snprintf(p, sizeof p, "%s/%s", path, nm);
 		if (stat(p, &st) < 0)
 			continue;
-		out("<tr><td><a href=\"%s%s%s%s\">", url, url[strlen(url) - 1] == '/' ? "" : "/", nm,
-		    (st.st_mode & S_IFMT) == S_IFDIR ? "/" : "");
+		out("<tr><td><a href=\"%s%s", url, url[strlen(url) - 1] == '/' ? "" : "/");
+		put(nm, strlen(nm));	/* out() holds 300: a name can be 255 */
+		out("%s\">", (st.st_mode & S_IFMT) == S_IFDIR ? "/" : "");
 		text(nm);
 		out("%s</a></td><td>%ld</td></tr>\n", (st.st_mode & S_IFMT) == S_IFDIR ? "/" : "", (long)st.st_size);
 	}
-	close(fd);
+	if (d)
+		closedir(d);
 	out("</table></section>\n");
 	bottom();
 }

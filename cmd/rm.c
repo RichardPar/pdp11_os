@@ -2,7 +2,7 @@
  * disk mounted inside them.  -f: say nothing about missing files. */
 #include <libc.h>
 
-static char path[128];
+static char path[PATH_MAX];
 static int rc, rflag, fflag;
 static unsigned top;			/* disk we started on */
 
@@ -15,10 +15,9 @@ static void fail(const char *why)
 static void rm(int depth)
 {
 	struct stat st;
-	struct dirent de;
-	unsigned n = strlen(path);
-	long off = 0;
-	int fd;
+	struct direct *de;
+	DIR *d;
+	unsigned n = strlen(path), kept = 0, k;
 
 	if (stat(path, &st) < 0) {
 		if (!fflag || errno != ENOENT)
@@ -41,31 +40,28 @@ static void rm(int depth)
 		return;
 	}
 	/* Closed while working below it, so depth is not limited by open
-	 * files.  Removing an entry does not move the others. */
-	for (;; off += sizeof de) {
-		if ((fd = open(path, O_RDONLY)) < 0) {
+	 * files.  Each time round, the first entry not yet tried: those
+	 * removed are gone, and those that stayed are counted in kept. */
+	for (;;) {
+		if (!(d = opendir(path))) {
 			fail(strerror(errno));
 			return;
 		}
-		lseek(fd, off, 0);
-		while (read(fd, &de, sizeof de) == sizeof de) {
-			if (de.d_ino && strncmp(de.d_name, ".", DIRSIZ) &&
-			    strncmp(de.d_name, "..", DIRSIZ))
-				goto found;
-			off += sizeof de;
-		}
-		close(fd);
-		break;
-	found:
-		close(fd);
-		if (n + DIRSIZ + 2 > sizeof path) {
+		for (k = 0; (de = readdir(d)) &&
+		     (!strcmp(de->d_name, ".") || !strcmp(de->d_name, "..") || k++ < kept);)
+			;
+		closedir(d);
+		if (!de)
+			break;
+		if (n + de->d_namlen + 2 > sizeof path) {
 			fail("path too long");
 			return;
 		}
 		path[n] = '/';
-		strncpy(path + n + 1, de.d_name, DIRSIZ);
-		path[n + 1 + DIRSIZ] = 0;
+		strcpy(path + n + 1, de->d_name);
 		rm(depth + 1);
+		if (stat(path, &st) == 0)
+			kept++;
 		path[n] = 0;
 	}
 	if (rmdir(path) < 0)

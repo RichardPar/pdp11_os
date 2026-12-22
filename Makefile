@@ -7,11 +7,11 @@ O := build
 KSRC_C := $(wildcard sys/kern/*.c sys/dev/*.c)
 KOBJ   := $O/sys/machine/low.o $O/lib/libc/mem.o $(KSRC_C:%.c=$O/%.o)	# low.o first
 LIBGCC  = $(shell $(CC) $(CPUFLAGS) -print-libgcc-file-name)
-LIBOBJ := $(patsubst %,$O/lib/libc/%.o,libc pw sys stubs mem jmp rd stdio scanf malloc exit system stdlib str ctype unix cpuname sha256 time time0 assert socket dnet)
+LIBOBJ := $(patsubst %,$O/lib/libc/%.o,libc pw sys stubs mem jmp rd stdio scanf malloc exit system stdlib str ctype unix dir cpuname sha256 crc32c time time0 assert socket dnet)
 CMDS   := $(basename $(notdir $(wildcard cmd/*.c)))
 ETCBIN := init getty
 SUID   := passwd su
-LIBBIN := dnmount nfsmount
+LIBBIN := dnmount nfsmount extmount
 PLAIN  := $(filter-out $(ETCBIN) $(SUID) $(LIBBIN),$(CMDS))
 FSFILES = $(foreach c,$(ETCBIN),/etc/$c:0755=$O/cmd/$c) \
           $(foreach c,$(SUID),/bin/$c:04755=$O/cmd/$c) \
@@ -206,6 +206,16 @@ bridge: run/disk.img
 	@for i in 0 1; do [ -f run/rk$$i.img ] || truncate -s 2494464 run/rk$$i.img; done
 	$(SIMH) sim/bridge.ini
 
+# Divide run/disk.img: partition 1, MB megabytes (10 if not given), for the
+# system; the rest for an ext filesystem (EXTFS: ext2, ext3 or ext4), made
+# from directory EXT if given (mke2fs -d), mounted on the PDP-11 with
+# mount /dev/rootp2 /mnt.  The system's filesystem must already fit in
+# partition 1; nothing is changed if not.
+MB ?= 10
+EXTFS ?= ext3
+part: run/disk.img
+	python3 tools/part.py run/disk.img $(MB) $(if $(EXT),--$(EXTFS) $(EXT))
+
 # The system on an RL02 pack, run/rlroot.img: as run, fresh and upgrade.
 run/rlroot.img:
 	@$(MAKE) --no-print-directory fresh-rl
@@ -282,6 +292,7 @@ check: check-host all $O/cctest.host $O/big.img
 	python3 tests/login.py $(SIMH) --text
 	python3 tests/login.py $(SIMH) --rl --fsck
 	python3 tests/login.py $(SIMH) --rp
+	python3 tests/login.py $(SIMH) --part
 	python3 tests/login.py $(SIMH) --net
 	python3 tests/login.py $(SIMH) --net --big
 	python3 tests/login.py $(SIMH) --net --ip
@@ -310,4 +321,4 @@ clean:
 	rm -rf $O
 
 .SECONDARY:
-.PHONY: all run-ra fresh-ra upgrade-ra run-rl fresh-rl upgrade-rl run-rl01 fresh-rl01 upgrade-rl01 rl02 net full lan bridge run fresh upgrade check check-host check-cross clean manual
+.PHONY: part all run-ra fresh-ra upgrade-ra run-rl fresh-rl upgrade-rl run-rl01 fresh-rl01 upgrade-rl01 rl02 net full lan bridge run fresh upgrade check check-host check-cross clean manual

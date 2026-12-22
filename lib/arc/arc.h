@@ -8,7 +8,7 @@
 #define WSIZE 8192		/* the compressor's window; lh5's, too */
 #define HSIZE 2048
 #define NTOK 2048		/* literals and matches in a block */
-#define MAXPATH 128
+#define MAXPATH 256
 
 /* The expander's window, or the compressor's with its hash chains.  32 KB is
  * one byte too big for an array in C: lz.c asks the assembler for it. */

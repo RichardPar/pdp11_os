@@ -49,7 +49,7 @@ static long s_write(u16 *a)
 /* Create a node.  Returned inode is referenced and locked. */
 static struct inode *create(const char *path, u16 mode, u16 rdev, int excl, int *err)
 {
-	char name[DIRSIZ + 1];
+	char name[NAME_MAX + 1];
 	struct inode *dp, *ip;
 	u16 ino;
 
@@ -114,16 +114,17 @@ out:
 	return ip;
 }
 
-/* Open an RL or RK pack itself.  Discards what was cached from an earlier pack. */
-static int diskopen(int u, int write)
+/* Open an RL or RK pack itself.  Discards what was cached from an earlier pack.
+ * past: O_PASTFS, writing only after a mounted filesystem (rawio sees to it). */
+static int diskopen(int u, int write, int past)
 {
 	int err;
 	if (u == 255)		/* the root disk */
-		return write && !fixable(rootdev) ? -EBUSY : 0;
+		return write && !past && !fixable(rootdev) ? -EBUSY : 0;
 	if (u >= NDISK - 1)
 		return -ENODEV;
 	if (fsbusy(u + 1))
-		return write ? -EBUSY : 0;
+		return write && !past ? -EBUSY : 0;
 	bflush(u + 1);		/* before packopen accepts a changed pack */
 	if ((err = packopen(u + 1, write)))
 		return err;
@@ -134,7 +135,7 @@ static int diskopen(int u, int write)
 
 static long s_open(u16 *a)
 {
-	char path[128];
+	char path[PATH_MAX];
 	struct inode *ip;
 	struct file *f = 0;
 	int err, fd, acc = a[1] & 3;
@@ -182,7 +183,7 @@ static long s_open(u16 *a)
 		else if (dev >> 8 == 3 && (dev & 0377) == 254)
 			err = cur->euid ? -EPERM : tuattach(f);
 		else if (dev >> 8 == 3)
-			err = diskopen(dev & 0377, acc);
+			err = diskopen(dev & 0377, acc, a[1] & O_PASTFS);
 		else if (dev >> 8 == 4) {
 			if (!(err = netopen(f)))
 				f->mode |= F_NET;
@@ -382,7 +383,7 @@ static long s_pipe(u16 *a)
 
 static long s_link(u16 *a)
 {
-	char path[128], name[DIRSIZ + 1];
+	char path[PATH_MAX], name[NAME_MAX + 1];
 	struct inode *ip, *dp;
 	int err;
 
@@ -423,7 +424,7 @@ static long s_link(u16 *a)
 
 static int remove(u16 upath, int dir)
 {
-	char path[128], name[DIRSIZ + 1];
+	char path[PATH_MAX], name[NAME_MAX + 1];
 	struct inode *ip, *dp;
 	struct dirent de;
 	u32 off;
@@ -489,7 +490,7 @@ static long s_rmdir(u16 *a) { return remove(a[0], 1); }
 
 static int mknode(u16 upath, u16 mode, u16 rdev)
 {
-	char path[128];
+	char path[PATH_MAX];
 	struct inode *ip;
 	int err;
 	if ((err = ustr(path, upath, sizeof path)) < 0)
@@ -513,7 +514,7 @@ static long s_mknod(u16 *a)
 
 static long s_chdir(u16 *a)
 {
-	char path[128];
+	char path[PATH_MAX];
 	struct inode *ip;
 	int err;
 	if ((err = ustr(path, a[0], sizeof path)) < 0)
@@ -534,7 +535,7 @@ static long s_chdir(u16 *a)
 
 static struct inode *owned(u16 upath, int rootonly, int *err)
 {
-	char path[128];
+	char path[PATH_MAX];
 	struct inode *ip;
 	if ((*err = ustr(path, upath, sizeof path)) < 0)
 		return 0;
@@ -611,7 +612,7 @@ static int statout(struct inode *ip, u16 va)
 }
 static long s_stat(u16 *a)
 {
-	char path[128];
+	char path[PATH_MAX];
 	struct inode *ip;
 	int err;
 	if ((err = ustr(path, a[0], sizeof path)) < 0)
@@ -859,7 +860,7 @@ static long s_getmem(u16 *a)
 
 static long s_mount(u16 *a)
 {
-	char path[128], name[32];
+	char path[PATH_MAX], name[32];
 	struct inode *ip;
 	u16 rdev;
 	int err;
@@ -959,7 +960,7 @@ static long s_getdf(u16 *a)
 
 static long s_modload(u16 *a)
 {
-	char path[128];
+	char path[PATH_MAX];
 	int err;
 	if (cur->euid)
 		return -EPERM;

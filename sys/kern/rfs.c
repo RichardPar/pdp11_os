@@ -75,11 +75,15 @@ static void attrs(struct rfsmsg *m, struct inode *ip)
 	m->mtime = ip->d.mtime;
 }
 
-static void name(struct rfsmsg *m, const char *s)
+/* The name, as far as it fits (for servers that look only there); its
+ * whole length, for the copy that goes after the request. */
+static u16 name(struct rfsmsg *m, const char *s)
 {
-	int i;
-	for (i = 0; i < DIRSIZ && s[i]; i++)
-		m->name[i] = s[i];
+	u16 i;
+	for (i = 0; s[i]; i++)
+		if (i < DIRSIZ)
+			m->name[i] = s[i];
+	return i;
 }
 
 /* ---- from fs.c ---- */
@@ -142,8 +146,7 @@ u16 rfslookup(struct inode *dp, const char *s)
 	memset(&m, 0, sizeof m);
 	m.op = RFS_LOOKUP;
 	m.ino = dp->ino;
-	name(&m, s);
-	return call(R(dp->dev), &m, 0, 0) ? 0 : m.ino;
+	return call(R(dp->dev), &m, kpa(s), name(&m, s)) ? 0 : m.ino;
 }
 
 u16 rfsalloc(int dev)
@@ -164,8 +167,7 @@ int rfslink(struct inode *dp, const char *s, u16 ino, u16 mode)
 	m.ino = dp->ino;
 	m.off = ino;
 	m.mode = mode;
-	name(&m, s);
-	return call(R(dp->dev), &m, 0, 0);
+	return call(R(dp->dev), &m, kpa(s), name(&m, s));
 }
 
 int rfsunlink(struct inode *dp, const char *s, u16 mode)
@@ -175,8 +177,7 @@ int rfsunlink(struct inode *dp, const char *s, u16 mode)
 	m.op = RFS_UNLINK;
 	m.ino = dp->ino;
 	m.mode = mode;
-	name(&m, s);
-	return call(R(dp->dev), &m, 0, 0);
+	return call(R(dp->dev), &m, kpa(s), name(&m, s));
 }
 
 /* The last reference has gone: a file written goes back now. */
@@ -204,7 +205,7 @@ int rfsread(struct file *f, u32 pa, u16 n)
 		if (sleep(r, 1) < 0)
 			return -EINTR;
 	}
-	k = r->op == RFS_WRITE ? r->pn : 0;
+	k = r->op != RFS_READ ? r->pn : 0;	/* a write's data, or a name */
 	if (n < sizeof r->m + k)
 		return -EINVAL;
 	pcopy(pa, kpa(&r->m), sizeof r->m);

@@ -232,8 +232,8 @@ usage:
 	strcpy(arc, argv[optind++]);
 	if (!strchr(basename(arc), '.'))
 		strcat(arc, ".zip");
-	if (strlen(basename(arc)) > DIRSIZ) {
-		oops(arc, "longer than the 14 characters a name can have");
+	if (!namefits(arc)) {
+		oops(arc, "longer than the 14 characters a name can have here");
 		return 1;
 	}
 	argv += optind;

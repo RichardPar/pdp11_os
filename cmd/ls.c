@@ -1,6 +1,7 @@
 #include <libc.h>
 #define MAX 400
-static char names[MAX][DIRSIZ + 1];
+#define POOL 12000		/* the names, one after another */
+static char names[POOL];
 static char *ord[MAX];
 static int lflag, aflag, dflag, multi, rc;
 
@@ -43,9 +44,10 @@ static void show(char *path, char *name)
 static void list(char *p)
 {
 	struct stat st;
-	struct dirent de;
-	char path[128], *t;
-	int fd, n = 0, i, j, l = strlen(p);
+	struct direct *de;
+	DIR *d;
+	char path[PATH_MAX], *t;
+	int n = 0, i, j, l = strlen(p), used = 0;
 
 	if (stat(p, &st) < 0 || (st.st_mode & S_IFMT) != S_IFDIR || dflag) {
 		show(p, p);
@@ -53,19 +55,17 @@ static void list(char *p)
 	}
 	if (multi)
 		printf("%s:\n", p);		/* only a directory gets a heading */
-	if ((fd = open(p, O_RDONLY)) < 0 || l > 110) {
+	if (!(d = opendir(p)) || l > PATH_MAX - NAME_MAX - 2) {
 		perror(p);
 		rc = 1;
 		return;
 	}
-	while (n < MAX && read(fd, &de, sizeof de) == sizeof de)
-		if (de.d_ino && (aflag || de.d_name[0] != '.')) {
-			memcpy(names[n], de.d_name, DIRSIZ);
-			names[n][DIRSIZ] = 0;
-			ord[n] = names[n];
-			n++;
+	while (n < MAX && (de = readdir(d)) && used + de->d_namlen < POOL)
+		if (aflag || de->d_name[0] != '.') {
+			ord[n++] = strcpy(names + used, de->d_name);
+			used += de->d_namlen + 1;
 		}
-	close(fd);
+	closedir(d);
 	for (i = 1; i < n; i++)
 		for (j = i; j > 0 && strcmp(ord[j - 1], ord[j]) > 0; j--)
 			t = ord[j], ord[j] = ord[j - 1], ord[j - 1] = t;

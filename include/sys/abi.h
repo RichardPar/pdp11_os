@@ -12,6 +12,7 @@
 #define O_TRUNC 0200
 #define O_EXCL 0400
 #define O_NONBLOCK 04000	/* reads and writes that would wait fail with EAGAIN */
+#define O_PASTFS 01000	/* a disk: for writing while its filesystem is mounted, past its end only */
 
 struct timespec { u32 tv_sec; long tv_nsec; };
 #define CLOCK_REALTIME 0
@@ -80,8 +81,10 @@ struct stat {
 	u16 st_dev;	/* disk: 0 rp0, 1-4 rl0-rl3 */
 };
 
-#define DIRSIZ 14
+#define DIRSIZ 14	/* a name in this system's own filesystem */
 struct dirent { u16 d_ino; char d_name[DIRSIZ]; };
+#define NAME_MAX 255	/* a name anywhere: a remote mount's may be longer than DIRSIZ */
+#define PATH_MAX 512	/* with its 0 */
 
 /* gtty/stty flags */
 #define T_ECHO 1
