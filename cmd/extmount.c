@@ -173,24 +173,9 @@ static void bput(u8 *p)
 
 /* ---- checksums ---- */
 
-static u32 ctab[256];
-
-/* crc32c as ext4 and jbd2 use it: from crc, not inverted at the end. */
-static u32 crc32c(u32 c, const u8 *p, u16 n)
-{
-	u16 i;
-	u8 k;
-	u32 v;
-	if (!ctab[1])
-		for (i = 0; i < 256; i++) {
-			for (v = i, k = 0; k < 8; k++)
-				v = v & 1 ? v >> 1 ^ 0x82f63b78UL : v >> 1;
-			ctab[i] = v;
-		}
-	while (n--)
-		c = ctab[(u8)c ^ *p++] ^ c >> 8;
-	return c;
-}
+/* crc32c as ext4 and jbd2 use it: from crc, not inverted at the end (libc's
+ * crc32c.s, in assembler: it was half of the time of writing). */
+u32 crc32c(u32 c, const u8 *p, u16 n);
 
 /* uninit_bg's crc16 (the ANSI one, reflected). */
 static u16 crc16(u16 c, const u8 *p, u16 n)
@@ -996,9 +981,16 @@ static u32 bmap(struct ino *ip, u32 lb)
 }
 
 /* A new block for a file: counted in it; an indirect one is written now. */
+static u32 lastb, laste;	/* the block last made, for inode laste */
+
+/* After the file's last block if it has just had one, so that what is
+ * written in order is in order, and the bitmap is not searched from its
+ * group's start again for each (a third of the time of writing ext3). */
 static u32 newblk(struct ino *ip, int indirect)
 {
-	u32 b = balloc(fdb + (ip->e - 1) / ipg * bpg);
+	u32 b = balloc(laste == ip->e && lastb ? lastb + 1 : fdb + (ip->e - 1) / ipg * bpg);
+	lastb = b;
+	laste = ip->e;
 	if (indirect)
 		bput(slot(b, 0));
 	ip->nblk += bs >> 9;
@@ -1606,12 +1598,43 @@ static int answer(struct rfsmsg *q, u16 nd, struct rfsmsg *r, u8 *rd)
 	return 0;
 }
 
+/* The checksums of the group descriptors and bitmaps a request changed, and
+ * the superblock, made and written at its end.  Not after each of a run of
+ * WRITEs, though: with metadata_csum that is a bitmap's and a superblock's
+ * crc32c (2 KB of 1 KB blocks) at every block, more than half of the time
+ * of writing.  Then they wait until another request, or a second with none
+ * (an alarm breaks the wait for one), so a file copied in is done once. */
+static u8 late;
+
+static void ding(int s)
+{
+	(void)s;
+	signal(SIGALRM, ding);
+}
+
+static void meta(void)
+{
+	if (late) {
+		alarm(0);
+		late = 0;
+	}
+	if (ngd && !setjmp(failed))
+		gflush();
+	if (sbdirty && !setjmp(failed))
+		sbput();
+}
+
 static void serve(void)
 {
 	struct rfsmsg *q = (struct rfsmsg *)buf, *r = (struct rfsmsg *)rep;
 	static int k, n;
+	signal(SIGALRM, ding);
 	for (;;) {
-		if ((n = read(ch, buf, sizeof buf)) < (int)sizeof *q)
+		if ((n = read(ch, buf, sizeof buf)) < 0 && errno == EINTR) {
+			meta();		/* a second with nothing asked */
+			continue;
+		}
+		if (n < (int)sizeof *q)
 			return;		/* unmounted */
 		if (trace)
 			fprintf(stderr, "request %d on %u, %.*s\n", q->op, q->ino,
@@ -1626,10 +1649,13 @@ static void serve(void)
 				fprintf(stderr, "request %d on %u: error %d\n", q->op, q->ino, failerr);
 		} else
 			k = answer(q, n - sizeof *q, r, rep + sizeof *r);
-		if (ngd && !setjmp(failed))
-			gflush();
-		if (sbdirty && !setjmp(failed))
-			sbput();
+		if (q->op == RFS_WRITE && !r->err && (ngd || sbdirty)) {
+			if (!late) {
+				late = 1;
+				alarm(1);
+			}
+		} else
+			meta();
 		write(ch, rep, sizeof *r + k);
 	}
 }
@@ -1997,6 +2023,7 @@ int main(int argc, char **argv)
 		fprintf(stderr, "serving %s on %s%s\n", from, argv[i + 1], rw ? "" : ", read-only");
 	}
 	serve();
+	meta();
 	if (rw && !setjmp(failed)) {	/* unmounted: clean */
 		gflush();
 		p16(sb + 58, g16(sb + 58) | 1);

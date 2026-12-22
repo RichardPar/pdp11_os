@@ -204,6 +204,7 @@ if '--noidle' in sys.argv:    # simh not sleeping while the machine waits: for t
     ini = ini.replace('set cpu idle\n', 'set cpu noidle\n')
 if '--rh11' in sys.argv:      # an 11/84: Unibus, its RP06 behind an RH11
     ini = ini.replace('set cpu 11/70', 'set cpu 11/84')
+ini = 'set on\non sigterm exit\n' + ini     # see Simh
 open(f'{tmp}/boot.ini', 'w').write(ini)
 sim = None
 passed = 0
@@ -248,12 +249,25 @@ class Line:
         self.expect(rb'Password: ')
         self.send(pw + '\r')
 
+class Simh(subprocess.Popen):
+    """simh, stopped by SIGTERM: a disk in SIMH format is written through a
+    stdio buffer, flushed only when simh stops, and a SIGKILL loses the last
+    block written (the system's halt leaves simh running).  The ini's ON
+    SIGTERM makes it exit then, its files closed."""
+    def kill(self):
+        if self.poll() is None:
+            self.terminate()
+            try:
+                self.wait(10)
+            except subprocess.TimeoutExpired:
+                super().kill()
+
 class Console(Line):
     def __init__(self):
         super().__init__('console')
         self.fd, slave = pty.openpty()  # simh wants a terminal for console input
-        self.p = subprocess.Popen([simh, f'{tmp}/boot.ini'], stdin=slave, stdout=slave,
-                                  stderr=slave, start_new_session=True)
+        self.p = Simh([simh, f'{tmp}/boot.ini'], stdin=slave, stdout=slave,
+                      stderr=slave, start_new_session=True)
         os.close(slave)
         os.set_blocking(self.fd, False)
     def recv(self):
@@ -1455,7 +1469,7 @@ def nettest():
     halt(con)
     rc, out = hostfsck(disk)
     check('fsck', rc == 0, out)
-    open(f'{tmp}/boot.ini', 'w').write(nonet)
+    open(f'{tmp}/boot.ini', 'w').write('set on\non sigterm exit\n' + nonet)
     con = up()
     con.cmd('modload /lib/xu.mod; lsmod; echo ok', r'^modload: /lib/xu.mod: its hardware is not fitted\r*\nok')
     halt(con)
@@ -2151,6 +2165,85 @@ def writetest():
               'sync', 'cat /tmp/x > /dev/null', 'cat /tmp/x > /dev/null', 'sleep 5', 'cat /tmp/x > /dev/null',
               'cp /tmp/x /tmp/y', 'rm /tmp/x /tmp/y', 'sync'):
         print(f'info  {t(c) - zero:6.2f} s  {c}')
+
+def extprof():
+    """--part --extprof [--dir=/e4]: where the time of copying 1 MB onto an
+    ext filesystem goes.  simh is stopped at random and its PC, PSW and the
+    kernel's cur (whose process runs) are read; extmount's own PCs are named
+    from a copy of it linked with its symbols, the kernel's from build/unix."""
+    global sim
+    nm = os.path.abspath('toolchain/bin/pdp11-aout-nm')
+    sym = f'{tmp}/extmount.sym'
+    subprocess.run(['toolchain/bin/pdp11-aout-ld', '-z', '-Ttext', '0', '-e', '_start', '-o', sym, 'build/lib/crt/crt0.o',
+                    'build/cmd/extmount.o', 'build/libc.a', subprocess.run([os.path.dirname(nm) + '/pdp11-aout-gcc',
+                    '-msoft-float', '-print-libgcc-file-name'], capture_output=True, text=True).stdout.strip()], check=True)
+    def table(path):
+        t = []
+        for l in subprocess.run([nm, '-n', path], capture_output=True, text=True).stdout.splitlines():
+            w = l.split()
+            if len(w) == 3 and w[1] in 'Tt':
+                t.append((int(w[0], 16), w[2]))
+        return t
+    def name(t, pc):
+        best = '?'
+        for a, n in t:
+            if a > pc:
+                break
+            best = n
+        return best
+    user, kern = table(sym), table('build/unix')
+    curva = next(a for a, n in ((int(l.split()[0], 16), l.split()[2]) for l in subprocess.run([nm, 'build/unix'],
+                 capture_output=True, text=True).stdout.splitlines() if len(l.split()) == 3) if n == '_cur')
+    d = next((a.split('=', 1)[1] for a in sys.argv if a.startswith('--dir=')), '/e4')
+    con = sim = Console()
+    con.login('root', 'root')
+    con.expect(rb'# $')
+    con.cmd('mkdir /mnt /e4 /e4k; mount /dev/rootp2 /mnt; mount /dev/ra0 /e4; mount /dev/rl0 /e4k', None)
+    con.cmd('dd if=/dev/zero of=/m bs=1k count=1024', r'1024\+0')
+    pids = {int(m.group(1)) for m in re.finditer(r'(?m)^\s*(\d+)\s.*extmount', con.cmd('ps', None))}
+    c = f'for i in 1 2 3 4 5 6 7 8 9 10; do cp /m {d}/m; done'
+    con.send(c + '\r')
+    con.expect(re.escape(c.encode()) + rb'\r*\n')
+    def ex(what):
+        con.send(f'ex {what}\r')
+        v = int(con.expect(rb':\s+([0-7]+)\b').group(1), 8)
+        con.expect(rb'sim> ')
+        return v
+    samples, n = [], int(next((a.split('=', 1)[1] for a in sys.argv if a.startswith('--samples=')), '400'))
+    t0 = time.time()
+    for _ in range(n):
+        time.sleep(0.01)
+        os.kill(sim.p.pid, 2)
+        con.expect(rb'sim> ')
+        pc, psw = ex('pc'), ex('psw')
+        cur = ex(f'-kvt {curva:o}')
+        pid = ex(f'-kvt {cur + 2:o}') if cur else 0
+        con.send('c\r')
+        samples.append((pc, psw, pid))
+    con.expect(rb'(?s).*?[$#] $', 900)
+    print(f'info  {n} samples over {time.time() - t0:.1f} s; extmount pid(s) {sorted(pids)}')
+    from collections import Counter
+    who = Counter()
+    fn = Counter()
+    for pc, psw, pid in samples:
+        um = psw >> 14 == 3
+        if pid in pids:
+            who['extmount ' + ('user' if um else 'kernel')] += 1
+            fn[('U ' + name(user, pc)) if um else ('K ' + name(kern, pc))] += 1
+        else:
+            k = 'user' if um else 'kernel'
+            who[f'pid {pid} {k}'] += 1
+            if not um:
+                fn['K(other) ' + name(kern, pc)] += 1
+    for k, v in who.most_common():
+        print(f'info  {v:4d} {100 * v / n:5.1f}%  {k}')
+    print('info  --- by function')
+    for k, v in fn.most_common(40):
+        print(f'info  {v:4d} {100 * v / n:5.1f}%  {k}')
+    open(f'{tmp}/../extprof.txt', 'w').write('\n'.join(f'{a:o} {b:o} {c}' for a, b, c in samples))
+    con.cmd('umount /mnt; umount /e4; umount /e4k', None)
+    con.send('halt\r')
+    con.expect(rb'system halted')
 
 def speedtest():
     """--part --speed: the same work timed on this system's own filesystem
@@ -3897,7 +3990,7 @@ def bbstest():
 
 
 try:
-    nfstest() if '--nfs' in sys.argv else bbstest() if '--bbs' in sys.argv else dntest() if '--decnet' in sys.argv else webtest() if '--web' in sys.argv else ftptest() if '--ftp' in sys.argv else telnat() if '--telnet' in sys.argv else socktest() if '--sock' in sys.argv else arctest() if '--arc' in sys.argv else ratest() if '--ra' in sys.argv else writetest() if '--writes' in sys.argv else speedtest() if '--speed' in sys.argv else parttest() if '--part' in sys.argv else rptest() if '--rp' in sys.argv else tcptest() if '--tcp' in sys.argv else iptest() if '--ip' in sys.argv else nettest() if '--net' in sys.argv else fscktest() if '--fsck' in sys.argv else texttools() if '--text' in sys.argv else script() if '--script' in sys.argv else tools() if '--tools' in sys.argv else rlboot3() if '--rlboot3' in sys.argv else badboot() if '--badboot' in sys.argv else rl() if '--rl' in sys.argv else upgrade() if '--upgrade' in sys.argv else serial() if kl or both else main()
+    nfstest() if '--nfs' in sys.argv else bbstest() if '--bbs' in sys.argv else dntest() if '--decnet' in sys.argv else webtest() if '--web' in sys.argv else ftptest() if '--ftp' in sys.argv else telnat() if '--telnet' in sys.argv else socktest() if '--sock' in sys.argv else arctest() if '--arc' in sys.argv else ratest() if '--ra' in sys.argv else writetest() if '--writes' in sys.argv else extprof() if '--extprof' in sys.argv else speedtest() if '--speed' in sys.argv else parttest() if '--part' in sys.argv else rptest() if '--rp' in sys.argv else tcptest() if '--tcp' in sys.argv else iptest() if '--ip' in sys.argv else nettest() if '--net' in sys.argv else fscktest() if '--fsck' in sys.argv else texttools() if '--text' in sys.argv else script() if '--script' in sys.argv else tools() if '--tools' in sys.argv else rlboot3() if '--rlboot3' in sys.argv else badboot() if '--badboot' in sys.argv else rl() if '--rl' in sys.argv else upgrade() if '--upgrade' in sys.argv else serial() if kl or both else main()
     print(f'login test: all {passed} checks passed')
 except AssertionError as e:
     print('FAIL', e)
