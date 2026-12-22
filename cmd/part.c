@@ -25,7 +25,7 @@ static void put4(unsigned char *p, long v)
 
 static const char *kind(int t)
 {
-	return t == 0x7f ? "pdp11_os" : t == 0x83 ? "Linux (ext2/ext3)" : "other";
+	return t == 0x7f ? "pdp11_os" : t == 0x83 ? "Linux (ext2/3/4)" : "other";
 }
 
 static int list(int fd, const char *dev)

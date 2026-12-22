@@ -2397,6 +2397,72 @@ def parttest():
     check('groups mke2fs left unmade, made here', made, (uninit_before.get(9), after.get(9)))
     check('the 90 extents: a tree two levels deep, two leaves', len(re.findall(r'^ *1/ *1 ', ex, re.M)) == 90 and
           len(re.findall(r'^ *0/ *1 ', ex, re.M)) >= 2, ex)
+    # The journal: written, then the system stopped (halt kills extmount)
+    # with transactions in it.  e2fsck replays it as Linux would, checking
+    # its checksums; then extmount's own replay, mounted again.
+    con = sim = Console()
+    con.login('root', 'root')
+    con.expect(rb'# $')
+    dirs = ('/mnt', '/e4', '/e4k')
+    out = con.cmd('mkdir /mnt /e4 /e4k; mount /dev/rootp2 /mnt; mount /dev/ra0 /e4; mount /dev/rl0 /e4k; mount')
+    check('mounted to be written, journals and all', 'rl0 on /e4k' in out and 'read-only' not in out and
+          'journal is not written' not in out, out)
+    for d in dirs:
+        con.cmd(f'mkdir {d}/j; echo kept > {d}/j/kept; cp /big.bin {d}/j/big; rm {d}/j/big; cp /big.bin {d}/j/big2; '
+                f'mkdir {d}/j/sub; echo x > {d}/j/sub/x', r'^$', 180)
+    con.cmd('sleep 3', None)                # a second with nothing asked: committed
+    con.send('halt\r')
+    con.expect(rb'system halted')
+    sim.p.kill()
+    sim.p.wait()
+    rc, out = hostfsck(disk)
+    check('fsck after the halt with ext mounted', rc == 0, out)
+    for name, img, off in (('ext3 p2', disk, 20480 * 512), ('ext4 ra0', ra0, 0), ('ext4 rl0', f'{tmp}/rl0.img', 0)):
+        cp = f'{tmp}/crash.img'
+        subprocess.run(['cp', '--sparse=always', img, cp], check=True)
+        at = f'{cp}?offset={off}' if off else cp
+        sb = subprocess.run(['/usr/sbin/dumpe2fs', '-h', at], capture_output=True, text=True).stdout
+        # what the journal holds, gone from where it belongs: only the replay can put it back
+        dump = subprocess.run(['/usr/sbin/debugfs', '-R', 'logdump -a', at], capture_output=True, text=True).stdout
+        bsz = int(re.search(r'Block size: +(\d+)', sb).group(1))
+        full = subprocess.run(['/usr/sbin/dumpe2fs', at], capture_output=True, text=True).stdout
+        low = int(re.search(r'Block bitmap at (\d+)', full).group(1))     # not the superblock, nor the descriptors:
+        logged = {int(b) for b in re.findall(r'FS block (\d+) logged', dump)}  # e2fsck checks them before it replays
+        isz = int(re.search(r'Inode size:\s+(\d+)', sb).group(1))
+        jblk = int(re.search(r'Inode table at (\d+)', full).group(1)) + 7 * isz // bsz   # the journal's inode, 8
+        logged = {b for b in logged if b >= low and b != jblk}
+        check(f'{name}: the journal not empty at the halt, its blocks put out of place',
+              re.search(r'Journal start: +[1-9]', sb) and len(logged) >= 3, (re.findall(r'Journal (?:start|sequence).*', sb), dump[-600:]))
+        with open(cp, 'r+b') as f:
+            for b in logged:
+                f.seek(off + b * bsz)
+                f.write(bytes(bsz))
+        r = subprocess.run(['/usr/sbin/e2fsck', '-fy', at], capture_output=True, text=True)
+        r2 = subprocess.run(['/usr/sbin/e2fsck', '-fn', at], capture_output=True, text=True)
+        log = subprocess.run(['/usr/sbin/debugfs', '-R', 'cat /j/kept', at], capture_output=True).stdout
+        check(f'{name}: needs_recovery while mounted, the journal replayed by e2fsck, nothing else to fix',
+              'needs_recovery' in sb and 'recovering journal' in r.stdout and
+              not re.search(r'Fix\?|corrupt|checksum|abort', r.stdout + r.stderr, re.I) and r2.returncode == 0 and log == b'kept\n',
+              (re.findall(r'Filesystem features:.*', sb), r.stdout + r.stderr, r2.stdout, log))
+        os.unlink(cp)
+    con = sim = Console()
+    con.login('root', 'root')
+    con.expect(rb'# $')
+    out = con.cmd('mount /dev/rootp2 /mnt; mount /dev/ra0 /e4; mount /dev/rl0 /e4k; mount')
+    check('mounted again: the journals replayed, still to be written', out.count('journal replayed') == 3 and
+          'read-only' not in out and 'rl0 on /e4k' in out, out)
+    for d in dirs:
+        con.cmd(f'cat {d}/j/kept {d}/j/sub/x; wc {d}/j/big2; ls {d}/j', r'^kept\r*\nx\r*\n *\d+ +\d+ +300000 [^\n]*\n'
+                r'big2\r*\nkept\r*\nsub\r*\n$', 120)
+        con.cmd(f'rm -r {d}/j', r'^$', 120)
+    con.cmd('umount /mnt; umount /e4; umount /e4k', r'^$', 60)
+    con.send('halt\r')
+    con.expect(rb'system halted')
+    sim.p.kill()
+    sim.p.wait()
+    for name, at in (('ext3 p2', f'{disk}?offset={20480 * 512}'), ('ext4 ra0', ra0), ('ext4 rl0', f'{tmp}/rl0.img')):
+        r = subprocess.run(['/usr/sbin/e2fsck', '-fn', at], capture_output=True, text=True)
+        check(f'e2fsck: {name} clean after the replay and umount', r.returncode == 0, r.stdout + r.stderr)
 
 def rptest():
     """RH70 units 1-7: big packs to mount, used at once."""

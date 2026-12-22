@@ -342,6 +342,7 @@ void rlintr(void);
 void rainit(void);
 void raintr(void);
 void rastart(struct buf *);
+void rawait(void);
 int raopen(int unit, int write);
 u32 rasize(int unit);
 void rlwait(void);

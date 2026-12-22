@@ -21,8 +21,8 @@ is on and what is fitted. It needs split I/D and 22-bit addressing, so not the
 - **Other filesystems:** a disk can be divided (`make part`, `part`), with the
   system's own filesystem in partition 1. An ext2, ext3 or ext4 one elsewhere is
   mounted, served by a process of its own rather than the kernel: ext2, ext3
-  and ext4 read and written, names whole to 255 characters, a journal left by
-  a crash replayed at mount.
+  and ext4 read and written, names whole to 255 characters, ext3's and
+  ext4's journal written and replayed after a crash.
 - **X programs:** a desktop among them, drawing on another machine's screen
   over DECnet.
 

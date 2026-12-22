@@ -538,8 +538,16 @@ by that process, in its own memory:
   times. ext4 as `mke2fs` makes it: extents, 64-bit descriptors, flex_bg,
   and metadata checksums, made right on everything written. A directory's
   htree index is dropped when a name is added (Linux reads it without one;
-  `e2fsck -D` makes it again). As with an ext2 driver, the journal is not
-  written. While mounted it is marked not clean; `umount` marks it clean.
+  `e2fsck -D` makes it again).
+- ext3's and ext4's journal is written, as Linux does with `data=ordered`:
+  a change to the metadata is kept until it is committed, a second after
+  the last request (or sooner, when the cache fills), into the journal and
+  only then where it belongs; a file's data is written first. If the system
+  stops (a crash, or `halt` without `umount`), the next mount replays the
+  journal, here or on Linux, and the filesystem is as it was at the last
+  commit, not half way through a change. While mounted it is marked
+  needs_recovery, as Linux marks it. ext2 has no journal: while mounted it
+  is marked not clean, and `umount` marks it clean.
 - It is mounted read-only, saying why, with `-r` (or `-o ro` in
   `/etc/mounts`), on a write-protected pack, for features not written here
   (bigalloc, quotas, MMP, inline data), for a journal that cannot be

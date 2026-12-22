@@ -19,8 +19,9 @@
  * crc32c of metadata_csum on all that is written (uninit_bg's crc16 on
  * group descriptors); a group mke2fs left with no bitmaps has them made
  * when first used; a directory's htree index is let go when a name is
- * added, its blocks made plain.  The journal is not written, as by an ext2
- * driver.  Anything else is mounted read-only, saying why: -r (or -o ro),
+ * added, its blocks made plain.  ext3's and ext4's journal is written, as
+ * Linux does with data=ordered (below), so a system that stops leaves a
+ * filesystem the next mount makes whole.  Anything else is mounted read-only, saying why: -r (or -o ro),
  * a write-protected pack, features not written here (bigalloc, quotas,
  * MMP, inline data's), a journal that could not be replayed, or a
  * filesystem not unmounted cleanly (e2fsck it).  While mounted for writing
@@ -69,7 +70,8 @@
 #define X_MAGIC 0xf30a
 #define XATTR_MAGIC 0xea020000UL
 
-#define POOL 16384		/* block cache: 16, 8 or 4 blocks */
+#define POOL 28672		/* block cache: 28, 14 or 7 blocks */
+#define MOUNTPOOL 20480		/* while mounting: the rest is the journal replay's */
 #define NI 16			/* inodes cached */
 #define HIGH 0xfc00u		/* handles from here are for big inode numbers */
 #define NHIGH 1024
@@ -108,10 +110,15 @@ static void say(const char *f, long a)
 
 /* ---- blocks ---- */
 
+/* The cache.  With a journal (jon) a block changed is not written at once:
+ * it stays here, dirty, until the transaction it is in is committed, and
+ * only then is it written where it belongs. */
 static u8 pool[POOL];
 static u32 ctag[POOL / 1024];
-static u16 cage[POOL / 1024], tick;
-static u8 cvalid[POOL / 1024];
+static u16 cage[POOL / 1024], tick, nslot, ndirty;
+static u8 cvalid[POOL / 1024], cdirty[POOL / 1024];
+static u8 jon, incommit;
+static void commit(int full);
 
 static long where(u32 blk, u16 off) { return (part << 9) + ((long)blk << lbs) + off; }
 
@@ -130,11 +137,14 @@ static void wrat(u32 blk, u16 off, const void *b, u16 n)
 	}
 }
 
-/* Block blk, from the cache; read: from the disk if not there, else zeros. */
+/* Block blk, from the cache; read: from the disk if not there, else zeros.
+ * A dirty one is not let go: if all are, what they hold is committed. */
 static u8 *slot(u32 blk, int read)
 {
-	int i, n = POOL >> lbs, old = 0;
+	int i, n = nslot, old;
 	u8 *p;
+again:
+	old = -1;
 	for (i = 0; i < n; i++) {
 		if (cvalid[i] && ctag[i] == blk) {
 			cage[i] = ++tick;
@@ -143,10 +153,18 @@ static u8 *slot(u32 blk, int read)
 				memset(p, 0, bs);
 			return p;
 		}
-		if (!cvalid[i] || (u16)(tick - cage[i]) > (u16)(tick - cage[old]))
+		if (!cvalid[i]) {
+			if (old < 0 || cvalid[old])
+				old = i;
+		} else if (!cdirty[i] && (old < 0 || (cvalid[old] && (u16)(tick - cage[i]) > (u16)(tick - cage[old]))))
 			old = i;
-		if (!cvalid[i])
-			break;
+	}
+	if (old < 0) {
+		if (incommit)
+			REFUSE(EIO);
+		say("the cache is full: committed early", 0L);
+		commit(0);
+		goto again;
 	}
 	p = pool + ((u16)old << lbs);
 	cvalid[old] = 0;
@@ -163,12 +181,52 @@ static u8 *slot(u32 blk, int read)
 }
 static u8 *block(u32 blk) { return slot(blk, 1); }
 
-/* Write the cached block that p points into: at once, so the cache is never
- * ahead of the disk (the kernel's own cache then holds it a while). */
+/* The cached block of metadata that p points into has changed.  Without a
+ * journal it is written at once, so the cache is never ahead of the disk
+ * (the kernel's own cache then holds it a while); with one it waits, in the
+ * transaction. */
 static void bput(u8 *p)
 {
 	u16 i = (u16)(p - pool) >> lbs;
+	if (!jon)
+		wrat(ctag[i], 0, pool + (i << lbs), bs);
+	else if (!cdirty[i]) {
+		cdirty[i] = 1;
+		ndirty++;
+	}
+}
+
+static int logged(u32 b);
+static void ckpt(void);
+
+/* A cached block of a file's data, changed: written at once, not journaled
+ * (as Linux's data=ordered: it is on the disk before the transaction that
+ * gives it to the file is committed).  Not over a copy of it in the journal
+ * that a replay would put back. */
+static void fput(u8 *p)
+{
+	u16 i = (u16)(p - pool) >> lbs;
+	if (jon && logged(ctag[i]))
+		ckpt();
 	wrat(ctag[i], 0, pool + (i << lbs), bs);
+}
+
+/* Block b has been freed: what the cache has of it goes, dirty or not, so
+ * it is not written over what b is used for next; nor may a replay put back
+ * a copy of it from the journal. */
+static void discard(u32 b)
+{
+	u16 i;
+	for (i = 0; i < nslot; i++)
+		if (cvalid[i] && ctag[i] == b) {
+			if (cdirty[i]) {
+				cdirty[i] = 0;
+				ndirty--;
+			}
+			cvalid[i] = 0;
+		}
+	if (logged(b))
+		ckpt();
 }
 
 /* ---- checksums ---- */
@@ -423,6 +481,8 @@ static void bfree(u32 b)
 		say("freeing block %ld, not in the filesystem", (long)b);
 		return;
 	}
+	if (jon)
+		discard(b);
 	g = (b - fdb) / bpg;
 	dropbit(g32(gd(g)), b - fdb - g * bpg);
 	count(g, 12, 12, 1);
@@ -1066,7 +1126,7 @@ static void trunc(struct ino *ip, u32 size)
 		if (w && (b = bmap(ip, size >> lbs))) {
 			p = block(b);
 			memset(p + w, 0, bs - w);
-			bput(p);
+			fput(p);
 		}
 	} else if (!fastlink(ip)) {
 		for (i = 0; i < 15; i++) {
@@ -1083,7 +1143,7 @@ static void trunc(struct ino *ip, u32 size)
 		if (w && (b = bmap(ip, size >> lbs))) {	/* what follows the end reads as 0s */
 			p = block(b);
 			memset(p + w, 0, bs - w);
-			bput(p);
+			fput(p);
 		}
 	}
 	ip->size = size;
@@ -1352,7 +1412,7 @@ static int writes(struct rfsmsg *q, struct rfsmsg *r, u8 *data)
 		b = bmapw(ip, at >> lbs, &fresh);
 		p = fresh || c == bs ? slot(b, 0) : block(b);
 		memcpy(p + w, data + o, c);
-		bput(p);
+		fput(p);
 	}
 	if (at > ip->size)
 		ip->size = at;
@@ -1605,18 +1665,38 @@ static int answer(struct rfsmsg *q, u16 nd, struct rfsmsg *r, u8 *rd)
  * of writing.  Then they wait until another request, or a second with none
  * (an alarm breaks the wait for one), so a file copied in is done once. */
 static u8 late;
+static volatile u8 rang;
 
 static void ding(int s)
 {
 	(void)s;
+	rang = 1;
 	signal(SIGALRM, ding);
 }
 
+static void later(void)
+{
+	if (!late) {
+		late = 1;
+		rang = 0;
+		alarm(1);
+	}
+}
+
+/* What waits, written; with a journal, committed. */
 static void meta(void)
 {
 	if (late) {
 		alarm(0);
 		late = 0;
+	}
+	rang = 0;
+	if (jon) {
+		if (setjmp(failed))
+			incommit = 0;
+		else
+			commit(1);
+		return;
 	}
 	if (ngd && !setjmp(failed))
 		gflush();
@@ -1630,10 +1710,10 @@ static void serve(void)
 	static int k, n;
 	signal(SIGALRM, ding);
 	for (;;) {
-		if ((n = read(ch, buf, sizeof buf)) < 0 && errno == EINTR) {
-			meta();		/* a second with nothing asked */
-			continue;
-		}
+		if (rang && late)
+			meta();		/* a second since */
+		if ((n = read(ch, buf, sizeof buf)) < 0 && errno == EINTR)
+			continue;	/* the alarm, with nothing asked */
 		if (n < (int)sizeof *q)
 			return;		/* unmounted */
 		if (trace)
@@ -1645,16 +1725,19 @@ static void serve(void)
 			r->err = failerr;
 			r->n = 0;
 			k = 0;
+			incommit = 0;
 			if (trace)
 				fprintf(stderr, "request %d on %u: error %d\n", q->op, q->ino, failerr);
 		} else
 			k = answer(q, n - sizeof *q, r, rep + sizeof *r);
-		if (q->op == RFS_WRITE && !r->err && (ngd || sbdirty)) {
-			if (!late) {
-				late = 1;
-				alarm(1);
-			}
-		} else
+		if (jon) {		/* a transaction: committed in a second, or now if the cache is nearly all of it */
+			if (ndirty >= nslot - 2)
+				meta();
+			else if (ndirty || ngd || sbdirty)
+				later();
+		} else if (q->op == RFS_WRITE && !r->err && (ngd || sbdirty))
+			later();
+		else
 			meta();
 		write(ch, rep, sizeof *r + k);
 	}
@@ -1683,10 +1766,14 @@ static void serve(void)
 #define NREV 512
 
 static const char *super(void);
-static u8 jsb[1024], jd[4096];
+static u8 jsb[1024];
 static u32 jino, jfirst, jlen, jfeat, jseq, jend, jstart, jcount;
-static u32 rblk[NREV], rseq[NREV];
 static u16 nrev;
+/* Replay's, in the cache's top 8 KB: it is not used for the cache until the
+ * filesystem is mounted (nslot). */
+#define rblk ((u32 *)(pool + MOUNTPOOL))
+#define rseq (rblk + NREV)
+#define jd (pool + MOUNTPOOL + 4096)
 
 static u32 b32(const u8 *p) { return (u32)p[0] << 24 | (u32)p[1] << 16 | (u32)p[2] << 8 | p[3]; }
 static void pb32(u8 *p, u32 v) { p[0] = v >> 24, p[1] = v >> 16, p[2] = v >> 8, p[3] = v; }
@@ -1836,10 +1923,262 @@ static const char *replay(void)
 	p32(sb + 96, g32(sb + 96) & ~I_RECOVER);
 	sbput();
 	for (i = 0; i < POOL / 1024; i++)	/* what was read may have changed */
-		cvalid[i] = 0;
+		cvalid[i] = cdirty[i] = 0;
 	for (i = 0; i < NI; i++)
 		ic[i].e = 0;
 	return super();
+}
+
+/* ---- the journal, written ----
+ *
+ * As Linux's ext3 and ext4 (data=ordered).  What a request changes of the
+ * metadata (bitmaps, descriptors, inodes, directories, the extent and
+ * indirect blocks, the superblock) stays in the cache, a transaction, until
+ * it is committed: after a second with nothing asked, or when the cache
+ * fills, or at umount.  Then: a descriptor block naming the blocks and a
+ * copy of each, in the journal; sync; a commit block; sync; and only then
+ * each block where it belongs.  If the system stops, a replay at the next
+ * mount (above; Linux's and e2fsck's too) puts back each transaction
+ * committed, and the filesystem is as it was at one of those ends: whole,
+ * not half of a change.  A file's data is not journaled, but written first.
+ *
+ * The journal's blocks are used from its start, and the journal emptied (a
+ * checkpoint: sync, its superblock says empty, sync) before they run out;
+ * so too before a block in it is freed or written as data, so that a
+ * replay never puts an old copy over what that block holds now.  That is
+ * instead of revoke records.  Only the first 1024 blocks are used.
+ *
+ * While mounted, the superblock says needs_recovery, as Linux's does, and
+ * not unclean: the journal makes it whole. */
+
+#define NJX 8			/* runs of the journal's blocks */
+#define NLG 256			/* blocks in the journal since it was last empty */
+static u32 jxl[NJX], jxn[NJX], jxp[NJX], jlim, jhead, jcs;
+static u32 lg[NLG];
+static u8 lgh[32], njx, jlive, jsum;	/* lgh: a hash of lg; jsum: checksums v2 or v3 */
+static u16 nlg;
+static u8 jcb[1024];			/* a descriptor or commit block being made */
+static const u8 z64[64];
+
+static u32 jmap(u32 n)
+{
+	u8 k;
+	for (k = 0; k < njx; k++)
+		if (n - jxl[k] < jxn[k])
+			return jxp[k] + (n - jxl[k]);
+	REFUSE(EIO);
+	return 0;
+}
+
+static int logged(u32 b)
+{
+	u16 i;
+	if (!(lgh[(u8)b >> 3] >> ((u8)b & 7) & 1))
+		return 0;
+	for (i = 0; i < nlg; i++)
+		if (lg[i] == b)
+			return 1;
+	return 0;
+}
+
+static void addlg(u32 b)
+{
+	if (logged(b))
+		return;
+	lg[nlg++] = b;
+	lgh[(u8)b >> 3] |= 1 << ((u8)b & 7);
+}
+
+/* The journal's superblock, saying it starts at start (0: empty). */
+static void jsbput(u32 start)
+{
+	pb32(jsb + 28, start);
+	pb32(jsb + 24, jseq);
+	if (jsum) {
+		pb32(jsb + 0xfc, 0);
+		pb32(jsb + 0xfc, crc32c(0xffffffffUL, jsb, sizeof jsb));
+	}
+	wrat(jmap(0), 0, jsb, sizeof jsb);
+}
+
+/* Journal block n: jcb, then 0s to the block's end; sum 1, a descriptor's
+ * checksum in its last word; 2, a commit block's in h_chksum[0]. */
+static void jput(u32 n, u8 sum)
+{
+	u32 c = 0, d = jmap(n);
+	u16 o;
+	if (jsum && sum) {
+		c = crc32c(jcs, jcb, sizeof jcb);
+		for (o = sizeof jcb; o < bs; o += sizeof z64)
+			c = crc32c(c, z64, sizeof z64);
+		if (sum == 2)
+			pb32(jcb + 16, c);
+		else if (bs == sizeof jcb)
+			pb32(jcb + sizeof jcb - 4, c);
+	}
+	wrat(d, 0, jcb, sizeof jcb);
+	if (bs > sizeof jcb) {
+		memset(jcb, 0, sizeof jcb);
+		for (o = sizeof jcb; o < bs; o += sizeof jcb) {
+			if (o + sizeof jcb == bs && jsum && sum == 1)
+				pb32(jcb + sizeof jcb - 4, c);
+			wrat(d, o, jcb, sizeof jcb);
+		}
+	}
+}
+
+static void jhdr(u32 type)
+{
+	memset(jcb, 0, sizeof jcb);
+	pb32(jcb, J_MAGIC);
+	pb32(jcb + 4, type);
+	pb32(jcb + 8, jseq);
+}
+
+/* Empty the journal: what it holds is where it belongs by now. */
+static void ckpt(void)
+{
+	if (!jlive)
+		return;
+	sync();
+	jlive = 0;
+	nlg = 0;
+	memset(lgh, 0, sizeof lgh);
+	jhead = jfirst;
+	jsbput(0);
+	sync();
+	say("journal emptied", 0L);
+}
+
+/* Commit what is dirty in the cache; full: the group descriptors' checksums
+ * and the superblock with it (not when the cache filled: that is in the
+ * middle of a change, with no room for them). */
+static void commit(int full)
+{
+	u16 i, k = 0, off = 12, fl;
+	u16 tsz = jfeat & JF_CSUM3 ? 16 : (jfeat & JF_64BIT ? 12 : 8) + (jfeat & JF_CSUM2 ? 2 : 0);
+	u8 *p, *t = 0, sq[4], w[4];
+	u32 at, c;
+	if (!jon || incommit)
+		return;
+	incommit = 1;
+	if (full) {
+		gflush();
+		if (sbdirty) {
+			sbsum();
+			p = block(bs == 1024 ? 1 : 0);
+			memcpy(p + (bs == 1024 ? 0 : 1024), sb, sizeof sb);
+			bput(p);
+			sbdirty = 0;
+		}
+	}
+	if (!ndirty) {
+		incommit = 0;
+		return;
+	}
+	if (jhead + ndirty + 2 > jlim || nlg + ndirty > NLG)
+		ckpt();
+	if (!jlive)
+		jsbput(jhead);
+	jhdr(1);
+	pb32(sq, jseq);
+	at = jhead + 1;
+	for (i = 0; i < nslot; i++) {
+		if (!cdirty[i])
+			continue;
+		p = pool + ((u16)i << lbs);
+		t = jcb + off;
+		fl = k ? T_SAMEUUID : 0;
+		memcpy(w, p, 4);
+		if (b32(p) == J_MAGIC) {	/* escaped: its first word 0 in the journal */
+			fl |= T_ESCAPE;
+			memset(p, 0, 4);
+		}
+		pb32(t, ctag[i]);
+		c = jsum ? crc32c(crc32c(jcs, sq, 4), p, bs) : 0;
+		if (jfeat & JF_CSUM3) {
+			pb32(t + 4, fl);
+			pb32(t + 12, c);
+		} else {
+			t[4] = (u8)(c >> 8), t[5] = (u8)c;
+			t[6] = fl >> 8, t[7] = (u8)fl;
+		}
+		off += tsz;
+		if (!k++) {
+			memcpy(jcb + off, jsb + 48, 16);	/* the journal's UUID */
+			off += 16;
+		}
+		wrat(jmap(at++), 0, p, bs);
+		memcpy(p, w, 4);
+	}
+	if (jfeat & JF_CSUM3)
+		pb32(t + 4, b32(t + 4) | T_LAST);
+	else
+		t[7] |= T_LAST;
+	jput(jhead, 1);
+	sync();
+	jhdr(2);
+	pb32(jcb + 52, time(0));		/* h_commit_sec */
+	jput(at, 2);
+	sync();
+	for (i = 0; i < nslot; i++)
+		if (cdirty[i]) {
+			wrat(ctag[i], 0, pool + ((u16)i << lbs), bs);
+			cdirty[i] = 0;
+			addlg(ctag[i]);
+		}
+	say("transaction %ld committed", (long)jseq);
+	say("  of %ld blocks", (long)k);
+	ndirty = 0;
+	jhead = at + 1;
+	jseq++;
+	jlive = 1;
+	incommit = 0;
+}
+
+/* Start writing the journal: 0, or why it cannot be, and the filesystem is
+ * then written without it (as by an ext2 driver, as before). */
+static const char *jinit(void)
+{
+	struct ino *ip;
+	u32 n, d;
+	if (!(g32(sb + 92) & 4))
+		return 0;			/* no journal: ext2 */
+	if (setjmp(failed))
+		return "it cannot be read";
+	if (!(jino = g32(sb + 0xe0)) || jino > ninodes)
+		return "it is not a file of this filesystem";
+	ip = iget(jino);
+	if (!(d = bmap(ip, 0)) || rdat(d, 0, jsb, sizeof jsb) < 0)
+		REFUSE(EIO);
+	if (b32(jsb) != J_MAGIC || (b32(jsb + 4) != 3 && b32(jsb + 4) != 4) || b32(jsb + 12) != bs)
+		return "its superblock is damaged";
+	jlen = b32(jsb + 16);
+	jfirst = b32(jsb + 20);
+	jseq = b32(jsb + 24);
+	jfeat = b32(jsb + 4) == 4 ? b32(jsb + 40) : 0;
+	if (jfeat & ~JF_KNOWN || (b32(jsb + 4) == 4 && b32(jsb + 36) & 1))
+		return "it has features this does not write (fast commits, old checksums)";
+	if (b32(jsb + 28))
+		return "it is not empty";
+	jsum = jfeat & (JF_CSUM2 | JF_CSUM3) ? 1 : 0;
+	jlim = jlen < jfirst + 1024 ? jlen : jfirst + 1024;
+	if (!jfirst || jlim < jfirst + 64)
+		return "it is too small";
+	for (njx = 0, n = 0; n < jlim; n = n ? n + 1 : jfirst) {
+		if (!(d = bmap(ip, n)))
+			return "it has holes";
+		if (njx && n == jxl[njx - 1] + jxn[njx - 1] && d == jxp[njx - 1] + jxn[njx - 1])
+			jxn[njx - 1]++;
+		else if (njx == NJX)
+			return "it is in too many pieces";
+		else {
+			jxl[njx] = n, jxp[njx] = d, jxn[njx++] = 1;
+		}
+	}
+	jcs = crc32c(0xffffffffUL, jsb + 48, 16);
+	jhead = jfirst;
+	return 0;
 }
 
 /* Files left on the orphan list: unlinked while open, or cut short, when
@@ -1893,6 +2232,7 @@ static const char *super(void)
 		return "it uses features this cannot read (inline data, encryption, meta_bg)";
 	lbs = 10 + log;
 	bs = 1 << lbs;
+	nslot = MOUNTPOOL >> lbs;
 	dsz = incompat & I_64BIT ? g16(sb + 254) : 32;
 	if (dsz < 32 || dsz > bs || dsz & (dsz - 1))
 		return "its superblock is damaged";
@@ -1970,6 +2310,7 @@ int main(int argc, char **argv)
 			fprintf(stderr, "extmount: %s: journal replayed, %ld block%s\n", argv[i], (long)jcount,
 				jcount == 1 ? "" : "s");
 	}
+	nslot = POOL >> lbs;		/* replay's room is the cache's now */
 	if (!ro && (why = readonly()))
 		fprintf(stderr, "extmount: %s: read-only: %s\n", argv[i], why);
 	rw = !ro && !why;
@@ -1980,6 +2321,9 @@ int main(int argc, char **argv)
 		} else
 			orphans();
 	}
+	if (rw && (why = jinit()))
+		fprintf(stderr, "extmount: %s: warning: its journal is not written: %s\n", argv[i], why);
+	jon = rw && g32(sb + 92) & 4 && !why;
 	if (setjmp(failed)) {
 		fprintf(stderr, "extmount: %s: cannot read its root directory\n", argv[i]);
 		return 1;
@@ -1998,10 +2342,14 @@ int main(int argc, char **argv)
 			fprintf(stderr, "extmount: %s: cannot write it\n", argv[i]);
 			return 1;
 		}
-		p16(sb + 58, g16(sb + 58) & ~1);
+		if (jon)		/* a replay makes it whole, if it stops */
+			p32(sb + 96, g32(sb + 96) | I_RECOVER);
+		else
+			p16(sb + 58, g16(sb + 58) & ~1);
 		p16(sb + 52, g16(sb + 52) + 1);	/* mounts */
 		p32(sb + 44, time(0));		/* when */
 		sbput();
+		sync();
 	}
 	if ((n = fork()) < 0) {
 		perror("extmount: fork");
@@ -2025,6 +2373,11 @@ int main(int argc, char **argv)
 	serve();
 	meta();
 	if (rw && !setjmp(failed)) {	/* unmounted: clean */
+		if (jon) {
+			ckpt();
+			jon = 0;
+			p32(sb + 96, g32(sb + 96) & ~I_RECOVER);
+		}
 		gflush();
 		p16(sb + 58, g16(sb + 58) | 1);
 		p32(sb + 48, time(0));

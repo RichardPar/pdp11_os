@@ -194,6 +194,7 @@ int bflush(int dev)
 		}
 	}
 	rpwait();		/* write-behind may still be queued */
+	rawait();
 	rlwait();
 	rkwait();
 	tuwait();
