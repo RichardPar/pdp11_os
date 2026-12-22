@@ -16,15 +16,16 @@
  * written, truncated and removed, directories made and removed, links,
  * modes, owners and times.  The journal is not written, as by an ext2
  * driver.  Anything else is mounted read-only, saying why: -r (or -o ro),
- * a write-protected pack, ext4's extents or checksums, a journal to replay,
- * or a filesystem not unmounted cleanly (e2fsck it).  While mounted for
+ * a write-protected pack, ext4's extents or checksums, a journal that
+ * could not be replayed, or a filesystem not unmounted cleanly (e2fsck it).  While mounted for
  * writing it is marked not clean, and clean again at umount.
  *
  * Read: ext4's extents and 64-bit descriptors too, its checksums not
  * checked; inline data, encryption and meta_bg are refused, and so is a
- * block past 2^32.  A journal is not replayed: a filesystem not unmounted
- * cleanly elsewhere is mounted with a warning, and may lack what was
- * written last.  Names are whole, to 255 characters: the kernel sends a
+ * block past 2^32.  A journal left with transactions in it (the system
+ * stopped) is replayed at mount, as Linux does, unless the disk is not to
+ * be written; then the files' orphan list is dealt with where it is
+ * written.  Names are whole, to 255 characters: the kernel sends a
  * name after its request, and a listing is in the long form readdir()
  * knows (lib/libc/dir.c).  Symbolic links read as small files holding where they point; devices,
  * fifos and sockets are not shown, nor can they be made.  Set-user-ID bits
@@ -156,9 +157,29 @@ static void bput(u8 *p)
 	wrat(ctag[i], 0, pool + (i << lbs), bs);
 }
 
+#define R_CSUM 0x400		/* metadata_csum: the superblock has a crc32c */
+
+/* crc32c as ext4 and jbd2 use it: from crc, not inverted at the end. */
+static u32 crc32c(u32 c, const u8 *p, u16 n)
+{
+	u8 k;
+	while (n--)
+		for (c ^= *p++, k = 0; k < 8; k++)
+			c = c & 1 ? c >> 1 ^ 0x82f63b78UL : c >> 1;
+	return c;
+}
+
+/* The superblock's checksum, where it has one: before it is written. */
+static void sbsum(void)
+{
+	if (g32(sb + 100) & R_CSUM)
+		p32(sb + 0x3fc, crc32c(0xffffffffUL, sb, 0x3fc));
+}
+
 static void sbput(void)
 {
 	long at = where(0, 1024);
+	sbsum();
 	if (lseek(fd, at, 0) != at || write(fd, sb, sizeof sb) != sizeof sb)
 		REFUSE(EIO);
 	sbdirty = 0;
@@ -1044,6 +1065,210 @@ static void serve(void)
 	}
 }
 
+/* ---- the journal (jbd2), replayed at mount ----
+ *
+ * The journal is a file (s_journal_inum), its blocks a ring from s_first to
+ * s_maxlen; its own superblock is the first, and everything in it is big-
+ * endian.  From s_start, with s_sequence: a descriptor block lists the
+ * filesystem blocks whose new contents follow it, one per tag; a commit
+ * block ends a transaction; a revoke block says that earlier copies of the
+ * blocks it lists are not to be written.  Three passes, as Linux's: find
+ * the last transaction with its commit, gather the revokes, write the
+ * blocks.  Checksums in the journal are not checked; the ones written are
+ * made right. */
+
+#define J_MAGIC 0xc03b3998UL
+#define JF_64BIT 0x2
+#define JF_CSUM2 0x8
+#define JF_CSUM3 0x10
+#define JF_KNOWN 0x1f		/* revoke, 64bit, async commit, checksums v2 and v3 */
+#define T_ESCAPE 1		/* tag flags */
+#define T_SAMEUUID 2
+#define T_LAST 8
+#define NREV 512
+
+static const char *super(void);
+static u8 jsb[1024], jd[4096], jb[4096];
+static u32 jino, jfirst, jlen, jfeat, jseq, jend, jstart, jcount;
+static u32 rblk[NREV], rseq[NREV];
+static u16 nrev;
+
+static u32 b32(const u8 *p) { return (u32)p[0] << 24 | (u32)p[1] << 16 | (u32)p[2] << 8 | p[3]; }
+static void pb32(u8 *p, u32 v) { p[0] = v >> 24, p[1] = v >> 16, p[2] = v >> 8, p[3] = v; }
+
+/* Block n of the journal, into b. */
+static void jread(u32 n, u8 *b)
+{
+	u32 d = bmap(iget(jino), n);
+	if (!d || rdat(d, 0, b, bs) < 0)
+		REFUSE(EIO);
+}
+static u32 jnext(u32 n) { return n + 1 >= jlen ? jfirst : n + 1; }
+
+static int revoked(u32 b, u32 seq)
+{
+	u16 i;
+	for (i = 0; i < nrev; i++)
+		if (rblk[i] == b && (long)(rseq[i] - seq) >= 0)
+			return 1;
+	return 0;
+}
+
+static void revoke(u32 b, u32 seq)
+{
+	u16 i;
+	for (i = 0; i < nrev && rblk[i] != b; i++)
+		;
+	if (i == nrev) {
+		if (nrev == NREV)
+			REFUSE(ENOSPC);
+		rblk[nrev++] = b;
+	} else if ((long)(seq - rseq[i]) <= 0)
+		return;
+	rseq[i] = seq;
+}
+
+/* Pass 0 finds jend, the first transaction not complete; 1 gathers the
+ * revokes; 2 writes the blocks. */
+static void jpass(int pass)
+{
+	u32 n = jstart, seq = jseq, b, fl, k, walked = 0;
+	u16 tsz = jfeat & JF_CSUM3 ? 16 : (jfeat & JF_64BIT ? 12 : 8) + (jfeat & JF_CSUM2 ? 2 : 0);
+	u16 end = bs - (jfeat & (JF_CSUM2 | JF_CSUM3) ? 4 : 0), off;
+	u8 *t;
+	for (;;) {
+		if (pass && seq == jend)
+			return;
+		if (walked++ > jlen)		/* round and round: damaged */
+			REFUSE(EIO);
+		jread(n, jd);
+		if (b32(jd) != J_MAGIC || b32(jd + 8) != seq) {
+			if (pass)
+				REFUSE(EIO);	/* it was there in pass 0 */
+			jend = seq;
+			return;
+		}
+		n = jnext(n);
+		switch (b32(jd + 4)) {
+		case 1:				/* descriptor: its blocks follow it */
+			for (off = 12; off + tsz <= end;) {
+				t = jd + off;
+				b = b32(t);
+				fl = jfeat & JF_CSUM3 ? b32(t + 4) : (u32)(t[6] << 8 | t[7]);
+				if (jfeat & JF_64BIT && b32(t + 8))
+					far();
+				off += tsz + (fl & T_SAMEUUID ? 0 : 16);
+				if (pass == 2 && !revoked(b, seq)) {
+					if (b >= nblocks)
+						REFUSE(EIO);
+					jread(n, jb);
+					if (fl & T_ESCAPE)	/* its first word was the magic number */
+						pb32(jb, J_MAGIC);
+					wrat(b, 0, jb, bs);
+					jcount++;
+				}
+				n = jnext(n);
+				walked++;
+				if (fl & T_LAST)
+					break;
+			}
+			break;
+		case 2:				/* commit */
+			seq++;
+			break;
+		case 5:				/* revoke */
+			if (pass == 1) {
+				k = b32(jd + 12);
+				if (k > end)
+					k = end;
+				for (off = 16; off + (jfeat & JF_64BIT ? 8 : 4) <= k; off += 4) {
+					if (jfeat & JF_64BIT) {
+						if (b32(jd + off))
+							far();
+						off += 4;
+					}
+					revoke(b32(jd + off), seq);
+				}
+			}
+			break;
+		default:			/* not a transaction's: the end */
+			if (pass)
+				REFUSE(EIO);
+			jend = seq;
+			return;
+		}
+	}
+}
+
+/* Replay the journal: 0, or why it cannot be.  The filesystem is then
+ * read again, its superblock perhaps among what was written. */
+static const char *replay(void)
+{
+	u16 i;
+	if (setjmp(failed))
+		return failerr == ENOSPC ? "too many blocks revoked" : "it cannot be read, or is damaged";
+	if (!(g32(sb + 92) & 4) || !(jino = g32(sb + 0xe0)) || jino > ninodes)
+		return "it has no journal of its own";
+	jread(0, jsb);
+	if (b32(jsb) != J_MAGIC || (b32(jsb + 4) != 3 && b32(jsb + 4) != 4) || b32(jsb + 12) != bs)
+		return "its journal's superblock is damaged";
+	jlen = b32(jsb + 16);
+	jfirst = b32(jsb + 20);
+	jseq = b32(jsb + 24);
+	jstart = b32(jsb + 28);
+	jfeat = b32(jsb + 4) == 4 ? b32(jsb + 40) : 0;
+	if (jfeat & ~JF_KNOWN)
+		return "its journal has features this does not know (fast commits)";
+	if (!jfirst || jfirst >= jlen || (jstart && (jstart < jfirst || jstart >= jlen)))
+		return "its journal's superblock is damaged";
+	jend = jseq;
+	if (jstart) {
+		jpass(0);
+		jpass(1);
+		jpass(2);
+	}
+	say("journal: transactions %ld", (long)jseq);
+	say("  to %ld replayed", (long)jend - 1);
+	pb32(jsb + 28, 0);		/* empty */
+	pb32(jsb + 24, jend);		/* and on from there */
+	if (jfeat & (JF_CSUM2 | JF_CSUM3)) {
+		pb32(jsb + 0xfc, 0);
+		pb32(jsb + 0xfc, crc32c(0xffffffffUL, jsb, sizeof jsb));
+	}
+	wrat(bmap(iget(jino), 0), 0, jsb, sizeof jsb);
+	if (rdat(0, 1024, sb, sizeof sb) < 0)
+		REFUSE(EIO);
+	p32(sb + 96, g32(sb + 96) & ~I_RECOVER);
+	sbput();
+	for (i = 0; i < POOL / 1024; i++)	/* what was read may have changed */
+		cvalid[i] = 0;
+	for (i = 0; i < NI; i++)
+		ic[i].e = 0;
+	return super();
+}
+
+/* Files left on the orphan list: unlinked while open, or cut short, when
+ * the system stopped.  Done as Linux does at mount. */
+static void orphans(void)
+{
+	struct ino *ip;
+	u32 e;
+	u16 n = 0;
+	while ((e = g32(sb + 0xe8)) && e <= ninodes && n++ < 1000) {
+		ip = iget(e);
+		p32(sb + 0xe8, ip->dtime);	/* the next */
+		ip->dtime = 0;
+		if (!ip->nlink)
+			destroy(ip);
+		else {
+			trunc(ip, ip->size);
+			iput(ip);
+		}
+		sbput();
+		say("orphan %ld done", (long)e);
+	}
+}
+
 /* ---- starting ---- */
 
 /* Read and check the superblock: 0, or why not. */
@@ -1080,9 +1305,6 @@ static const char *super(void)
 	extra = isz > 128 ? g16(sb + 0x15e) : 0;	/* s_want_extra_isize */
 	if (extra > isz - 128)
 		extra = 0;
-	if (incompat & I_RECOVER)
-		fprintf(stderr, "extmount: warning: the journal was not replayed (not unmounted cleanly); "
-				"what was written last may be missing\n");
 	say("ext%d", incompat & I_EXTENTS ? 4 : compat & 4 ? 3 : 2);
 	return 0;
 }
@@ -1138,9 +1360,30 @@ int main(int argc, char **argv)
 		fprintf(stderr, "extmount: %s: %s\n", argv[i], why);
 		return 1;
 	}
+	if (incompat & I_RECOVER) {	/* not unmounted cleanly: as Linux, replay its journal */
+		if (ro)
+			fprintf(stderr, "extmount: %s: warning: the journal was not replayed (read-only); "
+					"what was written last may be missing\n", argv[i]);
+		else if ((why = replay())) {
+			fprintf(stderr, "extmount: %s: the journal cannot be replayed: %s\n", argv[i], why);
+			if (incompat & I_RECOVER)
+				fprintf(stderr, "extmount: %s: warning: what was written last may be missing\n", argv[i]);
+			else
+				return 1;	/* replayed, but now unreadable */
+		} else
+			fprintf(stderr, "extmount: %s: journal replayed, %ld block%s\n", argv[i], (long)jcount,
+				jcount == 1 ? "" : "s");
+	}
 	if (!ro && (why = readonly()))
 		fprintf(stderr, "extmount: %s: read-only: %s\n", argv[i], why);
 	rw = !ro && !why;
+	if (rw && g32(sb + 0xe8)) {
+		if (setjmp(failed)) {
+			fprintf(stderr, "extmount: %s: its orphan files cannot be dealt with: read-only\n", argv[i]);
+			rw = 0;
+		} else
+			orphans();
+	}
 	if (setjmp(failed)) {
 		fprintf(stderr, "extmount: %s: cannot read its root directory\n", argv[i]);
 		return 1;

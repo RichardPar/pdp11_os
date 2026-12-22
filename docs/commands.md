@@ -539,13 +539,18 @@ by that process, in its own memory:
   written. While mounted it is marked not clean; `umount` marks it clean.
 - It is mounted read-only, saying why, with `-r` (or `-o ro` in
   `/etc/mounts`), on a write-protected pack, for ext4, for metadata
-  checksums, for a journal waiting to be replayed, and for a filesystem not
+  checksums, for a journal that cannot be replayed, and for a filesystem not
   unmounted cleanly or with errors (`e2fsck` it on Linux first).
 - ext4 as `mke2fs` makes it is read: extents, 64-bit descriptors, flex_bg;
   its checksums are not checked. Inline data, encryption and meta_bg are
-  refused, as is anything past 2^32 blocks. A journal is not replayed: one
-  not unmounted cleanly elsewhere is mounted with a warning, and may lack
-  what was written last.
+  refused, as is anything past 2^32 blocks.
+- A filesystem whose system stopped without unmounting it has transactions
+  left in its journal: they are replayed at mount, as Linux does
+  ("journal replayed, 3 blocks"), ext3 or ext4, its checksums kept right.
+  Then files left on the orphan list (removed while open, or being cut
+  short) are finished, where it can be written. With `-r`, or a
+  write-protected pack, nothing is replayed: it says so, and what was
+  written last may be missing.
 - Names are whole, up to 255 characters, for every program that reads
   directories (`ls`, `find`, the shell's `*` and Tab, `xfilemanager`,
   `ftpd`, `httpd`, the archivers). A path can have 511 characters.

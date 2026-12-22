@@ -6,6 +6,14 @@ import os, pty, re, select, shutil, socket, struct, subprocess, sys, tempfile, t
 simh = os.path.abspath(sys.argv[1])
 verbose = '-v' in sys.argv
 tmp = tempfile.mkdtemp(prefix='pdp11os-')
+
+def crc32c(crc, data):
+    """As ext4 and jbd2 use it: not inverted at the end."""
+    for b in data:
+        crc ^= b
+        for _ in range(8):
+            crc = crc >> 1 ^ 0x82F63B78 if crc & 1 else crc >> 1
+    return crc
 disk = f'{tmp}/disk.img'
 rl01 = '--rl01root' in sys.argv
 raroot = '--raroot' in sys.argv
@@ -106,6 +114,9 @@ if '--part' in sys.argv:      # the root disk divided: 10 MB for the system, ext
     open(f'{tree}/a very long file name.c', 'w').write('long two\n')
     open(f'{tree}/{"n" * 196}.txt', 'w').write('two hundred\n')     # the longest a line here takes
     open(f'{tree}/sub/nested.txt', 'w').write('nested\n')
+    open(f'{tree}/journal.txt', 'w').write('before\n')          # the journal's, below
+    open(f'{tree}/revoked.txt', 'w').write('kept\n')
+    open(f'{tree}/orphan.bin', 'wb').write(bytes(5000))
     rnd = random.Random(7)
     bigdata = bytes(rnd.getrandbits(8) for _ in range(300000))   # double indirect, 1 KB blocks
     open(f'{tree}/big.bin', 'wb').write(bigdata)
@@ -128,6 +139,35 @@ if '--part' in sys.argv:      # the root disk divided: 10 MB for the system, ext
         with open(f'{tmp}/rl{n}.img', 'wb') as f:
             f.truncate(10485760)
         subprocess.run(['/usr/sbin/mke2fs', '-q', '-F', '-t', 'ext4', '-b', '1024', *opts, f'{tmp}/rl{n}.img', '10000'], check=True)
+    # Left as by a system that stopped: transactions in the journal, one of
+    # them revoked and one not committed, and a file on the orphan list.
+    def debugfs(img, *cmds):
+        return subprocess.run(['/usr/sbin/debugfs', '-w', '-f', '-', img], input='\n'.join(cmds) + '\n',
+                              capture_output=True, text=True, check=True).stdout
+    def block(name, text):
+        open(f'{tmp}/{name}.blk', 'wb').write(text.ljust(1024, b'\0'))
+        return f'{tmp}/{name}.blk'
+    def bmap(img, f):
+        return int(subprocess.run(['/usr/sbin/debugfs', '-R', f'bmap {f} 0', img], capture_output=True, text=True).stdout)
+    p2img = f'{disk}?offset={20480 * 512}'
+    jb, rb = bmap(p2img, 'journal.txt'), bmap(p2img, 'revoked.txt')
+    oino = int(re.search(r'Inode: (\d+)', subprocess.run(['/usr/sbin/debugfs', '-R', 'stat orphan.bin', p2img],
+                                                         capture_output=True, text=True).stdout).group(1))
+    debugfs(p2img, 'jo', f'jw -b {jb} {block("after", b"after!\n")}', f'jw -b {rb} {block("gone", b"GONE\n")}',
+            f'jw -r {rb}', f'jw -c -b {jb} {block("never", b"never!\n")}', 'jc',
+            'unlink orphan.bin', f'sif <{oino}> links_count 0', f'ssv last_orphan {oino}')
+    def journal_v3(img):              # as Linux keeps an ext4 one: crc32c on its blocks
+        o = int(subprocess.run(['/usr/sbin/debugfs', '-R', 'bmap <8> 0', img], capture_output=True, text=True).stdout) * 1024
+        with open(img, 'r+b') as f:
+            f.seek(o)
+            j = bytearray(f.read(1024))
+            j[40:44] = struct.pack('>I', struct.unpack('>I', j[40:44])[0] | 0x10)
+            j[0x50] = 4
+            j[0xfc:0x100] = struct.pack('>I', crc32c(0xffffffff, bytes(j[:0xfc]) + bytes(4) + bytes(j[0x100:])))
+            f.seek(o)
+            f.write(j)
+    journal_v3(f'{tmp}/rl0.img')
+    debugfs(f'{tmp}/rl0.img', 'jo', f'jw -b {bmap(f"{tmp}/rl0.img", "hello.txt")} {block("h4", b"HELLO FROM EXT4\n")}', 'jc')
     ini = ini.replace('boot rp0', f'set rl enabled\nset rl0 rl02\nset rl1 rl02\nattach rl0 {tmp}/rl0.img\n'
                                   f'attach rl1 {tmp}/rl1.img\nboot rp0')
 if '--rh11' in sys.argv:      # an 11/84: Unibus, its RP06 behind an RH11
@@ -2043,7 +2083,8 @@ def parttest():
     con.cmd('df | head -2', r'rp0 +10112 ')               # resizefs at boot kept to partition 1
     con.cmd('resizefs /dev/root', r'already fills the disk, 20224 blocks|busy')
     con.cmd('part /dev/root', r'p1 +1 +20479 +9 +7f pdp11_os\r*\np2 +20480 +320190 +156 +83 Linux')
-    con.cmd('mkdir /mnt; mount /dev/rootp2 /mnt; mount', r'/dev/rootp2 on /mnt')
+    con.cmd('mkdir /mnt; mount /dev/rootp2 /mnt; mount', r'journal replayed, 1 block\b(?s:.*)/dev/rootp2 on /mnt')
+    con.cmd('cat /mnt/journal.txt /mnt/revoked.txt; ls /mnt | grep -c orphan', r'^after!\r*\nkept\r*\n0')
     out = con.cmd('ls /mnt')
     names = [n.strip() for n in out.splitlines()]
     check('ls shows the ext3 files, long names whole, the fifo hidden',
@@ -2071,7 +2112,7 @@ def parttest():
     con.cmd('chmod 600 /mnt/new2; ls -l /mnt/new2', r'-rw-------')
     con.cmd('rm /mnt/link; mkdir /mnt/keep /mnt/keep/sub; cp /big.bin /mnt/keep/sub/kept.bin', r'^$', 120)
     con.cmd('umount /mnt; mount', r'^(?!.*rootp2)')
-    con.cmd('mount /dev/rl0 /mnt; mount; cat /mnt/hello.txt', r'read-only: ext4 is read-only here(?s:.*)/dev/rl0 on /mnt(?s:.*)hello from ext4')
+    con.cmd('mount /dev/rl0 /mnt; mount; cat /mnt/hello.txt', r'journal replayed, 1 block\b(?s:.*)read-only: ext4 is read-only here(?s:.*)/dev/rl0 on /mnt(?s:.*)HELLO FROM EXT4')
     con.cmd('echo no > /mnt/x; rm /mnt/hello.txt', r'(?s)^/mnt/x: .*/mnt/hello\.txt: write protected')
     con.cmd('wc -c /mnt/frag.bin /mnt/big.bin', r'816128(?s:.*)300000')
     con.cmd('cp /mnt/frag.bin /frag.bin; cp /mnt/big.bin /big4.bin; umount /mnt', r'^$', 180)
@@ -2103,7 +2144,7 @@ def parttest():
           files['/big4.bin'][5] == bigdata and files['/frag.bin'][5] == fragdata,
           (len(files['/big4.bin'][5]), len(files['/frag.bin'][5])))
     r = subprocess.run(['/usr/sbin/e2fsck', '-fn', f'{tmp}/rl0.img'], capture_output=True, text=True)
-    check('e2fsck: the ext4 pack untouched', r.returncode == 0, r.stdout + r.stderr)
+    check('e2fsck: the ext4 pack clean, its journal replayed', r.returncode == 0, r.stdout + r.stderr)
 
 def rptest():
     """RH70 units 1-7: big packs to mount, used at once."""
