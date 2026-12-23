@@ -1,6 +1,6 @@
 .TH EXTRAS 3
 .SH NAME
-fdprintf, fdgetline, rdopen, rdline, copyfd, basename, timestr, octal \- this system's own helpers
+fdprintf, fdgetline, rdopen, rdline, copyfd, basename, timestr, octal, readpart, partopen, fsend, opendir, readdir, namemax \- this system's own helpers
 .SH SYNOPSIS
 .nf
 .B #include <libc.h>
@@ -13,6 +13,13 @@ fdprintf, fdgetline, rdopen, rdline, copyfd, basename, timestr, octal \- this sy
 .B char *ttyline(unsigned minor, char *buf), *diskname(unsigned minor, char *buf);
 .B int octal(const char *);
 .B void flush(void);
+.B int fsbase(int fd);
+.B int readpart(int fd, int n, long *start, long *len);
+.B int partopen(const char *name, int flags, long *start);
+.B long fsend(int fd);
+.B DIR *opendir(const char *); struct direct *readdir(DIR *);
+.B void rewinddir(DIR *); int closedir(DIR *);
+.B int namemax(const char *dir), namefits(const char *path);
 .fi
 .SH DESCRIPTION
 Small helpers the programs of this system share, in
@@ -35,3 +42,38 @@ formats a time as in
 .I Rd
 gives buffered line input from a file without the weight of
 .IR stdio .
+.PP
+.I Fsbase
+gives the block a disk's file system starts at: 256, or 0 on a TU58.
+.I Readpart
+reads partition
+.I n
+(1\-4) of a disk's partition table, its first block and length in blocks;
+\-1 if the disk is not divided or has no such partition.
+.I Partopen
+opens a disk, or one of its partitions named as the disk with
+.BR p1 \- p4
+after it
+.RB ( /dev/rootp2 ),
+setting
+.I *start
+to the partition's first block (0 for a whole disk); ENXIO if there is no
+such partition.
+.I Fsend
+gives the block after the last this system's file system may use: the end
+of partition 1, or of the disk.
+See
+.IR disk (4).
+.PP
+.I Opendir
+and
+.I readdir
+list a directory, whatever holds it: this system's own, with names to 14
+characters, or a mount served by a process (ext, NFS), with names to
+.B NAME_MAX
+(255).
+.I Namemax
+gives the longest name a directory holds,
+and
+.I namefits
+says whether a path's last part would be kept whole there.

@@ -1,6 +1,6 @@
 .TH DISK 4
 .SH NAME
-rp, rl, rk, root \- disks
+rp, rl, rk, ra, root \- disks, and their partitions
 .SH DESCRIPTION
 Disks are character special files of major device 3, and are read and written
 in bytes through the buffer cache:
@@ -11,6 +11,7 @@ l l l.
 /dev/tu0, tu1	TU58 cartridges	served by tu58d(8); see tu(4)
 /dev/rl0 \- rl3	RL01/02	units 0\-3
 /dev/rk0 \- rk7	RK05	units 0\-7
+/dev/ra0 \- ra7	MSCP (UDA50, UD33, RQDX3)	units 0\-7
 /dev/root	the disk booted from
 .TE
 .PP
@@ -29,7 +30,32 @@ exist.
 On an RL pack, a pack changed while mounted is refused and never overwritten.
 The RK and RP drivers do not notice a change: unmount first.
 There is no bad-sector handling.
+.SS Partitions
+A disk may be divided by a PC (MBR) partition table in bytes 446\-511 of
+block 0, the boot block, with the signature 0x55AA at 510.
+Partition 1, type 0x7F, begins at block 1 and holds the loader, kernel and
+this system's file system, which must end within it; another, usually
+partition 2, type 0x83, holds an ext2, ext3 or ext4 file system.
+A disk without the signature is not divided.
+.PP
+There are no device files for partitions.
+A partition is named as its disk with
+.BR p1 \- p4
+after it,
+.B /dev/rootp2
+or
+.BR /dev/rl1p2 ,
+and the library's
+.I partopen
+(see
+.IR extras (3))
+opens the disk and gives the partition's first block, for
+.IR mount (8)
+and
+.IR extmount .
+.IR part (8)
+lists and makes the table.
 Writes to a disk are queued; the buffer cache writes dirty buffers back
 without waiting for each, so a flush finishes only when the queues are empty.
 .SH "SEE ALSO"
-mkfs(8), mount(8), fsck(8), fs(5)
+mkfs(8), mount(8), fsck(8), part(8), fs(5)

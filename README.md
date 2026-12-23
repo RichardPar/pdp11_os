@@ -307,7 +307,8 @@ The boot block starts the controller, brings the unit online and reads the
 loader, as DEC's boot ROMs do; the console ROM must give it the unit in r0.
 The kernel and the loader find the unit's size from the controller, so any size
 of drive works: an RA92 (1.5 GB) was formatted, written to and checked in simh. One
-drive is one filesystem, there are no partitions, and a file is at most 1 GB.
+drive is one filesystem unless it is divided (see [below](#dividing-a-disk-ext2-ext3-ext4)),
+and a file is at most 1 GB.
 The image is sized for an RA81, but the first time it boots on a bigger drive,
 `init` runs `resizefs`, which grows the filesystem to the whole drive (see the
 [command reference](docs/commands.md#resizefs)); only a filesystem made on an
@@ -322,6 +323,34 @@ from the program's memory; in simh a 2 MB read took a tenth of the time of
 This is meant for the Emulex UD33 with CDC Sabre 850 drives of a PDP-11/70,
 but it has run only against simh's model of a UDA50 (and, on the 11/73, of an
 RQDX3, the Q-bus controller), never on the real thing.
+
+### Dividing a disk: ext2, ext3, ext4
+
+A disk can hold this system's filesystem in partition 1 and an ext2, ext3 or
+ext4 filesystem (Linux's) in partition 2. The table is the PC's (MBR), so Linux
+sees the partitions of the image too (`losetup -P`, `fdisk -l`). The root disk
+is divided on the host, with the simulator stopped:
+
+    make part MB=20                        # partition 1 20 MB; 2 the rest, empty
+    make part MB=20 EXTFS=ext4 EXT=dir     # and partition 2 an ext4 copy of dir
+    python3 tools/part.py run/raroot.img 20 --ext4 dir   # any image, MSCP too
+
+The system's filesystem must already fit in partition 1. Then, on the PDP-11:
+
+    mkdir /mnt/ext4
+    mount /dev/rootp2 /mnt/ext4            # or a line in /etc/mounts:
+                                           # /dev/rootp2 /mnt/ext4
+
+A partition is named as its disk with `p1`-`p4` after it (`/dev/rootp2`,
+`/dev/rl1p2`, `/dev/ra1p2`); `part` lists or divides a pack that is not the
+root. An ext filesystem, on a partition or a whole pack, is served by
+`/lib/extmount`, a process of its own, not by the kernel: read and written,
+names whole to 255 characters, ext3's and ext4's journal written as Linux's
+`data=ordered` and replayed after a crash. Writing a MB takes about half a
+second in simh, twice the time of the system's own filesystem. `make upgrade`
+keeps the table and partition 2. `resizefs` grows the system's filesystem only
+to the end of partition 1. Details are in the
+[command reference](docs/commands.md#mount).
 
 ## TU58 cartridges
 
@@ -713,6 +742,12 @@ reads the `.ini` named on that simh's command line. If it cannot find the
 `.ini`, it refuses to be safe: `make upgrade FORCE=--force` goes ahead when you
 know that simulator is using another image.
 
+A divided disk keeps its partition table and every partition after the first.
+Another machine's image is upgraded the same way, with the simulator on that
+machine stopped and the image copied here and back:
+`python3 tools/upgrade.py IMAGE build/disk.img` for an RP06 image (the build's
+`rlroot.img` or `raroot.img` for the others).
+
 ## Layout
 
 | Path | Contents |
@@ -723,7 +758,7 @@ know that simulator is using another image.
 | `sys/dev/` | KL11 (console), DZ11/DZV11, RH70 or RH11/RP, RL11/RLV12, RK11, MSCP (`ra.c`), device discovery, terminal line discipline and pseudo-terminals |
 | `sys/mod/` | loadable modules: DEUNA/DELUA (`xu`) and DEQNA/DELQA (`xq`) Ethernet |
 | `sys/kern/sock.c` | sockets, passed to a server process: `netd` for TCP/IP, `dnetd` for DECnet |
-| `sys/kern/rfs.c` | remote mounts: inode operations passed to a server process, `/lib/dnmount` for a DECnet node's files |
+| `sys/kern/rfs.c` | mounts served by a process: inode operations passed to `/lib/dnmount` (a DECnet node's files), `/lib/nfsmount` (NFS) or `/lib/extmount` (ext2/3/4) |
 | `apps/` | applications: the BBS (`apps/bbs`) |
 | `lib/`, `include/`, `cmd/` | C library, headers, programs |
 | `lib/xlib/` | the X protocol, and the widgets the X programs share |
@@ -747,8 +782,11 @@ know that simulator is using another image.
   and does without whichever is missing.
 - Processes: shared read-only text (64 KB), up to 56 KB data, 8 KB stack; all
   in memory, no swapping. Limit 64 processes. Not preemptive in the kernel.
-- Disk: block 0 boot, 1-255 kernel, 256 on filesystem (superblock, bitmap,
-  inodes, data; 14-character names; 1 GB maximum file).
+- Disk: block 0 boot (and an MBR partition table, if divided), 1-255 kernel,
+  256 on filesystem (superblock, bitmap, inodes, data; 14-character names;
+  1 GB maximum file), ending with partition 1 on a divided disk. Other
+  filesystems (ext, NFS, a DECnet node's) are served by processes through
+  `rfs.c`, with names up to 255 characters.
 - Passwords: salted, iterated SHA-256 in `/etc/shadow` (mode 0600).
 
 ## Limits

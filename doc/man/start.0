@@ -47,7 +47,8 @@ Directories hold files and other directories.
 A name beginning with
 .B /
 starts at the root; any other name starts at the current directory.
-Names are at most 14 characters.
+Names are at most 14 characters
+(255 on an ext or NFS mount).
 .PP
 .RS
 .nf

@@ -13,7 +13,8 @@ DATE = sys.argv[2] if len(sys.argv) > 2 else ''
 
 # Commands that belong to the maintainer's section.
 ADMIN = set('''cron mount umount mkfs fsck init getty login netd telnetd httpd ftpd dnetd nmld ctermd
-fald bbsadm modload modunload lsmod ether ifconfig halt reboot user dnmount nfsmount'''.split())
+fald bbsadm modload modunload lsmod ether ifconfig halt reboot user dnmount nfsmount extmount
+part resizefs'''.split())
 TITLES = {0: 'Introduction', 1: 'Commands', 2: 'System calls', 3: 'Library',
           4: 'Special files', 5: 'File formats', 6: 'Games', 8: 'System maintenance'}
 GAMES = set('blackjack g2048 hangman life snake wump'.split())
@@ -220,7 +221,8 @@ DESC = {
     'basic': 'the BASIC interpreter and its programs', 'games': 'the games',
     'ctermd': 'CTERM terminal server', 'dnetd': 'DECnet daemon',
     'ether': 'try the Ethernet driver', 'fald': 'DECnet file access server',
-    'fsck': 'check and repair a file system', 'halt': 'stop the system',
+    'fsck': 'check and repair a file system', 'part': 'list or make a disk\'s partition table',
+    'resizefs': 'grow a file system to fill its disk', 'halt': 'stop the system',
     'cron': 'run commands at set times', 'httpd': 'web server', 'ftpd': 'file transfer server', 'ifconfig': 'configure the network interface',
     'init': 'process control initialization, login', 'mkfs': 'make a file system',
     'modload': 'load and unload a kernel module', 'mount': 'mount a file system',

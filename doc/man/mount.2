@@ -12,7 +12,7 @@ mount, umount, getmnt, rfsmount \- mounted file systems
 .SH DESCRIPTION
 For the super-user only.
 .I Mount
-makes the file system on the disk device (a special file of major 3) appear on
+makes this system's file system on the disk device (a special file of major 3) appear on
 the directory
 .IR dir ,
 whose full path must be given.
@@ -25,9 +25,23 @@ it clean; it fails with EBUSY while any file on it is in use.
 returns the name and size of what is mounted on a unit, or zeros.
 .PP
 .I Rfsmount
-mounts another DECnet node's files, served by the program that holds the
-descriptor it returns; closing the descriptor unmounts them.
+mounts files served by the program that holds the descriptor it returns:
+each operation on an inode there is passed to it as a request, and its answer
+returned.
+Closing the descriptor unmounts them.
+.I from
+is the name shown for the mount.
 It is used by
-.IR mount (8).
+.IR mount (8)
+for
+.B /lib/dnmount
+(another DECnet node's files),
+.B /lib/nfsmount
+(NFS) and
+.B /lib/extmount
+(an ext2, ext3 or ext4 file system on a disk or partition).
+Names there may be up to 255 characters
+.RB ( NAME_MAX ),
+not 14.
 .SH "SEE ALSO"
 mount(8), umount(8), fsck(8), fs(5)

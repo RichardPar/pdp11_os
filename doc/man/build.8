@@ -40,7 +40,42 @@ make bridge	as full, with the DELUA on tap2 in a bridge
 make lan	as full, with the DELUA on tap0: a machine of its own on your LAN
 make run-rl	root on an RL02
 make run-rl01	root on an RL01
+make run-ra	root on an MSCP disk (an RA81 behind a UDA50)
 .TE
+.PP
+The
+.B .ini
+files attach disks with
+.BR "attach -f rp0 SIMH" ,
+which writes the same plain image as simh's default RAW format, but without
+writing every block through to the host's disk (a MB then takes about 5
+seconds), and
+.B "set noasynch"
+keeps disk times steady.
+simh writes its buffers only when it stops, so halt the system and type
+.B quit
+rather than killing simh.
+.SS "Partitions"
+.B make part MB=20
+divides
+.BR run/disk.img :
+partition 1, the first 20 MB, keeps the system; partition 2, the rest, is for
+an ext filesystem, which
+.B EXT=dir
+(with
+.BR EXTFS=ext2 ,
+.B ext3
+or
+.BR ext4 )
+fills with a copy of a directory.
+.B tools/part.py
+does the same for any image.
+.B make upgrade
+keeps the table and partition 2.
+See
+.IR disk (4)
+and
+.IR part (8).
 .SS "Line frequency"
 The kernel counts seconds in line clock interrupts, so it must know the
 frequency of the clock: 60 Hz by default.

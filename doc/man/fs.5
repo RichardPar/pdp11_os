@@ -6,6 +6,9 @@ A disk begins with
 .B 256
 blocks (128 KB) reserved for the boot block, loader and kernel;
 the file system's block 0 follows.
+On a disk divided by a partition table in the boot block (see
+.IR disk (4)),
+the file system must end within partition 1.
 (A TU58 cartridge has no such area: its file system begins at its first block.)
 Blocks are 512 bytes.
 Block numbers below are relative to the start of the file system.
@@ -48,6 +51,10 @@ They must not be given a disk with a bigger file on it: their
 would mark the rest of the file free.
 A directory is a file of 16-byte entries, a 16-bit inode number (0 for a
 free entry) and a name of at most 14 bytes, null-padded.
+(An ext or NFS mount, served by a process, lists its directories in another
+form, with names to 255 bytes;
+.I readdir
+reads both.)
 The first two entries are
 .B .
 and
