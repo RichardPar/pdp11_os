@@ -329,25 +329,89 @@ static int upload(void)
 	return 1;
 }
 
-static int pick(void)
+/* The areas are a tree: each has the one it is under (farea.parent, +1).  An
+ * area with others under it is a folder as well as a place for files. */
+static int seen(const struct farea *a)
+{
+	return a->used && u.level >= a->rd;
+}
+static int children(int up)		/* how many the caller can see under up (+1; 0: the top) */
 {
 	struct farea a;
 	int i, n = 0;
-	nlines = 0;
-	out("\n|11 No  Area                     Files|07\n");
 	for (i = 0; i < MAXFAREA; i++)
-		if (rget("fareas.dat", i, &a, sizeof a) && a.used && u.level >= a.rd) {
-			out("|15%3d|07  %-23s %5u\n", i + 1, a.name, a.nfiles);
+		if (rget("fareas.dat", i, &a, sizeof a) && seen(&a) && a.parent == up)
 			n++;
-			if (!more())
-				break;
-		}
-	if (!n) {
-		out("There is no file area for you.\n");
-		return -1;
+	return n;
+}
+static char *trail(int at)		/* "Pdp11 / Games" for the area at (+1) */
+{
+	static char t[100], n[8][NAMESZ];
+	struct farea a;
+	int k = 0, i;
+	t[0] = 0;
+	while (at > 0 && k < 8 && rget("fareas.dat", at - 1, &a, sizeof a) && a.used) {
+		strcpy(n[k++], a.name);
+		at = a.parent;
 	}
-	n = number("|14Which area?|07 ") - 1;
-	return n >= 0 && n < MAXFAREA && rget("fareas.dat", n, &a, sizeof a) && a.used && u.level >= a.rd ? n : -1;
+	for (i = k - 1; i >= 0; i--) {
+		strncat(t, n[i], sizeof t - strlen(t) - 1);
+		if (i)
+			strncat(t, " / ", sizeof t - strlen(t) - 1);
+	}
+	return t;
+}
+
+/* Walk the tree from the folder up (+1); the area chosen, or -1. */
+static int pick(int up)
+{
+	struct farea a, c;
+	int i, n, no[MAXFAREA];
+	char b[12];
+
+	for (;;) {
+		nlines = 0;
+		n = 0;
+		out("\n|11 %s|07\n", up ? trail(up) : "File areas");
+		out("|03 No  Area                     Files  Under it|07\n");
+		for (i = 0; i < MAXFAREA; i++)
+			if (rget("fareas.dat", i, &a, sizeof a) && seen(&a) && a.parent == up) {
+				int sub = children(i + 1);
+				no[n++] = i;
+				if (sub)
+					out("|15%3d|07  |14%-23s|07 %5u  |10%d more|07\n", n, a.name, a.nfiles, sub);
+				else
+					out("|15%3d|07  %-23s %5u\n", n, a.name, a.nfiles);
+				if (!more())
+					break;
+			}
+		if (!n && !up) {
+			out("There is no file area for you.\n");
+			return -1;
+		}
+		if (!n)
+			out("Nothing under it.\n");
+		ask(up ? "|14Number to open, |15F|14 for the files in here, |15U|14 up, Enter to leave:|07 " :
+		    "|14Number to open, Enter to leave:|07 ", b, sizeof b, 0);
+		if (!b[0])
+			return -1;
+		if ((b[0] | 040) == 'u' && up) {
+			rget("fareas.dat", up - 1, &c, sizeof c);
+			up = c.parent;
+			continue;
+		}
+		if ((b[0] | 040) == 'f' && up)
+			return up - 1;
+		i = atoi(b) - 1;
+		if (b[0] < '0' || b[0] > '9' || i < 0 || i >= n) {
+			out("There is no %s.\n", b);
+			continue;
+		}
+		i = no[i];
+		if (!children(i + 1))
+			return i;
+		up = i + 1;
+	}
 }
 
 void files(void)
@@ -355,7 +419,7 @@ void files(void)
 	char pr[70];
 	int n, c;
 	doing("Files");
-	if ((area = pick()) < 0)
+	if ((area = pick(0)) < 0)
 		return;
 	show("files.txt");
 	for (;;) {
@@ -365,7 +429,7 @@ void files(void)
 		switch (c = menu(pr)) {
 		case '?': show("files.txt"); break;
 		case 'Q': case '\n': return;
-		case 'A': if ((n = pick()) >= 0) area = n; break;
+		case 'A': if ((n = pick(fa.parent)) >= 0) area = n; break;
 		case 'L': list(); break;
 		case 'V': view(); break;
 		case 'D': case 'U':

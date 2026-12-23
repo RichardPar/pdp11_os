@@ -997,7 +997,7 @@ and up have it at `S` in the main menu.
 | Nodes | who is on and doing what, as it changes; page a caller, call them to the chat room, disconnect them |
 | Users | levels, minutes a day, passwords; lock, delete |
 | Messages | areas, the levels to read and write them, how many messages they keep; read and delete |
-| Files | areas, and the files in them; approve uploads |
+| Files | areas and where they sit in the tree, and the files in them; approve uploads |
 | Doors | programs callers may run, their level and time limit |
 | Texts | the menus, the welcome and up to five bulletins, in `edit` |
 | Settings | the name, new callers, time and idle limits, room to keep on the disk, wrong passwords that lock a name |
@@ -1016,8 +1016,20 @@ directory**, `/bbs/hold/NN` for area NN, and are marked `*` in the sysop's list;
 them. `Y` moves one to the area's directory and into the list, and `D` deletes it. A sysop's own
 uploads go straight in. There must be room for them on the disk with `/bbs`.
 
+The file areas form a **tree**: each has an *Under* number, the area it sits in (0: the top), set
+when the sysop adds or edits it, so `Pdp11` can hold `Games` and `Utilities`, and `Games` more.
+Callers see the areas at the top, with `N more` beside the ones that have others in them;
+choosing one of those opens it, where `F` is its own files, `U` goes up and Enter leaves; `A` in
+the file menu walks the tree from where the caller is. An area is both a folder and a place for
+files. Up to 60 areas.
+
 A **`FILE_ID.DIZ`** in an area's directory describes the area: its text, 10 lines at most, is shown
 above the list. Those inside archives are not looked for.
+
+Mail has an **address book**, `B` in the mail menu, kept in an ndbm data base (`/bbs/book.dir` and
+`.pag`): an alias is a short word for one name or a list of them, like `crew` for `ann,bob,carl`.
+Each caller has their own. At `To:` in `W` give a name, an alias, or several with commas; each person gets
+a copy, once, up to 20.
 
 A **`FILES.BBS`** there, as on shareware CD-ROMs, describes the files: `S` takes the description of
 each file in the list that has none. A line is a file's name and its description; lines starting

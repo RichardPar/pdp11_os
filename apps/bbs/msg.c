@@ -1,5 +1,7 @@
 /* Messages: reading, writing, private mail. */
 #include "call.h"
+#include <ndbm.h>
+#include <fcntl.h>
 
 #define WIDTH 75
 #define MAXLINE 100
@@ -156,29 +158,259 @@ static int edit(const struct msg *re)
 	}
 }
 
+
+/* ---- the address book: aliases and lists, in the data base "book" ----
+ * The key is the owner's name and the alias, in small letters, with a / between;
+ * the value is the names it stands for, with commas between. */
+
+#define MAXTO 20
+#define LISTSZ 240
+
+static char *bkey(const char *alias)
+{
+	static char k[NAMESZ * 2 + 2];
+	char *p;
+	sprintf(k, "%s/%.*s", u.name, NAMESZ - 1, alias);
+	for (p = k; *p; p++)
+		if (*p >= 'A' && *p <= 'Z')
+			*p |= 040;
+	return k;
+}
+
+static int bget(const char *alias, char *val)	/* 1 if there is one */
+{
+	DBM *db;
+	datum k, v;
+	int ok = 0;
+	if (!(db = dbm_open("book", O_RDONLY, 0600)))
+		return 0;
+	k.dptr = bkey(alias), k.dsize = strlen(k.dptr);
+	v = dbm_fetch(db, k);
+	if (v.dptr && v.dsize < LISTSZ) {
+		memcpy(val, v.dptr, v.dsize);
+		val[v.dsize] = 0;
+		ok = 1;
+	}
+	dbm_close(db);
+	return ok;
+}
+
+static int bput(const char *alias, const char *val)	/* val 0: remove it */
+{
+	DBM *db;
+	datum k, v;
+	int ok = 0;
+	if (!lock("book"))
+		return 0;
+	if ((db = dbm_open("book", O_RDWR | O_CREAT, 0600))) {
+		k.dptr = bkey(alias), k.dsize = strlen(k.dptr);
+		if (val) {
+			v.dptr = (char *)val, v.dsize = strlen(val);
+			ok = dbm_store(db, k, v, DBM_REPLACE) == 0;
+		} else
+			ok = dbm_delete(db, k) == 0;
+		dbm_close(db);
+	}
+	unlock("book");
+	return ok;
+}
+
+/* The caller's entries, one to a line. */
+static void blist(void)
+{
+	DBM *db;
+	datum k, v;
+	char pre[NAMESZ + 2], val[LISTSZ];
+	int n = 0, l;
+	sprintf(pre, "%s/", u.name);
+	for (l = 0; pre[l]; l++)
+		if (pre[l] >= 'A' && pre[l] <= 'Z')
+			pre[l] |= 040;
+	l = strlen(pre);
+	if (!(db = dbm_open("book", O_RDONLY, 0600))) {
+		out("Your address book is empty.\n");
+		return;
+	}
+	nlines = 0;
+	for (k = dbm_firstkey(db); k.dptr; k = dbm_nextkey(db)) {
+		if (k.dsize <= l || memcmp(k.dptr, pre, l))
+			continue;
+		v = dbm_fetch(db, k);
+		if (!v.dptr || v.dsize >= LISTSZ)
+			continue;
+		memcpy(val, v.dptr, v.dsize);
+		val[v.dsize] = 0;
+		out("|15%-16.*s|07 %s\n", k.dsize - l, k.dptr + l, val);
+		n++;
+		if (!more())
+			break;
+	}
+	dbm_close(db);
+	if (!n)
+		out("Your address book is empty.\n");
+}
+
+/* A list is names with commas between; each must be a user. */
+static int checklist(char *list)
+{
+	char *p, *e, nm[NAMESZ], out_[LISTSZ];
+	struct user x;
+	int n = 0;
+	out_[0] = 0;
+	for (p = list; *p; p = e) {
+		while (*p == ',' || *p == ' ')
+			p++;
+		for (e = p; *e && *e != ','; e++)
+			;
+		if (e == p)
+			break;
+		if (e - p >= NAMESZ) {
+			out("A name is too long.\n");
+			return 0;
+		}
+		memcpy(nm, p, e - p);
+		nm[e - p] = 0;
+		clean(nm);
+		if (finduser(nm, &x) < 0) {
+			out("There is no %s here.\n", nm);
+			return 0;
+		}
+		if (strlen(out_) + strlen(x.name) + 2 >= LISTSZ) {
+			out("That is too long a list.\n");
+			return 0;
+		}
+		if (n++)
+			strcat(out_, ",");
+		strcat(out_, x.name);
+	}
+	strcpy(list, out_);
+	return n;
+}
+
+static void addressbook(void)
+{
+	char a[NAMESZ], list[LISTSZ];
+	for (;;)
+		switch (menu("|14Address book|07 (L A D Q): ")) {
+		case 'Q': case '\n': return;
+		case 'L': blist(); break;
+		case 'A':
+			if (!ask("|14Alias (a short name):|07 ", a, 16, 0))
+				break;
+			clean(a);
+			if (strchr(a, ',') || strchr(a, ' ') || !a[0]) {
+				out("An alias is one word.\n");
+				break;
+			}
+			if (finduser(a, &(struct user){0}) >= 0) {
+				out("That is somebody's name.  Choose another.\n");
+				break;
+			}
+			out("|07One name for an alias, or several with commas for a list.\n");
+			if (bget(a, list))
+				out("Now: %s\n", list);
+			if (!ask("|14Names:|07 ", list, sizeof list, 0) || !checklist(list))
+				break;
+			if (bput(a, list))
+				out("Saved: %s is %s.\n", a, list);
+			else
+				out("It could not be saved.\n");
+			break;
+		case 'D':
+			if (ask("|14Alias to remove:|07 ", a, 16, 0)) {
+				clean(a);
+				if (bget(a, list) && bput(a, 0))
+					out("Removed.\n");
+				else
+					out("There is no %s.\n", a);
+			}
+			break;
+		}
+}
+
+/* To: one name, an alias, or several of them with commas.  The users, each once, in
+ * names; how many, or -1 if something is wrong (and said so). */
+static int expand(const char *to, char names[][NAMESZ])
+{
+	char t[LISTSZ], list[LISTSZ], nm[NAMESZ], *p, *e, *q, *r;
+	struct user x;
+	int n = 0, i;
+
+	strncpy(t, to, sizeof t - 1);
+	t[sizeof t - 1] = 0;
+	for (p = t; *p; p = e) {
+		while (*p == ',' || *p == ' ')
+			p++;
+		for (e = p; *e && *e != ','; e++)
+			;
+		if (e == p)
+			break;
+		if (e - p >= NAMESZ) {
+			out("A name is too long.\n");
+			return -1;
+		}
+		memcpy(nm, p, e - p);
+		nm[e - p] = 0;
+		clean(nm);
+		if (!strcasecmp(nm, "sysop"))
+			strcpy(nm, cfg.sysop);
+		if (finduser(nm, &x) >= 0)		/* a person: before an alias of that name */
+			strcpy(list, x.name);
+		else if (!bget(nm, list)) {
+			out("There is no %s here.\n", nm);
+			return -1;
+		}
+		for (q = list; *q; q = r) {
+			char w[NAMESZ];
+			r = strchr(q, ',');
+			i = r ? (int)(r - q) : (int)strlen(q);
+			r = r ? r + 1 : q + i;
+			if (i >= NAMESZ)
+				continue;
+			memcpy(w, q, i);
+			w[i] = 0;
+			for (i = 0; i < n && strcasecmp(names[i], w); i++)
+				;
+			if (i < n)
+				continue;
+			if (n == MAXTO) {
+				out("That is more than %d people.\n", MAXTO);
+				return -1;
+			}
+			strcpy(names[n++], w);
+		}
+	}
+	if (!n)
+		out("To whom?\n");
+	return n ? n : -1;
+}
+
 void compose(int area, const char *to, const char *subj, const struct msg *re)
 {
 	static struct user x;
+	static char names[MAXTO][NAMESZ];
+	char dest[LISTSZ];
 	struct msg m;
+	int n = 1, i, sent = 0;
 
 	memset(&m, 0, sizeof m);
+	dest[0] = 0;
 	if (to)
-		strcpy(m.to, to);
-	else if (!ask(area ? "|14To (Enter: everybody):|07 " : "|14To:|07 ", m.to, NAMESZ, 0)) {
+		strncpy(dest, to, sizeof dest - 1);
+	else if (!ask(area ? "|14To (Enter: everybody):|07 " : "|14To (a name, an alias, or several with commas):|07 ",
+		      dest, sizeof dest, 0)) {
 		if (!area)
 			return;
-		strcpy(m.to, "All");
+		strcpy(dest, "All");
 	}
-	clean(m.to);
-	if (!area && !strcasecmp(m.to, "sysop"))
-		strcpy(m.to, cfg.sysop);
-	if (!area || strcasecmp(m.to, "all")) {
-		if (finduser(m.to, &x) >= 0)
-			strcpy(m.to, x.name);
-		else if (!area) {
-			out("There is no %s here.\n", m.to);
+	clean(dest);
+	if (!area) {
+		if ((n = expand(dest, names)) < 0)
 			return;
-		}
+	} else {
+		strncpy(m.to, dest, NAMESZ - 1);
+		if (strcasecmp(m.to, "all") && finduser(m.to, &x) >= 0)
+			strcpy(m.to, x.name);
 	}
 	if (subj) {
 		strncpy(m.subj, subj, sizeof m.subj - 1);
@@ -193,14 +425,25 @@ void compose(int area, const char *to, const char *subj, const struct msg *re)
 		out("Not sent.\n");
 		return;
 	}
-	if (mpost(area, &m, body, blen)) {
-		out("|10%s %lu.|07\n", area ? "Posted as message" : "Sent: mail", m.num);
-		if (u.read[area] == m.num - 1)	/* one's own is not new */
-			u.read[area] = m.num;
-		u.posts += area != 0;
-		usave();
-	} else
-		out("|12It could not be saved: the disk may be full.|07\n");
+	for (i = 0; i < n; i++) {
+		if (!area)
+			strcpy(m.to, names[i]);
+		m.num = 0;
+		if (mpost(area, &m, body, blen)) {
+			sent++;
+			if (!area && n == 1)
+				out("|10Sent: mail %lu.|07\n", m.num);
+			else if (area)
+				out("|10Posted as message %lu.|07\n", m.num);
+			if (u.read[area] == m.num - 1)	/* one's own is not new */
+				u.read[area] = m.num;
+		} else
+			out("|12It could not be saved to %s: the disk may be full.|07\n", m.to);
+	}
+	if (sent && !area && n > 1)
+		out("|10Sent to %d people.|07\n", sent);
+	u.posts += area != 0 && sent;
+	usave();
 }
 
 /* ---- reading ---- */
@@ -414,7 +657,7 @@ void mail(void)
 	doing("Mail");
 	show("mail.txt");
 	for (;;)
-		switch (menu("|14Mail|07 (N R L W Q ?): ")) {
+		switch (menu("|14Mail|07 (N R L W B Q ?): ")) {
 		case '?': show("mail.txt"); break;
 		case 'Q': case '\n': return;
 		case 'N': reader(&a, 0, u.read[0] + 1); break;
@@ -424,5 +667,6 @@ void mail(void)
 			break;
 		case 'L': list(0); break;
 		case 'W': compose(0, 0, 0, 0); break;
+		case 'B': addressbook(); break;
 		}
 }

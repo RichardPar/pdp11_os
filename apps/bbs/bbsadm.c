@@ -282,7 +282,7 @@ static const char *heading(void)
 	case P_MSGS: return " No Name                    Read Write  Keep  Last  About";
 	case P_FILES:
 		return inarea >= 0 ? "Name              Bytes  From                    Gets  About" :
-			" No Name                    Read Write Files   New  Directory";
+			" No Name                    Under Read Write Files New Directory";
 	case P_DOORS: return " No Name                            Level  Mins  Command";
 	case P_TEXT: return "Text            Which";
 	case P_LOG: return "The latest calls";
@@ -322,7 +322,7 @@ static void drawrow(int r)
 				sprintf(l, "%-14s %8lu%c %-23s %5u  %s", e.name, e.size, e.flags & F_NEW ? '*' : ' ',
 					e.by, e.downs, e.desc);
 		} else if (rget("fareas.dat", i, &f, sizeof f))
-			sprintf(l, "%3d %-23s %4u %5u %5u %5d  %s", i + 1, f.name, f.rd, f.wr, f.nfiles, pending(i), f.path);
+			sprintf(l, "%3d %-23s %5u %4u %5u %5u %3d %s", i + 1, f.name, f.parent, f.rd, f.wr, f.nfiles, pending(i), f.path);
 		break;
 	case P_DOORS:
 		if (rget("doors.dat", i, &o, sizeof o))
@@ -884,7 +884,7 @@ static void fareas(int c)
 {
 	struct farea a;
 	struct stat st;
-	int i;
+	int i, n, k = 0;
 	if (inarea >= 0) {
 		areafiles(c);
 		return;
@@ -908,6 +908,15 @@ static void fareas(int c)
 		if (!a.name[0])
 			break;
 		field("Directory", a.path, sizeof a.path);
+		a.parent = numfield("Under which area (0: the top)", a.parent, 0, MAXFAREA);
+		for (n = a.parent; n > 0 && n != i + 1 && k++ < MAXFAREA; ) {
+			struct farea x;
+			n = rget("fareas.dat", n - 1, &x, sizeof x) ? x.parent : 0;
+		}
+		if (n == i + 1) {
+			status("An area cannot be under itself or what is under it.");
+			break;
+		}
 		a.rd = numfield("Level to see and download", a.rd, 0, 255);
 		a.wr = numfield("Level to upload", a.wr, 0, 255);
 		a.used = 1;

@@ -15,7 +15,7 @@
 
 #define NAMESZ 24
 #define MAXAREA 20			/* message areas; 0 is private mail */
-#define MAXFAREA 20
+#define MAXFAREA 60
 #define MAXDOOR 20
 #define MAXNODE 32
 #define SYSOP 200			/* this level and up manages the BBS */
@@ -62,7 +62,8 @@ struct msg {				/* 128 bytes */
 /* fareas.dat: 96 bytes each */
 struct farea {
 	char name[NAMESZ], path[64];
-	u8 rd, wr, used, pad;
+	u8 rd, wr, used;
+	u8 parent;			/* the area it is under, +1; 0: at the top */
 	u16 nfiles, pad2;		/* approved, for the menu */
 };
 /* files/NN.dat: 96 bytes each */
