@@ -271,10 +271,9 @@ static void take(int k, const char *name)
 			}
 		unlock("files");
 	}
+	fcount(area);			/* the sysop's screens count those that wait */
 	if (f.flags & F_NEW)
 		say("|10Thank you.|07  It will be listed when the sysop has seen it.");
-	else
-		fcount(area);
 }
 
 static int upload(void)
@@ -335,13 +334,21 @@ static int seen(const struct farea *a)
 {
 	return a->used && u.level >= a->rd;
 }
-static int children(int up)		/* how many the caller can see under up (+1; 0: the top) */
+static u8 cpar[MAXFAREA], cvis[MAXFAREA];	/* of each area: what it is under, and if the caller may see it */
+static void load(void)
 {
 	struct farea a;
+	int i;
+	for (i = 0; i < MAXFAREA; i++) {
+		cvis[i] = rget("fareas.dat", i, &a, sizeof a) && seen(&a);
+		cpar[i] = a.parent;
+	}
+}
+static int children(int up)		/* how many the caller can see under up (+1; 0: the top) */
+{
 	int i, n = 0;
 	for (i = 0; i < MAXFAREA; i++)
-		if (rget("fareas.dat", i, &a, sizeof a) && seen(&a) && a.parent == up)
-			n++;
+		n += cvis[i] && cpar[i] == up;
 	return n;
 }
 static char *trail(int at)		/* "Pdp11 / Games" for the area at (+1) */
@@ -369,13 +376,14 @@ static int pick(int up)
 	int i, n, no[MAXFAREA];
 	char b[12];
 
+	load();
 	for (;;) {
 		nlines = 0;
 		n = 0;
 		out("\n|11 %s|07\n", up ? trail(up) : "File areas");
 		out("|03 No  Area                     Files  Under it|07\n");
 		for (i = 0; i < MAXFAREA; i++)
-			if (rget("fareas.dat", i, &a, sizeof a) && seen(&a) && a.parent == up) {
+			if (cvis[i] && cpar[i] == up && rget("fareas.dat", i, &a, sizeof a)) {
 				int sub = children(i + 1);
 				no[n++] = i;
 				if (a.kind)

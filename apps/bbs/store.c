@@ -764,14 +764,18 @@ void fcount(int area)
 	char path[16];
 	struct farea a;
 	struct fent f;
-	unsigned i, n = 0;
+	unsigned i, n = 0, w = 0;
 	sprintf(path, "files/%02d.dat", area);
 	if (!lock("files"))
 		return;
 	for (i = 0; rget(path, i, &f, sizeof f); i++)
+	{
 		n += (f.flags & (F_USED | F_NEW)) == F_USED;
+		w += (f.flags & (F_USED | F_NEW)) == (F_USED | F_NEW);
+	}
 	if (rget("fareas.dat", area, &a, sizeof a)) {
 		a.nfiles = n;
+		a.pend = w > 255 ? 255 : w;
 		rput("fareas.dat", area, &a, sizeof a);
 	}
 	unlock("files");

@@ -34,7 +34,7 @@
 #include <setjmp.h>
 #include <ctype.h>
 
-#define NN 180			/* files and directories known */
+#define NN 270			/* files and directories known */
 #define FHMAX 64		/* an NFS version 3 file handle, at most */
 #define NPOOL 12288		/* the names, each where its node's name says */
 #define RELIST 30		/* seconds before a listing is looked at again */
@@ -485,6 +485,20 @@ static int newnode(void)
 			memset(&nd[i], 0, sizeof nd[i]);
 			return i;
 		}
+	/* still full: forget the file looked at longest ago; its directory is
+	 * listed again when next looked in, and finds it then */
+	{
+		int old = 0;
+		for (i = 2; i < NN; i++)
+			if (nd[i].type == T_FILE && i != aliasino && (!old || nd[i].got < nd[old].got))
+				old = i;
+		if (old) {
+			if (nd[old].parent && nd[old].parent < NN)
+				nd[nd[old].parent].listed = 0;
+			memset(&nd[old], 0, sizeof nd[old]);
+			return old;
+		}
+	}
 	REFUSE(ENFILE);
 	return 0;
 }

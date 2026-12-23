@@ -58,7 +58,8 @@ void upkeep(void)
  * One to a line on the standard input, with | between:
  *	category | name | under | base path | level to see
  *	directory | name | under | path | level to see | level to upload
- * "under" is the name of a category that came before, or nothing: the top.  The first letter of
+ * "under" is the name of a category that came before, or the way down to it, with > between the names
+ * (the same name may be in several places); or nothing: the top.  The first letter of
  * the kind is enough; lines starting with # are left out.  An area of that name under that
  * category is changed, not added again.  A directory is read for its files, and its FILES.BBS. */
 
@@ -99,11 +100,32 @@ int addareas(void)
 			continue;
 		}
 		up = 0;
-		if (*above) {
-			for (j = 0; j < MAXFAREA; j++)
-				if (rget("fareas.dat", j, &x, sizeof x) && x.used && x.kind && !strcasecmp(x.name, above))
-					up = j + 1;
-			if (!up) {
+		if (*above) {			/* a category's name, or a way down: Games > Old > Adventure */
+			char *w = above, *nx;
+			int first = 1;
+			while (w && *w) {
+				nx = strchr(w, '>');
+				if (nx)
+					*nx++ = 0;
+				while (*w == ' ')
+					w++;
+				for (j = strlen(w); j > 0 && w[j - 1] == ' '; )
+					w[--j] = 0;
+				for (j = 0, i = 0; j < MAXFAREA; j++)
+					if (rget("fareas.dat", j, &x, sizeof x) && x.used && x.parent == up &&
+					    !strcasecmp(x.name, w))
+						i = j + 1;
+				if (!i && first)		/* the name alone, if it is somewhere */
+					for (j = 0; j < MAXFAREA; j++)
+						if (rget("fareas.dat", j, &x, sizeof x) && x.used && !strcasecmp(x.name, w))
+							i = j + 1;
+				if (!i)
+					break;
+				up = i;
+				first = 0;
+				w = nx;
+			}
+			if (w && *w) {
 				printf("line %d: no category %s\n", line, above);
 				bad++;
 				continue;

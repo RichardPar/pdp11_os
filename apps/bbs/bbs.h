@@ -15,7 +15,7 @@
 
 #define NAMESZ 24
 #define MAXAREA 20			/* message areas; 0 is private mail */
-#define MAXFAREA 60
+#define MAXFAREA 200			/* a parent is a u8: up to 254 */
 #define MAXDOOR 20
 #define MAXNODE 32
 #define SYSOP 200			/* this level and up manages the BBS */
@@ -65,7 +65,7 @@ struct farea {
 	u8 rd, wr, used;
 	u8 parent;			/* the area it is under, +1; 0: at the top */
 	u16 nfiles;			/* approved, for the menu */
-	u8 kind, pad2;			/* FA_SECT: holds other areas, not files */
+	u8 kind, pend;			/* FA_SECT: holds other areas, not files; uploads that wait */
 };
 #define FA_SECT 1
 /* files/NN.dat: 96 bytes each */

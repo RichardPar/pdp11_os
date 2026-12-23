@@ -155,7 +155,6 @@ int want = -1;			/* the area to put the highlight on, once the rows are made */
 u8 collapsed[MAXFAREA];		/* its areas are not shown */
 u8 fpar[MAXFAREA], fuse[MAXFAREA], fkind[MAXFAREA];
 static u8 seen[MAXFAREA];
-static char tpre[MAXFAREA][28];		/* the lines that lead to each row */
 
 int nch(int i)			/* areas under area i */
 {
@@ -165,23 +164,32 @@ int nch(int i)			/* areas under area i */
 	return n;
 }
 
-static void walk(int up, const char *pre, int depth)
+/* The lines that lead to area i in the tree: | for each level above that has more after it, then the
+ * corner or tee.  Nothing for the top. */
+static void prefix(int i, char *out)
 {
-	int i, last = -1;
-	char cp[28];
-	for (i = 0; i < MAXFAREA; i++)
-		if (fuse[i] && !seen[i] && fpar[i] == up)
-			last = i;
+	int chain[8], m = 0, k, j, last;
+	out[0] = 0;
+	for (k = i; fpar[k] && m < 8; k = fpar[k] - 1)
+		chain[m++] = k;
+	for (k = m - 1; k >= 0; k--) {
+		for (last = 1, j = chain[k] + 1; j < MAXFAREA; j++)
+			if (fuse[j] && fpar[j] == fpar[chain[k]])
+				last = 0;
+		strcat(out, k ? (last ? "   " : "\263  ") : (last ? "\300\304 " : "\303\304 "));
+	}
+}
+
+static void walk(int up, int depth)
+{
+	int i;
 	for (i = 0; i < MAXFAREA; i++) {
 		if (!fuse[i] || seen[i] || fpar[i] != up || count >= MAXFAREA)
 			continue;
 		seen[i] = 1;
-		snprintf(tpre[count], sizeof tpre[0], "%s%s", pre, !depth ? "" : i == last ? "\300\304 " : "\303\304 ");
 		idx[count++] = i;
-		if (!collapsed[i] && depth < 6) {
-			snprintf(cp, sizeof cp, "%s%s", pre, !depth ? "" : i == last ? "   " : "\263  ");
-			walk(i + 1, cp, depth + 1);
-		}
+		if (!collapsed[i] && depth < 6)
+			walk(i + 1, depth + 1);
 	}
 }
 
@@ -197,11 +205,11 @@ static void fatree(void)
 	for (i = 0; i < MAXFAREA; i++)
 		if (fuse[i] && fpar[i] && (fpar[i] > MAXFAREA || !fuse[fpar[i] - 1]))
 			fpar[i] = 0;		/* under what is gone: at the top */
-	walk(0, "", 0);
+	walk(0, 0);
 	for (i = 0; i < MAXFAREA; i++)		/* in a loop: put at the top */
 		if (fuse[i] && !seen[i]) {
 			fpar[i] = 0;
-			walk(0, "", 0);
+			walk(0, 0);
 		}
 }
 
@@ -267,13 +275,10 @@ static void gather(void)
 		top = sel - NROW + 1;
 }
 
-int pending(int area)
+int pending(int area)			/* uploads that wait: fcount keeps the number in the area's record */
 {
-	struct fent f;
-	int i, n = 0;
-	for (i = 0; rget(fdat(area), i, &f, sizeof f); i++)
-		n += (f.flags & (F_USED | F_NEW)) == (F_USED | F_NEW);
-	return n;
+	struct farea a;
+	return rget("fareas.dat", area, &a, sizeof a) ? a.pend : 0;
 }
 
 static const char *heading(void)
@@ -324,8 +329,9 @@ static void drawrow(int r)
 				sprintf(l, "%-14s %8lu%c %-23s %5u  %s", e.name, e.size, e.flags & F_NEW ? '*' : ' ',
 					e.by, e.downs, e.desc);
 		} else if (rget("fareas.dat", i, &f, sizeof f)) {
-			char nm[60];
-			snprintf(nm, sizeof nm, "%s%s%s", tpre[r], nch(i) ? (collapsed[i] ? "[+] " : "[-] ") : f.kind ? "[ ] " : tpre[r][0] ? "" : "    ", f.name);
+			char nm[60], pre[28];
+			prefix(i, pre);
+			snprintf(nm, sizeof nm, "%s%s%s", pre, nch(i) ? (collapsed[i] ? "[+] " : "[-] ") : f.kind ? "[ ] " : pre[0] ? "" : "    ", f.name);
 			if (f.kind)
 				sprintf(l, "%-38.38s %4u %5s %5s %3s  %s", nm, f.rd, "-", "", "", f.path);
 			else
@@ -432,17 +438,21 @@ static void drawrows(void)
 
 static void draw(void)
 {
+	static u32 lastw;
 	char t[40], r[60];
 	struct node d;
 	time_t now = time(0);
 	int i, x, on = 0, red = 0, w = tui_width(mw);
 	static const char *const bad[] = {"No ", "No:", "It could not", "could not", "cannot", "failed", "There can be", "must start"};
 
-	waiting = 0;
-	for (i = 0; i < MAXFAREA; i++) {
-		struct farea f;
-		if (rget("fareas.dat", i, &f, sizeof f) && f.used)
-			waiting += pending(i);
+	if (secs() - lastw >= 20 || !lastw) {		/* a pass over the areas is for now and then */
+		lastw = secs();
+		waiting = 0;
+		for (i = 0; i < MAXFAREA; i++) {
+			struct farea f;
+			if (rget("fareas.dat", i, &f, sizeof f) && f.used)
+				waiting += f.pend;
+		}
 	}
 	for (i = 0; i < MAXNODE; i++)
 		on += nodeget(i, &d);

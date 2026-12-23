@@ -4,34 +4,36 @@
 /* List what is in the directory and not in the list: how many. */
 static int scandir(int area, const char *dir)
 {
-	static struct dirent de[16];
+	struct direct *de;
 	struct fent f, x;
 	struct stat st;
-	char p[90];
-	int fd, n, i, k, new = 0;
-	if ((fd = open(dir, O_RDONLY)) < 0)
+	DIR *d;
+	char p[110];
+	int k, new = 0;
+	if (!(d = opendir(dir)))
 		return -1;
-	while ((n = read(fd, de, sizeof de)) > 0)
-		for (i = 0; i < n / (int)sizeof de[0]; i++) {
-			memset(&f, 0, sizeof f);
-			memcpy(f.name, de[i].d_name, DIRSIZ);
-			if (!de[i].d_ino || !fileok(f.name) || special(f.name))
-				continue;
-			sprintf(p, "%s/%s", dir, f.name);
-			if (stat(p, &st) < 0 || !S_ISREG(st.st_mode) || access(p, R_OK) < 0)
-				continue;
-			for (k = 0; rget(fdat(area), k, &x, sizeof x); k++)
-				if (x.flags & F_USED && !strcmp(x.name, f.name))
-					break;
-			if (rget(fdat(area), k, &x, sizeof x))
-				continue;
-			strcpy(f.by, cfg.sysop);
-			f.size = st.st_size;
-			f.date = st.st_mtime;
-			f.flags = F_USED;
-			new += fadd(area, &f) >= 0;
-		}
-	close(fd);
+	while ((de = readdir(d))) {	/* also an NFS mount's long names */
+		if (de->d_namlen > DIRSIZ)
+			continue;
+		memset(&f, 0, sizeof f);
+		memcpy(f.name, de->d_name, de->d_namlen);
+		if (!fileok(f.name) || special(f.name))
+			continue;
+		sprintf(p, "%s/%s", dir, f.name);
+		if (stat(p, &st) < 0 || !S_ISREG(st.st_mode) || access(p, R_OK) < 0)
+			continue;
+		for (k = 0; rget(fdat(area), k, &x, sizeof x); k++)
+			if (x.flags & F_USED && !strcmp(x.name, f.name))
+				break;
+		if (rget(fdat(area), k, &x, sizeof x))
+			continue;
+		strcpy(f.by, cfg.sysop);
+		f.size = st.st_size;
+		f.date = st.st_mtime;
+		f.flags = F_USED;
+		new += fadd(area, &f) >= 0;
+	}
+	closedir(d);
 	return new;
 }
 
@@ -229,12 +231,21 @@ static void areafiles(int c)
  * The new Under number (+1; 0: the top), or -1 for Esc. */
 static int under(int cur, int self)
 {
-	static char lab[MAXFAREA + 1][60];
-	static const char *ptr[MAXFAREA + 1];
-	static int num[MAXFAREA + 1];
 	struct farea x;
-	int i, j, k, n = 1, sel_ = 0, up, depth;
+	char (*lab)[60];
+	const char **ptr;
+	int *num;
+	int i, j, k, n = 1, sel_ = 0, up, depth, cats = 1;
 
+	for (i = 0; i < MAXFAREA; i++)
+		cats += fuse[i] && fkind[i];
+	lab = malloc(cats * sizeof *lab);
+	ptr = malloc(cats * sizeof *ptr);
+	num = malloc(cats * sizeof *num);
+	if (!lab || !ptr || !num) {
+		free(lab), free(ptr), free(num);
+		return -1;
+	}
 	strcpy(lab[0], "(the top)");
 	num[0] = 0;
 	for (i = 0; i < MAXFAREA; i++) {
@@ -245,17 +256,15 @@ static int under(int cur, int self)
 		if (self >= 0 && up == self + 1)
 			continue;
 		lab[n][0] = 0;
-		/* its way down from the top */
 		{
-			int chain[8], m = 0, at = i + 1;
+			int chain[8], m = 0, at = i + 1;	/* its way down from the top */
 			while (at > 0 && m < 8 && fuse[at - 1])
 				chain[m++] = at, at = fpar[at - 1];
-			for (j = m - 1; j >= 0; j--) {
+			for (j = m - 1; j >= 0; j--)
 				if (rget("fareas.dat", chain[j] - 1, &x, sizeof x)) {
 					k = strlen(lab[n]);
 					snprintf(lab[n] + k, sizeof lab[n] - k, "%s%s", j == m - 1 ? "" : " / ", x.name);
 				}
-			}
 		}
 		num[n] = i + 1;
 		if (num[n] == cur)
@@ -265,7 +274,9 @@ static int under(int cur, int self)
 	for (i = 0; i < n; i++)
 		ptr[i] = lab[i];
 	i = tui_pick("Put it under", ptr, n, sel_);
-	return i < 0 ? -1 : num[i];
+	i = i < 0 ? -1 : num[i];
+	free(lab), free(ptr), free(num);
+	return i;
 }
 
 void fareas(int c)
