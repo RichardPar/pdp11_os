@@ -2,16 +2,50 @@
 #include "bbsadm.h"
 
 /* List what is in the directory and not in the list: how many. */
+/* The names a directory's FILES.BBS lists, as "\nname\nname\n" in lower case: that is the
+ * list then, and not what else lies in the directory.  0 if it has none (or there is no room). */
+static char *listing(const char *dir)
+{
+	static struct rd r;
+	static char l[256];
+	char p[90], *out, *q;
+	int len, top = 1, n;
+	if (!infile(p, dir, "FILES.BBS") || rdopen(&r, p) < 0)
+		return 0;
+	if (!(out = malloc(4096))) {
+		rdclose(&r);
+		return 0;
+	}
+	out[0] = '\n';
+	while ((len = rdline(&r, l, sizeof l)) >= 0 && !memchr(l, 032, len)) {
+		plain(l, sizeof l);
+		if (strchr(" |+", l[0]))
+			continue;
+		if ((q = strchr(l, ' ')))
+			*q = 0;
+		n = strlen(l);
+		if (!fileok(l) || top + n + 1 >= 4096)
+			continue;
+		for (q = l; *q; q++)
+			out[top++] = *q >= 'A' && *q <= 'Z' ? *q + 32 : *q;
+		out[top++] = '\n';
+	}
+	out[top] = 0;
+	rdclose(&r);
+	return out;
+}
+
 static int scandir(int area, const char *dir)
 {
 	struct direct *de;
 	struct fent f, x;
 	struct stat st;
 	DIR *d;
-	char p[110];
+	char p[110], key[18], *only;
 	int k, new = 0;
 	if (!(d = opendir(dir)))
 		return -1;
+	only = listing(dir);
 	while ((de = readdir(d))) {	/* also an NFS mount's long names */
 		if (de->d_namlen > DIRSIZ)
 			continue;
@@ -19,6 +53,14 @@ static int scandir(int area, const char *dir)
 		memcpy(f.name, de->d_name, de->d_namlen);
 		if (!fileok(f.name) || special(f.name))
 			continue;
+		if (only) {
+			sprintf(key, "\n%s\n", f.name);
+			for (k = 0; key[k]; k++)
+				if (key[k] >= 'A' && key[k] <= 'Z')
+					key[k] += 32;
+			if (!strstr(only, key))
+				continue;
+		}
 		sprintf(p, "%s/%s", dir, f.name);
 		if (stat(p, &st) < 0 || !S_ISREG(st.st_mode) || access(p, R_OK) < 0)
 			continue;
@@ -34,6 +76,7 @@ static int scandir(int area, const char *dir)
 		new += fadd(area, &f) >= 0;
 	}
 	closedir(d);
+	free(only);
 	return new;
 }
 
