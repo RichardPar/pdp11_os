@@ -200,6 +200,7 @@ int more(void);				/* after each line: 0 if enough was seen */
 int show(const char *file);		/* text/file, with its codes */
 void anykey(void);
 void drain(int failed);			/* after a file transfer */
+int termcharset(void);			/* what detect found: 0 ASCII, 1 the PC's, 2 UTF-8, 3 7-bit with DEC line drawing */
 void detect(void);			/* ask the terminal its size, and so if it knows ANSI */
 u32 secs(void);				/* since boot: the clock may be set */
 #define clear() out("\033[2J\033[H")

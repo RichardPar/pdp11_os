@@ -56,6 +56,11 @@ void termend(void)
 		stty(0, saved);
 }
 
+int termcharset(void)
+{
+	return cs;
+}
+
 void bye(int status)
 {
 	static int once;

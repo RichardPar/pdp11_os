@@ -7,18 +7,19 @@
  * As root it becomes the user bbs once it has done what only root may, so
  * that everything in BBSDIR belongs to that user. */
 #include "bbs.h"
+#include <tui.h>
 
 enum { P_NODES, P_USERS, P_MSGS, P_FILES, P_DOORS, P_TEXT, P_SET, P_LOG, NPAGE };
 static const char *const pname[NPAGE] = {"Nodes", "Users", "Messages", "Files", "Doors", "Texts", "Settings", "Log"};
-static const char *const help[NPAGE] = {
-	"P page  C call to chat  K disconnect",
-	"Enter edit  P password  L lock/unlock  D delete  / find",
-	"Enter edit  A add  R read and delete  X purge  D drop the area",
-	"Enter edit  A add  F its files  D drop the area",
-	"Enter edit  A add  U move up  D delete",
-	"Enter edit  D back to the text as shipped",
-	"Enter change",
-	"",
+static const char *const help[NPAGE] = {	/* the status line: ~ ~ is a key */
+	" ~P~age  ~C~all to chat  ~K~ick off  ~1~-~8~ pages  ~F10~ menu  ~Q~ quit",
+	" ~Enter~ edit  ~P~assword  ~L~ock  ~D~elete  ~/~ find  ~F10~ menu  ~Q~ quit",
+	" ~Enter~ edit  ~A~dd  ~R~ead  ~X~ purge  ~D~rop  ~F10~ menu  ~Q~ quit",
+	" ~Enter~ edit  ~A~dd  ~F~iles in it  ~D~rop  ~F10~ menu  ~Q~ quit",
+	" ~Enter~ edit  ~A~dd  ~U~p  ~D~elete  ~F10~ menu  ~Q~ quit",
+	" ~Enter~ edit  ~D~ back to the text as shipped  ~F10~ menu  ~Q~ quit",
+	" ~Enter~ change  ~F10~ menu  ~Q~ quit",
+	" ~1~-~8~ pages  ~F10~ menu  ~Q~ quit",
 };
 static int inarea = -1;			/* the files page shows this area's files */
 static struct farea fa;
@@ -35,151 +36,104 @@ static void status(const char *fmt, ...)
 	va_end(a);
 }
 
-#define W 79				/* columns used: the last is left alone */
-#define TOP 5				/* first row of the list */
-#define NROW (rows - 8)
+#define NROW (tui_rows - 9)		/* rows of the list: the window is 4 less than the screen, and 5 are headings */
+
+static tui_win *mw;			/* the window all the pages are drawn in */
 
 static const char *pagetitle(void)
 {
 	return inarea >= 0 ? "Files" : pname[page];
 }
 
-/* n of the line character h (a string: LH or DH), in the terminal's own
- * characters: out() turns them into + - | where it has none. */
-static void bar(int n, const char *h)
-{
-	char f[80];
-	int i;
-	if (n > (int)sizeof f - 1)
-		n = sizeof f - 1;
-	for (i = 0; i < n; i++)
-		f[i] = *h;
-	f[i > 0 ? i : 0] = 0;
-	out(f);
-}
-static void rule(int r)
-{
-	at(r, 1);
-	out("\033[0;36m");
-	bar(W, LH);
-	out("\033[0m");
-}
-
 static int waiting;			/* uploads that wait for the sysop */
 
-/* The top line: the BBS, and how it is doing. */
-static void header(void)
-{
-	struct node d;
-	char l[70], r[50], t[8];
-	time_t now = time(0);
-	int i, on = 0, pad;
+/* ---- asking, in boxes in the middle ---- */
 
-	for (i = 0; i < MAXNODE; i++)
-		on += nodeget(i, &d);
-	strftime(t, sizeof t, "%H:%M", gmtime(&now));
-	snprintf(l, sizeof l, "%s%s%s", cfg.name, inarea >= 0 ? "  files in " : "  sysop", inarea >= 0 ? fa.name : "");
-	snprintf(r, sizeof r, "%d on  %d waiting  %ldK free  %s", on, waiting, diskfree(BBSDIR), t);
-	pad = W - 2 - (int)strlen(l) - (int)strlen(r);
-	at(1, 1);
-	out("\033[0;1;37;44m %s%*s\033[%sm%s\033[37m \033[K\033[0m", l, pad > 0 ? pad : 1, "", waiting ? "33" : "37", r);
-}
-
-/* What the tab bar says, and what each page's keys are. */
-static void tabs(void)
-{
-	int i;
-	at(2, 1);
-	for (i = 0; i < NPAGE; i++)
-		if (i == page)
-			out("\033[0;1;30;46m[%s]\033[0m ", pname[i]);
-		else
-			out("\033[0;36m%d\033[0;37m%s \033[0m", i + 1, pname[i]);
-	out("\033[K");
-}
-
-static void bottom(void)
-{
-	const char *bad[] = {"No ", "No:", "It could not", "could not", "cannot", "failed", "There can be", "must start"};
-	int i, red = 0;
-	at(rows - 2, 1);
-	for (i = 0; i < (int)(sizeof bad / sizeof bad[0]); i++)
-		red |= strstr(note, bad[i]) != 0;
-	out("\033[0;%sm %s\033[K\033[0m", red ? "1;31" : "1;32", note);
-}
-
-/* ---- asking, in a box in the middle ---- */
-
-static char dmsg[40];			/* in place of the hint, once */
-
-static void box(const char *title, int w, int r0, int c0)
-{
-	int i;
-	out("\033[0;1;36m");
-	at(r0, c0);
-	out(DTL DH);
-	out("\033[1;33m %s ", title);
-	out("\033[1;36m");
-	bar(w - 5 - (int)strlen(title), DH);
-	out(DTR);
-	for (i = 1; i < 4; i++) {
-		at(r0 + i, c0);
-		out(DV);
-		out("%*s", w - 2, "");
-		out(DV);
-	}
-	at(r0 + 4, c0);
-	out(DBL);
-	bar(w - 2, DH);
-	out(DBR);
-	out("\033[0m");
-	at(r0 + 3, c0 + 2);
-	if (dmsg[0])
-		out("\033[1;31m%s\033[0m", dmsg);
-	else
-		out("\033[0;36mEnter accepts   ^U clears\033[0m");
-	dmsg[0] = 0;
-}
-
-static int boxw(int need)
-{
-	return need < 44 ? 44 : need > W - 1 ? W - 1 : need;
-}
+static int esc;				/* Esc was pressed: the rest of what the key asks is not asked */
 
 static int field(const char *label, char *v, int max)	/* 1 if changed */
 {
-	char b[90], old[90], pr[60];
-	int w = boxw(strlen(label) + max + 6), r0 = rows / 2 - 2, c0 = (W + 1 - w) / 2 + 1;
-	strcpy(b, v);
-	strcpy(old, v);
-	max = max > w - (int)strlen(label) - 5 ? w - (int)strlen(label) - 5 : max;
-	box(pagetitle(), w, r0, c0);
-	sprintf(pr, "|14%s:|07 ", label);
-	at(r0 + 2, c0 + 2);
-	ask(pr, b, max, A_KEEP);
+	char b[100];
+	int n = max > (int)sizeof b ? (int)sizeof b : max;
+	if (esc)
+		return 0;
+	strncpy(b, v, n - 1);
+	b[n - 1] = 0;
+	if (!tui_input(pagetitle(), label, b, n)) {
+		esc = 1;
+		return 0;
+	}
 	clean(b);
+	if (!strcmp(b, v))
+		return 0;
 	strcpy(v, b);
-	return strcmp(b, old) != 0;
+	return 1;
 }
 static long numfield(const char *label, long v, long lo, long hi)
 {
-	char b[12];
+	char b[12], t[40];
 	long n;
 	for (;;) {
 		sprintf(b, "%ld", v);
-		field(label, b, sizeof b);
+		if (esc || !tui_input(pagetitle(), label, b, sizeof b)) {
+			esc = 1;
+			return v;
+		}
 		n = atol(b);
 		if (b[0] >= '0' && b[0] <= '9' && n >= lo && n <= hi)
 			return n;
-		sprintf(dmsg, "%ld to %ld", lo, hi);
+		sprintf(t, "Give a number from %ld to %ld.", lo, hi);
+		tui_msgbox("Not that", t, TB_OK);
 	}
 }
 static int sure(const char *q)
 {
-	int w = boxw(strlen(q) + 14), r0 = rows / 2 - 2, c0 = (W + 1 - w) / 2 + 1;
-	box("Are you sure?", w, r0, c0);
-	at(r0 + 2, c0 + 2);
-	return yes(q, 0);
+	return tui_msgbox("Are you sure?", q, TB_YESNO) == TR_YES;
+}
+
+/* ---- the menu bar: the pages, and what the keys of this page do ---- */
+
+#define ACT(t, c) {t, c, c, 0}
+static const struct tui_item pagem[] = {
+	{"~N~odes", 100 + P_NODES, '1', 0}, {"~U~sers", 100 + P_USERS, '2', 0},
+	{"~M~essages", 100 + P_MSGS, '3', 0}, {"~F~iles", 100 + P_FILES, '4', 0},
+	{"~D~oors", 100 + P_DOORS, '5', 0}, {"~T~exts", 100 + P_TEXT, '6', 0},
+	{"~S~ettings", 100 + P_SET, '7', 0}, {"~L~og", 100 + P_LOG, '8', 0},
+	TUI_SEP, {"~Q~uit", 'q', 'q', 0},
+};
+static const struct tui_item nodem[] = {ACT("~P~age the caller", 'p'), ACT("~C~all to the chat room", 'c'), ACT("~K~ick off", 'k')};
+static const struct tui_item userm[] = {ACT("~E~dit level and time", '\n'), ACT("Change ~p~assword", 'p'),
+	ACT("~L~ock or unlock", 'l'), ACT("~D~elete", 'd'), ACT("~F~ind", '/')};
+static const struct tui_item msgm[] = {ACT("~E~dit the area", '\n'), ACT("~A~dd an area", 'a'), ACT("~R~ead messages", 'r'),
+	ACT("P~u~rge old messages", 'x'), ACT("~D~rop the area", 'd')};
+static const struct tui_item filem[] = {ACT("~E~dit", '\n'), ACT("~A~dd a category or directory", 'a'),
+	ACT("~F~iles in it", 'f'), ACT("~D~rop", 'd')};
+static const struct tui_item areafm[] = {ACT("Descri~b~e", '\n'), ACT("Appro~v~e", 'y'), ACT("~D~elete", 'd'),
+	ACT("~S~can the directory", 's'), {"Back to the areas", 033, TK_ESC, 0}};
+static const struct tui_item doorm[] = {ACT("~E~dit", '\n'), ACT("~A~dd", 'a'), ACT("Move ~u~p", 'u'), ACT("~D~elete", 'd')};
+static const struct tui_item textm[] = {ACT("~E~dit in the editor", '\n'), ACT("~D~iscard your own", 'd')};
+static const struct tui_item setm[] = {ACT("~C~hange", '\n')};
+
+static void setbar(void)
+{
+	static struct tui_menu m[2] = {{"~P~age", pagem, sizeof pagem / sizeof pagem[0]}};
+	m[1].title = "~A~ctions";
+	m[1].n = 0;
+	if (inarea >= 0)
+		m[1].items = areafm, m[1].n = 5;
+	else
+		switch (page) {
+		case P_NODES: m[1].items = nodem, m[1].n = 3; break;
+		case P_USERS: m[1].items = userm, m[1].n = 5; break;
+		case P_MSGS: m[1].items = msgm, m[1].n = 5; break;
+		case P_FILES: m[1].items = filem, m[1].n = 4; break;
+		case P_DOORS: m[1].items = doorm, m[1].n = 4; break;
+		case P_TEXT: m[1].items = textm, m[1].n = 2; break;
+		case P_SET: m[1].items = setm, m[1].n = 1; break;
+		}
+	tui_menubar(m, m[1].n ? 2 : 1);
+	tui_status(inarea >= 0 ?
+		   " ~Enter~ describe  ~Y~ approve  ~D~elete  ~S~can the directory  ~Esc~ back  ~F10~ menu" : help[page]);
 }
 
 /* ---- the files page can show an area's files instead ---- */
@@ -360,8 +314,15 @@ static void drawrow(int r)
 		case P_FILES: tc = inarea >= 0 ? (e.flags & F_NEW ? 33 : 0) : pending(i) ? 33 : 0; break;
 		case P_TEXT: tc = strstr(l, "your own") ? 32 : 0; break;
 		}
-	at(TOP + r - top, 1);
-	out("\033[%s;%dm%s %-.77s\033[K\033[0m", r == sel ? "7" : "0", tc ? tc : 37, r == sel ? ">" : " ", l);
+	{
+		int at_ = tc == 31 ? TUI_ATTR(TC_LRED, TC_BLUE) : tc == 32 ? TUI_ATTR(TC_LGREEN, TC_BLUE) :
+			  tc == 33 ? TUI_ATTR(TC_YELLOW, TC_BLUE) : tui_colors.text;
+		int y = 3 + r - top;
+		if (r == sel)
+			at_ = tui_colors.menusel;
+		tui_fill(mw, 0, y, tui_width(mw), 1, ' ', at_);
+		tui_printf(mw, 1, y, at_, "%-.*s", tui_width(mw) - 2, l);
+	}
 }
 
 static void logpage(void)
@@ -370,7 +331,7 @@ static void logpage(void)
 	char l[100], day[12];
 	time_t now = time(0);
 	struct stat st;
-	int i, calls = 0, new = 0, ups = 0, downs = 0;
+	int i, calls = 0, new = 0, ups = 0, downs = 0, at_;
 	long from;
 
 	strftime(day, sizeof day, "%Y-%m-%d", gmtime(&now));
@@ -397,61 +358,74 @@ static void logpage(void)
 		for (i -= NROW - 2; i > 0; i--)
 			rdline(&r, l, sizeof l);
 		for (i = 0; i < NROW - 2 && rdline(&r, l, sizeof l) >= 0; i++) {
-			at(TOP + i, 1);
-			out("\033[0;%sm %.77s\033[K\033[0m", strstr(l, "wrong") || strstr(l, "closed") ? "1;31" :
-			    strstr(l, "sysop:") ? "33" : strstr(l, "new caller") ? "1;32" :
-			    strstr(l, "loaded ") ? "36" : "37", l);
+			at_ = strstr(l, "wrong") || strstr(l, "closed") ? TUI_ATTR(TC_LRED, TC_BLUE) :
+			      strstr(l, "sysop:") ? TUI_ATTR(TC_YELLOW, TC_BLUE) :
+			      strstr(l, "new caller") ? TUI_ATTR(TC_LGREEN, TC_BLUE) :
+			      strstr(l, "loaded ") ? TUI_ATTR(TC_LCYAN, TC_BLUE) : tui_colors.text;
+			plain(l, sizeof l);
+			tui_printf(mw, 1, 3 + i, at_, "%-.*s", tui_width(mw) - 2, l);
 		}
 		rdclose(&r);
 	}
-	at(TOP + NROW - 1, 1);
-	out(" |15Today:|07 |11%d|07 calls, |10%d|07 new callers, |11%d|07 uploads, |11%d|07 downloads\033[K", calls, new, ups, downs);
+	tui_printf(mw, 1, 3 + NROW - 1, -1, "Today: %d calls, %d new callers, %d uploads, %d downloads", calls, new, ups, downs);
 }
 
 static void drawrows(void)
 {
 	int i;
-	for (i = 0; i < NROW; i++)
-		if (top + i < count && page != P_LOG)
-			drawrow(top + i);
-		else {
-			at(TOP + i, 1);
-			out("\033[K");
-		}
+	for (i = 0; i < NROW && top + i < count && page != P_LOG; i++)
+		drawrow(top + i);
 	if (page == P_LOG)
 		logpage();
-	else if (!count) {
-		at(TOP, 1);
-		out(page == P_NODES ? " Nobody is on." : " None.");
-	}
+	else if (!count)
+		tui_puts(mw, 1, 3, page == P_NODES ? "Nobody is on." : "None.", -1);
 }
 
 static void draw(void)
 {
-	int i;
+	char t[40], r[60];
+	struct node d;
+	time_t now = time(0);
+	int i, x, on = 0, red = 0, w = tui_width(mw);
+	static const char *const bad[] = {"No ", "No:", "It could not", "could not", "cannot", "failed", "There can be", "must start"};
+
 	waiting = 0;
 	for (i = 0; i < MAXFAREA; i++) {
-		struct farea x;
-		if (rget("fareas.dat", i, &x, sizeof x) && x.used)
+		struct farea f;
+		if (rget("fareas.dat", i, &f, sizeof f) && f.used)
 			waiting += pending(i);
 	}
-	header();
-	tabs();
-	at(3, 1);
-	out("\033[0;1;36m  %s\033[K\033[0m", heading());
-	rule(4);
-	drawrows();
-	rule(rows - 3);
-	if (page != P_LOG && count > NROW) {
-		at(rows - 3, W - 10);
-		out("\033[0;36m %d/%d \033[0m", sel + 1, count);
+	for (i = 0; i < MAXNODE; i++)
+		on += nodeget(i, &d);
+	snprintf(t, sizeof t, "%.24s : %s%s%.14s", cfg.name, inarea >= 0 ? "files in " : "", inarea >= 0 ? "" : pname[page],
+		 inarea >= 0 ? fa.name : "");
+	for (i = 0; t[i]; i++)
+		if (t[i] == '~')
+			t[i] = '-';
+	tui_retitle(mw, t);
+	tui_clear(mw);
+	for (i = 0, x = 1; i < NPAGE; i++) {
+		if (i == page && inarea < 0) {
+			tui_printf(mw, x, 0, tui_colors.barsel, " %s ", pname[i]);
+			x += 2 + strlen(pname[i]);
+		} else {
+			tui_printf(mw, x, 0, tui_colors.hot, "%d", i + 1);
+			tui_puts(mw, x + 1, 0, pname[i], -1);
+			x += 1 + strlen(pname[i]);
+		}
+		x += 2;
 	}
-	bottom();
-	at(rows - 1, 1);
-	out("\033[K");
-	at(rows, 1);
-	out("\033[0;30;46m %s%s  Q quit\033[K\033[0m", inarea >= 0 ?
-	    "Enter describe  Y approve  D delete  S scan the directory  Esc back" : help[page], inarea >= 0 ? "" : "  Tab page");
+	tui_puts(mw, 1, 1, heading(), tui_colors.menuhead);
+	tui_hline(mw, 0, 2, w, tui_colors.frame);
+	drawrows();
+	tui_hline(mw, 0, tui_height(mw) - 2, w, tui_colors.frame);
+	if (page != P_LOG && count > NROW)
+		tui_printf(mw, w - 10, tui_height(mw) - 2, tui_colors.frame, " %d/%d ", sel + 1, count);
+	for (i = 0; i < (int)(sizeof bad / sizeof bad[0]); i++)
+		red |= strstr(note, bad[i]) != 0;
+	tui_printf(mw, 1, tui_height(mw) - 1, red ? TUI_ATTR(TC_LRED, TC_BLUE) : TUI_ATTR(TC_LGREEN, TC_BLUE), "%-.50s", note);
+	snprintf(r, sizeof r, "%d on  %d waiting  %ldK free  %.5s", on, waiting, diskfree(BBSDIR), asctime(gmtime(&now)) + 11);
+	tui_puts(mw, w - 1 - (int)strlen(r), tui_height(mw) - 1, r, waiting ? tui_colors.hot : tui_colors.menudim);
 }
 
 /* ---- what the keys do ---- */
@@ -517,7 +491,8 @@ static void users(int c)
 		break;
 	case 'p':
 		b[0] = 0;
-		field("New password, 4 to 23 characters", b, sizeof b);
+		if (!tui_inputf(pagetitle(), "New password, 4 to 23 characters", b, sizeof b, TF_HIDE))
+			b[0] = 0;
 		if (strlen(b) < 4)
 			status("Not changed.");
 		else
@@ -562,9 +537,12 @@ static void nodes(int c)
 		break;
 	case 'c':
 		nodeflag(n, N_CHAT);
+		tui_suspend();
 		clear();
 		chatname = cfg.sysop;
 		chat();
+		fflush(stdout);
+		tui_resume();
 		break;
 	}
 }
@@ -575,31 +553,40 @@ static void readarea(int area)
 	struct msg m;
 	char b[24], *p, *e;
 	u32 num = mlast(area) + 1;
-	int c, dir = -1;
+	int c, dir = -1, y;
+	tui_win *w;
+
+	if (!(w = tui_window(-1, -1, tui_cols - 4, tui_rows - 4, "Message", TW_DOUBLE | TW_SHADOW)))
+		return;
 	while (mget(area, num, dir, &m, 0)) {
-		clear();
-		nlines = 0;
-		out("|14#%lu|07 %s\n|11From:|07 %s  |11To:|07 %s\n|11Subject:|07 %s\n\n", m.num, dstr(m.date, b), m.from, m.to, m.subj);
+		tui_clear(w);
+		tui_printf(w, 1, 0, tui_colors.hot, "#%lu  %s", m.num, dstr(m.date, b));
+		tui_printf(w, 1, 1, -1, "From: %-24.24s To: %.24s", m.from, m.to);
+		tui_printf(w, 1, 2, -1, "Subject: %.50s", m.subj);
+		tui_hline(w, 0, 3, tui_width(w), tui_colors.frame);
 		mtext(area, &m, t);
-		for (p = t; *p && nlines < rows - 3; p = e) {
+		for (y = 4, p = t; *p && y < tui_height(w) - 1; p = e, y++) {
 			if ((e = strchr(p, '\n')))
 				*e++ = 0;
 			else
 				e = p + strlen(p);
-			out("%s\n", p);
+			plain(p, 200);
+			tui_printf(w, 1, y, *p == '>' ? tui_colors.menudim : -1, "%-.*s", tui_width(w) - 2, p);
 		}
-		at(rows, 1);
-		out("|03Enter or P older  N newer  D delete  Q back|07");
+		tui_puts(w, 1, tui_height(w) - 1, "Enter or P older  N newer  D delete  Q back", tui_colors.menuhead);
+		tui_refresh();
 		num = m.num;
-		c = key(-1L) | 040;
-		if (c == 'q' || c == (033 | 040))
-			return;
+		c = tui_getkey(-1);
+		if (c < 0 || c == 'q' || c == 'Q' || c == TK_ESC)
+			break;
+		c |= 040;
 		if (c == 'd' && mflag(area, num, M_DEL))
 			status("Message %lu deleted.", num);
 		dir = c == 'n' ? 1 : -1;
 		if (c == 'n' && !mget(area, num, 1, &m, 0))
 			num++, dir = -1;	/* that was the newest: show it again */
 	}
+	tui_close(w);
 }
 
 static void msgs(int c)
@@ -902,12 +889,7 @@ static void fareas(int c)
 			return;
 		}
 		memset(&a, 0, sizeof a);
-		{
-			int w = boxw(60), r0 = rows / 2 - 2, c0 = (W + 1 - w) / 2 + 1;
-			box("Add", w, r0, c0);
-			at(r0 + 2, c0 + 2);
-			a.kind = yes("A category, to hold other areas?  (No: a directory of files)", 0) ? FA_SECT : 0;
-		}
+		a.kind = tui_msgbox("Add", "A category, to hold other areas?\n(No: a directory of files)", TB_YESNO) == TR_YES ? FA_SECT : 0;
 		a.wr = 10;
 	} else if (!count || !rget("fareas.dat", i = idx[sel], &a, sizeof a))
 		return;
@@ -1046,8 +1028,7 @@ static void edtext(int c)
 		return;
 	if (access(p, F_OK) < 0 && access(s, F_OK) == 0)
 		copy(s, p);
-	clear();
-	termend();
+	tui_suspend();
 	if ((pid = fork()) == 0) {
 		char *av[3];
 		for (i = 1; i < NSIG; i++)
@@ -1059,7 +1040,7 @@ static void edtext(int c)
 	while (pid > 0 && (i = wait(&st)) != pid && (i >= 0 || errno == EINTR))
 		if (gone)
 			kill(pid, SIGHUP);
-	termraw();
+	tui_resume();
 }
 
 static void settings(int c)
@@ -1256,7 +1237,7 @@ static int install(void)
 int main(int argc, char **argv)
 {
 	static void (*const act[NPAGE])(int) = {nodes, users, msgs, fareas, doors, edtext, settings, 0};
-	int c, old;
+	int c, k, old;
 
 	if (argc == 2 && !strcmp(argv[1], "-i"))
 		return install();
@@ -1282,55 +1263,63 @@ int main(int argc, char **argv)
 	termbegin();
 	detect();
 	color = 1;			/* the screens need it */
-	gather();
-	draw();
+	fflush(stdout);
+	if (tui_init(0) < 0)
+		return 1;
+	if (!getenv("TUI_CHARS"))
+		tui_charset(termcharset());
+	mw = tui_window(0, 1, tui_cols, tui_rows - 2, "", TW_SINGLE);
+	setbar();
 	for (;;) {
-		c = key(page == P_NODES ? 2000L : -1L);
-		if (c == K_NONE) {		/* the nodes, as they are now */
-			old = count;
-			gather();
-			if (count != old)
-				drawrows();
-			else
-				for (old = top; old < count && old < top + NROW; old++)
-					drawrow(old);
-			header();
-			bottom();
-			continue;
-		}
-		if (c >= 'A' && c <= 'Z')
-			c |= 040;
-		old = sel;
-		note[0] = 0;
-		if (c == K_UP || c == K_DOWN) {
-			sel += c == K_UP ? -(sel > 0) : sel < count - 1;
-			if (sel == old)
-				continue;
-			if (sel < top || sel >= top + NROW) {
-				gather();
-				drawrows();
-			} else {
-				drawrow(old);
-				drawrow(sel);
-			}
-			bottom();
-			continue;
-		}
-		if (inarea >= 0 && (c == 033 || c == '\t' || c == K_LEFT || c == K_RIGHT || c == 'q')) {
-			sel = inarea = -1;	/* back to the areas */
-			sel = top = 0;
-		} else if (c == '\t' || c == K_RIGHT || c == K_LEFT) {
-			page = (page + (c == K_LEFT ? NPAGE - 1 : 1)) % NPAGE;
-			sel = top = 0;
-		} else if (c >= '1' && c <= '0' + NPAGE) {
-			page = c - '1';
-			sel = top = 0;
-		} else if (c == 'q' || c == 3) {
-			clear();
-			bye(0);
-		} else if (act[page] && strchr("\n/acdfklprsuxy", c))
-			act[page](c);
 		gather();
 		draw();
+		k = tui_event(page == P_NODES ? 2000L : -1L);
+		if (k == -2)
+			break;
+		if (k == TK_NONE)		/* the nodes, as they are now */
+			continue;
+		note[0] = 0;
+		if (k >= TK_CMD)
+			c = k - TK_CMD;
+		else {
+			c = k;
+			if (c >= 'A' && c <= 'Z')
+				c |= 040;
+		}
+		if (c == TK_UP || c == TK_DOWN)
+			sel += c == TK_UP ? -(sel > 0) : sel < count - 1;
+		else if (c == TK_PGUP || c == TK_PGDN)
+			sel += c == TK_PGUP ? -NROW : NROW;
+		else if (c == TK_HOME || c == TK_END)
+			sel = c == TK_HOME ? 0 : count - 1;
+		else if (inarea >= 0 && (c == 033 || c == '\t' || c == TK_LEFT || c == TK_RIGHT || c == 'q')) {
+			inarea = -1;		/* back to the areas */
+			sel = top = 0;
+			setbar();
+		} else if (c == '\t' || c == TK_RIGHT || c == TK_LEFT) {
+			page = (page + (c == TK_LEFT ? NPAGE - 1 : 1)) % NPAGE;
+			sel = top = 0;
+			setbar();
+		} else if ((c >= '1' && c <= '0' + NPAGE) || (c >= 100 && c < 100 + NPAGE)) {
+			page = c >= 100 ? c - 100 : c - '1';
+			inarea = -1;
+			sel = top = 0;
+			setbar();
+		} else if (c == 'q' || c == 3)
+			break;
+		else if (act[page] && strchr("\n/acdfklprsuxy", c)) {
+			old = inarea;
+			esc = 0;
+			act[page](c);
+			if (old != inarea)
+				setbar();
+		}
+		if (sel < 0)
+			sel = 0;
+		if (sel >= count)
+			sel = count ? count - 1 : 0;
 	}
+	tui_end();
+	bye(0);
+	return 0;
 }

@@ -141,6 +141,15 @@ $(ARCOBJ) $(ACMDS:%=$O/cmd/%.o): lib/arc/arc.h
 $O/libarc.a: $(ARCOBJ)
 	rm -f $@
 	$(AR) rcs $@ $^
+# the text-mode windowing toolkit (include/tui.h, docs/tui.md), and its demo
+TUIOBJ := $O/lib/tui/tui.o $O/lib/tui/tuiw.o
+$(TUIOBJ) $O/cmd/tuidemo.o: include/tui.h
+$O/libtui.a: $(TUIOBJ)
+	rm -f $@
+	$(AR) rcs $@ $^
+$O/cmd/tuidemo: $O/cmd/tuidemo.o $O/libtui.a $O/lib/crt/crt0.o $O/libc.a
+	$(LD) -z -Ttext 0 -e _start -s -o $@ $O/lib/crt/crt0.o $< $O/libtui.a $O/libc.a $(LIBGCC)
+
 $(ACMDS:%=$O/cmd/%): $O/cmd/%: $O/cmd/%.o $O/libarc.a $O/lib/crt/crt0.o $O/libc.a
 	$(LD) -z -Ttext 0 -e _start -s -o $@ $O/lib/crt/crt0.o $< $O/libarc.a $O/libc.a $(LIBGCC)
 
