@@ -322,7 +322,12 @@ static void drawrow(int r)
 				sprintf(l, "%-14s %8lu%c %-23s %5u  %s", e.name, e.size, e.flags & F_NEW ? '*' : ' ',
 					e.by, e.downs, e.desc);
 		} else if (rget("fareas.dat", i, &f, sizeof f))
-			sprintf(l, "%3d %-23s %5u %4u %5u %5u %3d %s", i + 1, f.name, f.parent, f.rd, f.wr, f.nfiles, pending(i), f.path);
+			{
+			if (f.kind)
+				sprintf(l, "%3d %-23s %5u %4u %5s %5s %3s %s", i + 1, f.name, f.parent, f.rd, "-", "category", "", f.path);
+			else
+				sprintf(l, "%3d %-23s %5u %4u %5u %5u %3d %s", i + 1, f.name, f.parent, f.rd, f.wr, f.nfiles, pending(i), f.path);
+		}
 		break;
 	case P_DOORS:
 		if (rget("doors.dat", i, &o, sizeof o))
@@ -897,18 +902,22 @@ static void fareas(int c)
 			return;
 		}
 		memset(&a, 0, sizeof a);
-		sprintf(a.path, BBSDIR "/files/area%d", i + 1);
+		{
+			int w = boxw(60), r0 = rows / 2 - 2, c0 = (W + 1 - w) / 2 + 1;
+			box("Add", w, r0, c0);
+			at(r0 + 2, c0 + 2);
+			a.kind = yes("A category, to hold other areas?  (No: a directory of files)", 0) ? FA_SECT : 0;
+		}
 		a.wr = 10;
 	} else if (!count || !rget("fareas.dat", i = idx[sel], &a, sizeof a))
 		return;
 	switch (c) {
 	case 'a':
 	case '\n':
-		field("Name", a.name, sizeof a.name);
+		field(a.kind ? "Name of the category" : "Name", a.name, sizeof a.name);
 		if (!a.name[0])
 			break;
-		field("Directory", a.path, sizeof a.path);
-		a.parent = numfield("Under which area (0: the top)", a.parent, 0, MAXFAREA);
+		a.parent = numfield("Under which category (0: the top)", a.parent, 0, MAXFAREA);
 		for (n = a.parent; n > 0 && n != i + 1 && k++ < MAXFAREA; ) {
 			struct farea x;
 			n = rget("fareas.dat", n - 1, &x, sizeof x) ? x.parent : 0;
@@ -917,11 +926,29 @@ static void fareas(int c)
 			status("An area cannot be under itself or what is under it.");
 			break;
 		}
-		a.rd = numfield("Level to see and download", a.rd, 0, 255);
-		a.wr = numfield("Level to upload", a.wr, 0, 255);
+		if (c == 'a') {			/* a path to start from: where it sits, and its name */
+			struct farea x;
+			char *p, *q = a.path;
+			strcpy(a.path, BBSDIR "/files");
+			if (a.parent && rget("fareas.dat", a.parent - 1, &x, sizeof x) && x.used && x.path[0])
+				strcpy(a.path, x.path);
+			p = a.path + strlen(a.path);
+			*p++ = '/';
+			for (q = a.name; *q && p < a.path + 60; q++)
+				if ((*q >= 'A' && *q <= 'Z') || (*q >= 'a' && *q <= 'z') || (*q >= '0' && *q <= '9'))
+					*p++ = *q | 040;
+			*p = 0;
+		}
+		field(a.kind ? "Base path (what its areas start from)" : "Directory", a.path, sizeof a.path);
+		if (a.kind)
+			a.rd = numfield("Level to see it", a.rd, 0, 255);
+		else {
+			a.rd = numfield("Level to see and download", a.rd, 0, 255);
+			a.wr = numfield("Level to upload", a.wr, 0, 255);
+		}
 		a.used = 1;
 		if (a.path[0] != '/') {
-			status("The directory must start with /.");
+			status("The path must start with /.");
 			break;
 		}
 		if (stat(a.path, &st) < 0 && mkdir(a.path, 0700) < 0) {
@@ -929,10 +956,14 @@ static void fareas(int c)
 			break;
 		}
 		status(!rput("fareas.dat", i, &a, sizeof a) ? "It could not be saved." : access(a.path, R_OK | X_OK) < 0 ?
-		       "Saved, but the user bbs cannot read that directory." : access(a.path, W_OK) < 0 ?
+		       "Saved, but the user bbs cannot read that directory." : !a.kind && access(a.path, W_OK) < 0 ?
 		       "Saved.  Nobody can upload there: the user bbs may not write in it." : "Saved.");
 		break;
 	case 'f':
+		if (a.kind) {
+			status("A category holds other areas: press Enter to change it.");
+			break;
+		}
 		inarea = i;
 		fa = a;
 		sel = top = 0;

@@ -1018,7 +1018,9 @@ uploads go straight in. There must be room for them on the disk with `/bbs`.
 
 The file areas form a **tree**: each has an *Under* number, the area it sits in (0: the top), set
 when the sysop adds or edits it, so `Pdp11` can hold `Games` and `Utilities`, and `Games` more.
-Callers see the areas at the top, with `N more` beside the ones that have others in them;
+`A` on the Files page asks whether to add a **category**, a heading that holds other areas and has
+no files of its own, or a **directory** of files. A category has a *base path*; what is added under
+it starts from that path plus its own name, which the sysop may change. Callers see the areas at the top, with `N more` beside the ones that have others in them;
 choosing one of those opens it, where `F` is its own files, `U` goes up and Enter leaves; `A` in
 the file menu walks the tree from where the caller is. An area is both a folder and a place for
 files. Up to 60 areas.

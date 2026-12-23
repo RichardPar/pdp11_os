@@ -378,7 +378,9 @@ static int pick(int up)
 			if (rget("fareas.dat", i, &a, sizeof a) && seen(&a) && a.parent == up) {
 				int sub = children(i + 1);
 				no[n++] = i;
-				if (sub)
+				if (a.kind)
+					out("|15%3d|07  |14%-23s|07 %5s  |10%d in it|07\n", n, a.name, "", sub);
+				else if (sub)
 					out("|15%3d|07  |14%-23s|07 %5u  |10%d more|07\n", n, a.name, a.nfiles, sub);
 				else
 					out("|15%3d|07  %-23s %5u\n", n, a.name, a.nfiles);
@@ -391,7 +393,10 @@ static int pick(int up)
 		}
 		if (!n)
 			out("Nothing under it.\n");
-		ask(up ? "|14Number to open, |15F|14 for the files in here, |15U|14 up, Enter to leave:|07 " :
+		if (up)
+			rget("fareas.dat", up - 1, &c, sizeof c);
+		ask(up ? (c.kind ? "|14Number to open, |15U|14 up, Enter to leave:|07 " :
+		    "|14Number to open, |15F|14 for the files in here, |15U|14 up, Enter to leave:|07 ") :
 		    "|14Number to open, Enter to leave:|07 ", b, sizeof b, 0);
 		if (!b[0])
 			return -1;
@@ -400,15 +405,22 @@ static int pick(int up)
 			up = c.parent;
 			continue;
 		}
-		if ((b[0] | 040) == 'f' && up)
-			return up - 1;
+		if (up)
+			rget("fareas.dat", up - 1, &c, sizeof c);
+		if ((b[0] | 040) == 'f' && up) {
+			if (!c.kind)
+				return up - 1;
+			out("It is a category: it has no files of its own.\n");
+			continue;
+		}
 		i = atoi(b) - 1;
 		if (b[0] < '0' || b[0] > '9' || i < 0 || i >= n) {
 			out("There is no %s.\n", b);
 			continue;
 		}
 		i = no[i];
-		if (!children(i + 1))
+		rget("fareas.dat", i, &a, sizeof a);
+		if (!a.kind && !children(i + 1))
 			return i;
 		up = i + 1;
 	}

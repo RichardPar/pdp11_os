@@ -64,8 +64,10 @@ struct farea {
 	char name[NAMESZ], path[64];
 	u8 rd, wr, used;
 	u8 parent;			/* the area it is under, +1; 0: at the top */
-	u16 nfiles, pad2;		/* approved, for the menu */
+	u16 nfiles;			/* approved, for the menu */
+	u8 kind, pad2;			/* FA_SECT: holds other areas, not files */
 };
+#define FA_SECT 1
 /* files/NN.dat: 96 bytes each */
 struct fent {
 	char name[16], by[NAMESZ], desc[44];
