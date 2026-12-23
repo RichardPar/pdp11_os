@@ -35,15 +35,15 @@ static int scandir(int area, const char *dir)
 	return new;
 }
 
-static void upd(int i, const struct fent *f)	/* one the caller's side may have counted meanwhile */
+static void upd(int area, int i, const struct fent *f)	/* one the caller's side may have counted meanwhile */
 {
 	struct fent x;
 	if (!lock("files"))
 		return;
-	if (rget(fdat(inarea), i, &x, sizeof x) && !strcmp(x.name, f->name)) {
+	if (rget(fdat(area), i, &x, sizeof x) && !strcmp(x.name, f->name)) {
 		strcpy(x.desc, f->desc);
 		x.flags = f->flags;
-		rput(fdat(inarea), i, &x, sizeof x);
+		rput(fdat(area), i, &x, sizeof x);
 	}
 	unlock("files");
 }
@@ -99,7 +99,7 @@ static int describe(int area, int n, struct fent *f, char *text)
 		strcpy(f->desc, "(below)");
 	if (e)
 		*e = '\n';
-	upd(n, f);
+	upd(area, n, f);
 	aboutput(area, n, f, e || len > 34 || strcmp(f->desc, text) ? text : "");
 	return 1;
 }
@@ -189,7 +189,7 @@ static void areafiles(int c)
 	case '\n':
 		field("About", f.desc, sizeof f.desc);
 		aboutput(inarea, idx[sel], &f, "");	/* this is instead of it */
-		upd(idx[sel], &f);
+		upd(inarea, idx[sel], &f);
 		break;
 	case 'y':
 		if (!(f.flags & F_NEW)) {
@@ -201,7 +201,7 @@ static void areafiles(int c)
 			break;
 		}
 		f.flags &= ~F_NEW;
-		upd(idx[sel], &f);
+		upd(inarea, idx[sel], &f);
 		logmsg("sysop: approved %s", f.name);
 		status("%s is in the list now.", f.name);
 		break;
@@ -217,7 +217,7 @@ static void areafiles(int c)
 			}
 			f.flags = 0;
 			aboutput(inarea, idx[sel], &f, "");
-			upd(idx[sel], &f);
+			upd(inarea, idx[sel], &f);
 			status("%s deleted.", f.name);
 		}
 		break;
@@ -399,4 +399,13 @@ void fareas(int c)
 		}
 		break;
 	}
+}
+
+/* For bbsadm -a: the files in dir and what FILES.BBS says of them.  How many were added. */
+int scanarea(int area, const char *dir, int *described)
+{
+	int n = scandir(area, dir);
+	*described = filesbbs(area, dir);
+	fcount(area);
+	return n;
 }

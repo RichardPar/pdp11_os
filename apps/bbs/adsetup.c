@@ -53,6 +53,107 @@ void upkeep(void)
 	logmsg("upkeep: %d old messages removed", went);
 }
 
+/* ---- file areas from a list: bbsadm -a ----
+ *
+ * One to a line on the standard input, with | between:
+ *	category | name | under | base path | level to see
+ *	directory | name | under | path | level to see | level to upload
+ * "under" is the name of a category that came before, or nothing: the top.  The first letter of
+ * the kind is enough; lines starting with # are left out.  An area of that name under that
+ * category is changed, not added again.  A directory is read for its files, and its FILES.BBS. */
+
+static char *field_(char **p)		/* the next field of a line, without blanks at its ends */
+{
+	char *s = *p, *e;
+	if (!s)
+		return "";
+	e = strchr(s, '|');
+	if (e)
+		*e++ = 0;
+	*p = e;
+	while (*s == ' ' || *s == '\t')
+		s++;
+	for (e = s + strlen(s); e > s && (e[-1] == ' ' || e[-1] == '\t' || e[-1] == '\r'); )
+		*--e = 0;
+	return s;
+}
+
+int addareas(void)
+{
+	char l[220], *p, *kind, *name, *above, *path, *rd, *wr;
+	struct farea a, x;
+	struct stat st;
+	int i, j, up, found, line = 0, n = 0, added, described, bad = 0;
+
+	while (fdgetline(0, l, sizeof l) >= 0) {
+		line++;
+		if (!l[0] || l[0] == '#')
+			continue;
+		p = l;
+		kind = field_(&p), name = field_(&p), above = field_(&p), path = field_(&p), rd = field_(&p), wr = field_(&p);
+		clean(name);
+		if (!(*kind | 040) || strlen(name) < 1 || strlen(name) >= NAMESZ || path[0] != '/' || strlen(path) >= sizeof a.path ||
+		    ((*kind | 040) != 'c' && (*kind | 040) != 'd')) {
+			printf("line %d: not a category or directory with a name and a path\n", line);
+			bad++;
+			continue;
+		}
+		up = 0;
+		if (*above) {
+			for (j = 0; j < MAXFAREA; j++)
+				if (rget("fareas.dat", j, &x, sizeof x) && x.used && x.kind && !strcasecmp(x.name, above))
+					up = j + 1;
+			if (!up) {
+				printf("line %d: no category %s\n", line, above);
+				bad++;
+				continue;
+			}
+		}
+		found = -1;
+		for (i = 0; i < MAXFAREA; i++)
+			if (rget("fareas.dat", i, &x, sizeof x) && x.used && x.parent == up && !strcasecmp(x.name, name))
+				found = i;
+		if (found < 0)
+			for (i = 0; i < MAXFAREA && rget("fareas.dat", i, &x, sizeof x) && x.used; i++)
+				;
+		else
+			i = found;
+		if (i == MAXFAREA) {
+			printf("line %d: there is no room for another area\n", line);
+			bad++;
+			continue;
+		}
+		memset(&a, 0, sizeof a);
+		if (found >= 0)
+			rget("fareas.dat", i, &a, sizeof a);
+		strcpy(a.name, name), strcpy(a.path, path);
+		a.kind = (*kind | 040) == 'c' ? FA_SECT : 0;
+		a.parent = up;
+		a.rd = *rd ? atoi(rd) : 0;
+		a.wr = a.kind ? 0 : *wr ? atoi(wr) : 200;
+		a.used = 1;
+		if (stat(path, &st) < 0 && mkdir(path, 0700) < 0)
+			printf("line %d: %s: %s\n", line, path, strerror(errno));
+		if (!rput("fareas.dat", i, &a, sizeof a)) {
+			printf("line %d: %s could not be saved\n", line, name);
+			bad++;
+			continue;
+		}
+		n++;
+		printf("%s %s: %s", found >= 0 ? "changed" : "added", a.kind ? "category" : "area", name);
+		if (!a.kind) {
+			added = scanarea(i, path, &described);
+			if (added < 0)
+				printf(" (%s cannot be read)", path);
+			else
+				printf(": %d files added, %d described", added, described);
+		}
+		printf("\n");
+	}
+	printf("%d areas set up, %d lines were wrong\n", n, bad);
+	return bad != 0;
+}
+
 /* ---- setting up ---- */
 
 int tobbs(void)			/* become the user bbs */

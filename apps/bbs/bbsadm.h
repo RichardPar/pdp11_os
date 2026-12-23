@@ -35,7 +35,9 @@ int nch(int i);
 /* the overlays' */
 void nodes(int c), users(int c), msgs(int c), doors(int c), edtext(int c), settings(int c);
 void fareas(int c);
+int scanarea(int area, const char *dir, int *described);
 int tobbs(void);
 int install(void);
 void upkeep(void);
+int addareas(void);
 #endif

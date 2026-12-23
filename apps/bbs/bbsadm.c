@@ -3,6 +3,7 @@
  *	bbsadm		the screens: root, or a sysop from the BBS's menu
  *	bbsadm -i	set the BBS up: the user "bbs", BBSDIR, the sysop (root)
  *	bbsadm -m	upkeep, for cron: old messages, the log, leftovers
+ *	bbsadm -a	file areas from a list on the standard input (adsetup.c)
  *
  * As root it becomes the user bbs once it has done what only root may, so
  * that everything in BBSDIR belongs to that user. */
@@ -483,8 +484,8 @@ int main(int argc, char **argv)
 
 	if (argc == 2 && !strcmp(argv[1], "-i"))
 		return install();
-	if (argc > 2 || (argc == 2 && strcmp(argv[1], "-m"))) {
-		fdprintf(2, "usage: bbsadm [-i | -m]\n");
+	if (argc > 2 || (argc == 2 && strcmp(argv[1], "-m") && strcmp(argv[1], "-a"))) {
+		fdprintf(2, "usage: bbsadm [-i | -m | -a < areas]\n");
 		return 2;
 	}
 	umask(077);
@@ -496,6 +497,8 @@ int main(int argc, char **argv)
 		return 1;
 	}
 	cfgload();
+	if (argc == 2 && argv[1][1] == 'a')
+		return addareas();
 	if (argc == 2) {
 		upkeep();
 		return 0;

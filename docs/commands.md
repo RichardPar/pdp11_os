@@ -987,7 +987,7 @@ download starts the caller's program by itself, as most terminal programs watch 
 here uses only 16-bit CRCs. `telnetd` needs `-b` for uploads.
 
 ### bbsadm
-`bbsadm` *(root, or a sysop from the BBS)*, `bbsadm -i` *(root)*, `bbsadm -m` *(root)*
+`bbsadm` *(root, or a sysop from the BBS)*, `bbsadm -i` *(root)*, `bbsadm -m` *(root)*, `bbsadm -a` *(root)*
 The sysop's program. With no option it is full screen: Tab, left and right or `1` to `8` change
 the page, up and down pick a line, the bottom line lists the keys, `q` quits. Callers of level 200
 and up have it at `S` in the main menu.
@@ -1070,6 +1070,18 @@ the log, and clears what broken uploads left.
     30 4 * * * root bbsadm -m
 
 `-i` can be run again: it puts back what is missing and changes nothing else.
+
+`-a` makes file areas from a list on the standard input, for a library that is already in directories:
+`bbsadm -a < areas`. One area to a line, with `|` between the parts (lines starting with `#` are left out):
+
+    C | Games     | DECUS library | /mnt/lib/games | 0
+    D | Adventure | Games         | /mnt/lib/games/advent | 0 | 200
+
+The kind is `C` for a category and `D` for a directory of files; then the name, the category it is
+under (one made on an earlier line; blank: the top), the path, the level to see, and for a directory the
+level to upload (default 200, the sysops). A directory is read for its files and any `FILES.BBS` in it,
+as `S` does on the sysop's files page. Running it again changes the areas of the same name and
+adds only the files that are new.
 
 ### bbsxfer
 `bbsxfer s x|1|y|g file...`, `bbsxfer r x|1|y base kb`
