@@ -7,14 +7,15 @@ O := build
 KSRC_C := $(wildcard sys/kern/*.c sys/dev/*.c)
 KOBJ   := $O/sys/machine/low.o $O/lib/libc/mem.o $(KSRC_C:%.c=$O/%.o)	# low.o first
 LIBGCC  = $(shell $(CC) $(CPUFLAGS) -print-libgcc-file-name)
-LIBOBJ := $(patsubst %,$O/lib/libc/%.o,libc pw sys stubs mem jmp rd stdio scanf malloc exit system stdlib str ctype unix dir cpuname sha256 crc32c time time0 assert socket dnet ndbm)
+LIBOBJ := $(patsubst %,$O/lib/libc/%.o,libc pw sys stubs mem jmp rd stdio scanf malloc exit system stdlib str ctype unix dir cpuname sha256 crc32c time time0 assert socket dnet ndbm ovl)
 CMDS   := $(basename $(notdir $(wildcard cmd/*.c)))
 ETCBIN := init getty
 SUID   := passwd su
 LIBBIN := dnmount nfsmount extmount
-PLAIN  := $(filter-out $(ETCBIN) $(SUID) $(LIBBIN),$(CMDS))
+# pet: set-user-ID to uid 7, which owns /lib/pets (cmd/pet.c)
+PLAIN  := $(filter-out $(ETCBIN) $(SUID) $(LIBBIN) pet,$(CMDS))
 FSFILES = $(foreach c,$(ETCBIN),/etc/$c:0755=$O/cmd/$c) \
-          $(foreach c,$(SUID),/bin/$c:04755=$O/cmd/$c) \
+          $(foreach c,$(SUID),/bin/$c:04755=$O/cmd/$c) /bin/pet:04755:7=$O/cmd/pet \
           $(foreach c,$(PLAIN),/bin/$c:0755=$O/cmd/$c) /bin/mv:0755=$O/cmd/cp /bin/tail:0755=$O/cmd/head \
           /bin/gunzip:0755=$O/cmd/gzip /bin/zcat:0755=$O/cmd/gzip /bin/unzip:0755=$O/cmd/zip '/bin/[:0755=$O/cmd/test' \
           /bin/modunload:0755=$O/cmd/modload /bin/lsmod:0755=$O/cmd/modload /bin/loop:0755=$O/cmd/ncp \
@@ -57,9 +58,10 @@ $O/%.o: %.c $(HDRS) config.mk | check-cross
 
 $O/unix: $(KOBJ)
 	$(LD) -z -Ttext 0 -e start -o $@ $(KOBJ) $(LIBGCC)
-# A module is linked against the finished kernel.  0xe000: I page 7.
+# A module is linked against the finished kernel.  0xe800: I page 7, after
+# the 2 KB of it the kernel's text may use (sys/kern/mod.c).
 $O/%.mod: $O/sys/mod/%.o $O/unix tools/mkmod.py
-	$(LD) -z -R $O/unix -Ttext 0xe000 -Tdata 0x7400 -e _module -o $O/$*.mod.out $< $(LIBGCC)
+	$(LD) -z -R $O/unix -Ttext 0xe800 -Tdata 0x7400 -e _module -o $O/$*.mod.out $< $(LIBGCC)
 	python3 tools/mkmod.py $O/unix $O/$*.mod.out $@
 $O/bootblk: $O/boot/rpboot.o
 	$(LD) -N -Ttext 0 -e start -o $@ $<
@@ -84,6 +86,19 @@ $O/lib/libc/stubs.o: $O/lib/libc/stubs.s
 $O/libc.a: $(LIBOBJ)
 	rm -f $@
 	$(AR) rcs $@ $^
+# ld for the build machine: it links overlaid programs (-Z), as on the PDP-11.
+$O/ld.host: lib/bsdcc/ld.c
+	@mkdir -p $(@D)
+	cc -O2 -o $@ $<
+# ovtest: more than 64 KB of code, in three overlays (tests/ov)
+OVOBJ := $O/tests/ov/main.o $(foreach n,1 2 3,$O/tests/ov/part$n.o)
+$O/tests/ov/main.o: tests/ov/ov.h
+$O/tests/ov/part%.o: tests/ov/part.c tests/ov/ov.h $(HDRS) config.mk | check-cross
+	@mkdir -p $(@D)
+	$(CC) $(COMMON) -DN=$* -c -o $@ $<
+$O/ovtest: $O/lib/crt/crt0.o $(OVOBJ) $O/libc.a $O/ld.host
+	$O/ld.host -o $@ $O/lib/crt/crt0.o $O/tests/ov/main.o $(foreach n,1 2 3,-Z $O/tests/ov/part$n.o) \
+	  -Y $O/libc.a $(LIBGCC)
 # The old dbm calls, for the native cc's -ldbm (ndbm itself is in libc)
 $O/libdbm.a: $O/lib/libdbm/dbm.o
 	rm -f $@

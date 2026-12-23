@@ -104,7 +104,12 @@ void trap(struct frame *f)
 		}
 		sig = SIGILL;
 		break;
-	case 014: case 020: case 030: sig = SIGTRAP; break;
+	case 030:		/* EMT: map overlay r0 (an overlaid program) */
+		if (user && !overlay(f->r0))
+			break;
+		sig = SIGTRAP;
+		break;
+	case 014: case 020: sig = SIGTRAP; break;
 	case 0244: sig = SIGFPE; break;
 	case 0250:
 		sig = SIGSEGV;

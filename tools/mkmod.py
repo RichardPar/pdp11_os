@@ -19,7 +19,7 @@ def main(kern, mod, out):
         a = (a + w) & 0xffff
         b = (b + a) & 0xffff
     h, t, d = aout(mod)
-    if len(t) > 8192 or len(d) + h[3] > 32768 - 0x7400:
+    if len(t) > 6144 or len(d) + h[3] > 32768 - 0x7400:
         sys.exit(f'{mod}: too big: text {len(t)} data {len(d) + h[3]}')
     with open(out, 'wb') as f:
         f.write(struct.pack('<8H', 0x4b4d, a, b, len(t), len(d), h[3], h[5], 0) + t + d)

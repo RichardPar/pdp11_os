@@ -2,10 +2,20 @@
  * executable (magic 0411), as pdp11-aout-ld -z -Ttext 0 does.
  *
  *	ld [-o a.out] file.o ... library.a ...
+ *	ld [-o a.out] base.o ... -Z ov1.o ... -Z ov2.o ... [-Y base.o ...] library.a ...
  *
  * Text starts at 0 in I space, data at 0 in D space, bss follows data.
  * The entry point is 0, so crt0.o must come first.  No symbol table is
  * written.  Libraries are searched until they add nothing more.
+ *
+ * With -Z, an overlaid program (magic 0431, as 2.11BSD's): the text of the
+ * objects after each -Z is an overlay, up to 15, all linked at the same
+ * address, the first page boundary after the base; -Y goes back to the
+ * base.  Libraries always go in the base.  Each global function of an
+ * overlay gets a stub in the base, which every reference from outside the
+ * overlay goes to; the stub maps the overlay (lib/libc/ovl.s).  A static
+ * function of an overlay must not be called through a pointer from
+ * outside it.  The data of every object is in the one data segment.
  *
  * Portable C, so it can also be built and tested on the build machine. */
 #include <stdio.h>
@@ -26,7 +36,9 @@ typedef unsigned short uw;
 struct global {
 	struct global *next;
 	uw value, comm;
+	uw real;		/* a function in an overlay: its own address */
 	char def;		/* type once defined, else 0 */
+	char ov;		/* the overlay of a function, 0 the base */
 	char name[1];
 };
 
@@ -37,13 +49,18 @@ struct object {			/* one that goes into the output */
 	uw text, data, bss, syms;
 	uw norel;		/* the file holds no relocation words */
 	uw tbase, dbase, bbase;
+	int ov;			/* its text's overlay, 0 the base */
 };
 
 #define NHASH 128
 static struct global *hash[NHASH];
 static struct object *objects, **lastobj = &objects;
 static int errors, undefined;
-static uw tsize, dsize, bsize;
+static uw dsize, bsize;
+#define NOVL 15
+static uw tsz[NOVL + 1];	/* text: the base's, each overlay's */
+static int cur, nov;		/* the part being read, the overlays */
+static uw ovbase, nstub;	/* where the overlays go; stubs in the base */
 
 static void die(const char *s, const char *a)
 {
@@ -168,12 +185,13 @@ static void include(struct object *o, struct symtab *t)
 
 	*n = *o;
 	n->next = 0;
-	if (0xffffL - tsize < n->text || 0xffffL - dsize < n->data)
+	if (0xffffL - tsz[cur] < n->text || 0xffffL - dsize < n->data)
 		die("program too big", o->file);
-	n->tbase = tsize;
+	n->ov = cur;
+	n->tbase = tsz[cur];
 	n->dbase = dsize;
 	n->bbase = bsize;
-	tsize += n->text;
+	tsz[cur] += n->text;
 	dsize += n->data;
 	bsize += n->bss;
 	*lastobj = n;
@@ -201,6 +219,7 @@ static void include(struct object *o, struct symtab *t)
 		}
 		/* keep the offset in its section for now */
 		g->def = type;
+		g->ov = cur;
 		if (type == N_TEXT)
 			g->value = n->tbase + v;
 		else if (type == N_DATA)
@@ -218,6 +237,9 @@ static void library(FILE *f, const char *file)
 	static unsigned char taken[128];
 	int more, member;
 
+	int was = cur;
+
+	cur = 0;		/* into the base */
 	memset(taken, 0, sizeof taken);
 	do {
 		long off = 8;
@@ -249,6 +271,7 @@ static void library(FILE *f, const char *file)
 			off += 60 + size + (size & 1);
 		}
 	} while (more);
+	cur = was;
 }
 
 static void input(const char *file)
@@ -281,12 +304,49 @@ static void linker_symbol(const char *name, int type, uw value)
 	}
 }
 
+#define STUB 12			/* bytes: mov $n, r0; mov $f, r1; jmp *$__ovcall */
+#define CLICK(n) (((n) + 63L) & ~63L)
+
+/* The overlays after the base and its stubs, from a page boundary; each
+ * global function of an overlay is reached by its stub. */
+static void overlays(void)
+{
+	struct object *o;
+	struct global *g;
+	long base, end = 0;
+	int i;
+
+	for (i = 0; i < NHASH; i++)
+		for (g = hash[i]; g; g = g->next)
+			if (g->def == N_TEXT && g->ov)
+				nstub++;
+	base = CLICK(tsz[0] + (long)STUB * nstub);
+	ovbase = (base + 017777) & ~017777L;
+	for (i = 1; i <= nov; i++)
+		if (ovbase + CLICK(tsz[i]) > end)
+			end = ovbase + CLICK(tsz[i]);
+	if (base > 0xffffL || end > 0x10000L)
+		die("program too big: base and the biggest overlay pass 64 KB", 0);
+	for (o = objects; o; o = o->next)
+		if (o->ov)
+			o->tbase += ovbase;
+	nstub = 0;
+	for (i = 0; i < NHASH; i++)
+		for (g = hash[i]; g; g = g->next)
+			if (g->def == N_TEXT && g->ov) {
+				g->real = g->value + ovbase;
+				g->value = tsz[0] + STUB * nstub++;
+			}
+}
+
 static void layout(void)
 {
 	struct global *g;
 	long total;
 	int i;
 
+	if (nov)
+		overlays();
 	/* text and data offsets are final addresses; bss follows data */
 	for (i = 0; i < NHASH; i++)
 		for (g = hash[i]; g; g = g->next)
@@ -299,7 +359,7 @@ static void layout(void)
 				g->value = dsize + bsize;
 				bsize += (g->comm + 1) & ~1;
 			}
-	linker_symbol("_etext", N_TEXT, tsize);
+	linker_symbol("_etext", N_TEXT, tsz[0]);
 	linker_symbol("_edata", N_DATA, dsize);
 	linker_symbol("_end", N_BSS, dsize + bsize);
 	for (i = 0; i < NHASH; i++)
@@ -350,11 +410,15 @@ static void segment(FILE *out, struct object *o, int isdata)
 		case 2: v += dt; break;
 		case 4: v += dd; break;
 		case 6: v += db; break;
-		case 010:
+		case 010: {
+			struct global *g;
 			if ((r >> 4) >= t.n)
 				die("bad relocation", o->file);
-			v += lookup(symname(&t, r >> 4, o->file))->value;
+			g = lookup(symname(&t, r >> 4, o->file));
+			/* within its own overlay a function is called directly */
+			v += g->def == N_TEXT && g->ov && g->ov == o->ov ? g->real : g->value;
 			break;
+		}
 		default:
 			die("bad relocation", o->file);
 		}
@@ -370,6 +434,34 @@ static void segment(FILE *out, struct object *o, int isdata)
 	fclose(f);
 }
 
+/* the stubs, in the order overlays() numbered them */
+static void stubs(FILE *out)
+{
+	struct global *g, **v = get(sizeof *v * (nstub + 1));
+	uw call = lookup("__ovcall")->value, k;
+	int i;
+
+	for (i = 0; i < NHASH; i++)
+		for (g = hash[i]; g; g = g->next)
+			if (g->def == N_TEXT && g->ov)
+				v[(g->value - tsz[0]) / STUB] = g;
+	for (k = 0; k < nstub; k++) {
+		put16(out, 012700);		/* mov $n, r0 */
+		put16(out, v[k]->ov);
+		put16(out, 012701);		/* mov $f, r1 */
+		put16(out, v[k]->real);
+		put16(out, 000137);		/* jmp *$__ovcall */
+		put16(out, call);
+	}
+	free(v);
+}
+
+static void pad(FILE *out, long n)
+{
+	while (n-- > 0)
+		putc(0, out);
+}
+
 int main(int argc, char **argv)
 {
 	const char *name = "a.out";
@@ -380,12 +472,20 @@ int main(int argc, char **argv)
 	for (i = 1; i < argc; i++)
 		if (!strcmp(argv[i], "-o") && i + 1 < argc)
 			name = argv[++i];
+		else if (!strcmp(argv[i], "-Z")) {
+			if (++nov > NOVL)
+				die("more than 15 overlays", 0);
+			cur = nov;
+			if (!lookup("__ovcall")->def)
+				lookup("__ovcall")->value = 1;	/* wanted from libc */
+		} else if (!strcmp(argv[i], "-Y"))
+			cur = 0;
 		else {
 			input(argv[i]);
 			n++;
 		}
 	if (!n) {
-		fprintf(stderr, "usage: ld [-o a.out] file.o ... library.a ...\n");
+		fprintf(stderr, "usage: ld [-o a.out] file.o ... [-Z file.o ... [-Y file.o ...]] library.a ...\n");
 		return 1;
 	}
 	layout();
@@ -393,16 +493,28 @@ int main(int argc, char **argv)
 		return 1;
 	if (!(out = fopen(name, "w")))
 		die("cannot create", name);
-	put16(out, 0411);
-	put16(out, tsize);
+	put16(out, nov ? 0431 : 0411);
+	put16(out, nov ? CLICK(tsz[0] + (long)STUB * nstub) : tsz[0]);
 	put16(out, dsize);
 	put16(out, bsize);
 	put16(out, 0);
 	put16(out, 0);		/* entry */
 	put16(out, 0);
 	put16(out, 1);		/* no relocation */
-	for (o = objects; o; o = o->next)
-		segment(out, o, 0);
+	if (nov) {		/* struct ovlhdr: how many, and their sizes */
+		put16(out, nov);
+		for (i = 1; i <= NOVL; i++)
+			put16(out, i <= nov ? CLICK(tsz[i]) : 0);
+	}
+	for (i = 0; i <= nov; i++) {	/* each part a whole number of clicks */
+		for (o = objects; o; o = o->next)
+			if (o->ov == i)
+				segment(out, o, 0);
+		if (!i && nov)
+			stubs(out);
+		if (nov)
+			pad(out, CLICK(tsz[i] + (i ? 0L : (long)STUB * nstub)) - tsz[i] - (i ? 0L : (long)STUB * nstub));
+	}
 	for (o = objects; o; o = o->next)
 		segment(out, o, 1);
 	if (ferror(out) | fclose(out)) {

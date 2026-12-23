@@ -18,6 +18,26 @@ The text is loaded at address 0 of the instruction space and is shared by
 every process running the file; the data goes at address 0 of the data space,
 followed by the bss, zeroed, and the break.
 The stack starts at the top, 0160000 to 0177777, and grows down.
+.SS "Overlays"
+A program with more than 64 KB of code has magic number 0431, as 2.11BSD's,
+made by
+.IR ld 's
+.BR \-Z .
+After the header comes 2.11BSD's
+.IR "struct ovlhdr" :
+the number of overlays, 1 to 15, and fifteen sizes; then the text of the base
+(word 1 its size), then each overlay's, each a whole number of 64-byte clicks.
+The base is mapped from address 0; the overlays all from the first 8 KB page
+boundary after it, one at a time, the base's pages and the biggest overlay's
+together at most 64 KB.
+None is mapped when the program starts.
+The EMT instruction maps overlay r0 (0: none) and changes no register;
+for any other program it is a SIGTRAP.
+.I ld
+puts a stub in the base for each global function of an overlay, which maps
+it and calls it, and maps the caller's again on the way back; see
+.IR cc (1).
+All the data is one segment, as for any program.
 .PP
 The entry point is address 0.
 The kernel pushes the argument count, the argument pointers, a null, the

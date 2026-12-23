@@ -5,6 +5,7 @@
 /etc 0755 0 0 d
 /lib 0755 0 0 d
 /lib/basic 0755 0 0 d
+/lib/pets 0755 7 7 d
 /mnt 0755 0 0 d
 /tmp 1777 0 0 d
 /home 0755 0 0 d

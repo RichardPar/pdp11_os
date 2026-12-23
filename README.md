@@ -25,9 +25,12 @@ is on and what is fitted. It needs split I/D and 22-bit addressing, so not the
   ext4's journal written and replayed after a crash.
 - **X programs:** a desktop among them, drawing on another machine's screen
   over DECnet.
+- **Pets:** `pet`, talking pets everyone shares, which hatch, grow, learn
+  words and wander onto the terminals of those who welcome them, carrying
+  notes.
 - **Programming:** 2.11BSD's C compiler on the system itself, with `yacc`,
   and 2.11BSD's `ndbm` and `dbm` hashed key data bases (`cc prog.c -ldbm`);
-  BASIC.
+  programs of more than 64 KB of code in overlays (`cc -Z`); BASIC.
 
 **Real hardware is not available to the author.** Only the 11/70 setup has run
 on anything but simh, on the PDP2011 FPGA. Every other model, bus and
@@ -784,8 +787,9 @@ machine stopped and the image copied here and back:
 - One kernel for all machines: at boot it probes for a Unibus map, the 11/70's
   memory size register and the disk controllers' extended address registers,
   and does without whichever is missing.
-- Processes: shared read-only text (64 KB), up to 56 KB data, 8 KB stack; all
-  in memory, no swapping. Limit 64 processes. Not preemptive in the kernel.
+- Processes: shared read-only text (64 KB, or more in up to 15 overlays,
+  2.11BSD's format: `ld -Z`), up to 56 KB data, 8 KB stack; all in memory,
+  no swapping. Limit 64 processes. Not preemptive in the kernel.
 - Disk: block 0 boot (and an MBR partition table, if divided), 1-255 kernel,
   256 on filesystem (superblock, bitmap, inodes, data; 14-character names;
   1 GB maximum file), ending with partition 1 on a divided disk. Other
@@ -802,8 +806,8 @@ machine stopped and the image copied here and back:
 - Delayed writes are flushed every 30 s; use `halt`, not a simulator kill, or
   the last files written may be lost.
 - The clock restarts from the image's build time; set it with `date`.
-- Kernel text must stay under 56 KB and its data under 29 KB; the rest is the
-  module's.
+- Kernel text must stay under 58 KB (I pages 0-6 and 2 KB of 7) and its data
+  under 29 KB; the rest is the module's (6 KB of text).
 - Booting: the ROM reads block 0, which reads the loader (blocks 1-14). The
   loader moves itself to 192 KB, reads the kernel (block 16 on) to 0, checks
   it against the checksum in block 15 and starts it. If it stops with

@@ -1280,6 +1280,18 @@ linker. It compiles old (K&R) C: no prototypes.
   `/lib/libname.a`.
 - Examples are in `/usr/examples`; `check.c` there checks the compiler.
 - `as [-o file.o] file.s`, `ld [-o a.out] file.o ... lib.a ...`
+- Overlays, for more than 64 KB of code: `cc -o big main.c -Z a.c b.c -Z
+  c.c -Y more.c` (or `ld ... -Z ... -Y ...`). The files after each `-Z` are
+  an overlay, up to 15, which take turns at the same addresses; `-Y` goes
+  back to the base, where libraries always go. The base and the biggest
+  overlay must fit in 64 KB together, from page boundaries (8 KB). A call
+  into another overlay goes through a stub that maps it, about a system
+  call's time; calls within an overlay or into the base cost nothing more.
+  Put functions that call each other often in the same overlay, and
+  little-used ones elsewhere. A `static` function of an overlay must not be
+  called through a pointer from outside it. At most 64 calls from one
+  overlay into another may be under way at once. Examples:
+  `/usr/examples/ovmain.c`, `ova.c`, `ovb.c`.
 - `yacc [-d] file.y`
 - Headers are in `/usr/include`: stdio, stdlib, string, ctype, setjmp,
   signal, errno, fcntl, unistd, and the sockets' (`sock.c` in the examples).
@@ -1308,6 +1320,38 @@ console, a serial line or a telnet window) and need no FPU.
 
 `q` quits (or Ctrl-C) in the screen games.
 
+### pet
+    pet                                    # who is about, and how they are
+    pet adopt name [kind]                  # an egg of your own: blorb snerk quill mossle
+    pet look name                          # a good look, and its diary
+    pet feed name [crumb|berry|soup|cake]
+    pet play name, pet pat name
+    pet teach name word                    # it says the words it knows
+    pet note name [-to user] text          # it carries a note to someone
+    pet call name                          # it comes to your terminal
+    pet welcome, pet shoo                  # let the pets visit your terminal, or not
+    pet release name                       # (its owner, or root) back to the wild
+Talking pets that everyone on the machine shares. Each user may adopt one; it
+starts as an egg, which hatches after five minutes, then grows from baby to
+young (two hours), grown (a day) and elder (a week). Pets get hungry, glum
+and sleepy whether anyone runs `pet` or not: feed them, play with them, and
+let them sleep. One left starving for six hours wanders off into the wild,
+and comes back for food (`pet feed`).
+
+A pet says the words it has been taught, a baby stammering them ("he-hello"),
+an older one in strings of them. Once a minute `cron` runs `pet tick`, and
+an awake pet may wander onto the terminal of someone logged in who has typed
+`pet welcome`, at most once in ten minutes each, stay a few minutes and go.
+It says something, gives over the note it carries if it is for that user (or
+for anyone, but not back to its writer), and may pick up a word from it.
+`pet look` shows its diary. A note is 60 printable characters; names and
+words are letters, up to 12.
+
+The pets live in `/lib/pets` (an [ndbm](#compiling-c) data base), which
+belongs to uid 7; `pet` is set-user-ID to it, so only `pet` changes them. An
+`/etc/crontab` kept by `make upgrade` from before needs the line
+`* * * * * root /bin/pet tick`.
+
 ## Test programs
 
 `stress` exercises the kernel (fork, pipes, files, memory, faults) for the
@@ -1315,7 +1359,10 @@ test suite; `stress files` has five processes hold about 145 files open at
 once, `stress inodes` fills the inode table, `stress dnet` sends bursts over
 DECnet links from this node to itself (`dnetd` must be running), and `stress big [dir]` makes a file of the
 greatest size, mostly holes, in `/tmp` or `dir`. `cctest` checks the compiler for the code-generation bugs that
-`tools/patches/` fixes; its output must match the host build's.
+`tools/patches/` fixes; its output must match the host build's. `ovtest` is
+113 KB of code in three overlays (`tests/ov`): it calls between them, through
+pointers, with `longjmp` and while signals arrive, and must print what the
+host's build of it prints.
 
 `serseq send|recv line count [delay]` tests a serial line for lost characters.
 `send` writes `count` bytes running 1, 2, ... 255, 0, 1; `recv` reads them and

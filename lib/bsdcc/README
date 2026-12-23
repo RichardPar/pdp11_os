@@ -4,6 +4,7 @@ A native C compiler for pdp11_os, from the 2.11BSD tools.  Experimental.
          cc -O -o prog a.c b.c      optimised
          cc -c / -S / -E / -D / -I / -U / -v
          cc prog.c -ldbm            links /lib/libdbm.a
+         cc main.c -Z a.c -Z b.c -Y overlays a.c and b.c (ld.c; a.out(5))
 
 From 2.11BSD (github.com/RetroBSD/2.11BSD): c0, c1 (the compiler proper,
 a descendant of Ritchie's), c2 (optimiser), cpp and yacc.  Derived from

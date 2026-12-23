@@ -29,7 +29,7 @@ static void show(char *path, char *name)
 		if (st.st_uid != lastuid) {
 			lastuid = st.st_uid;
 			if (!getpwuid(lastuid, &pw))
-				strcpy(pw.name, "?");
+				sprintf(pw.name, "%u", lastuid);	/* no account: its number */
 		}
 		printf("%3u %-8s", st.st_nlink, pw.name);
 		if ((m & S_IFMT) == S_IFCHR)

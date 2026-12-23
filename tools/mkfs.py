@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""mkfs.py [--rl02|--rl01|--ra81] OUT MANIFEST INITIAL_PASSWORDS [IMAGE_PATH:MODE=HOST_FILE ...]
+"""mkfs.py [--rl02|--rl01|--ra81] OUT MANIFEST INITIAL_PASSWORDS [IMAGE_PATH:MODE[:UID]=HOST_FILE ...]
 
 Builds the root filesystem.  OUT is truncated after the last used block."""
 import hashlib, secrets, struct, sys, time
@@ -130,9 +130,10 @@ def main(size, out, manifest, pwfile, *extra):
     fs.file('/etc/shadow', 0o600, 0, 0, sh.encode())
     for e in extra:
         dst, src = e.split('=')
-        path, mode = dst.split(':')
+        path, mode, *owner = dst.split(':')     # path:mode[:uid]
+        uid = int(owner[0]) if owner else 0
         if src:
-            fs.file(path, int(mode, 8), 0, 0, open(src, 'rb').read())
+            fs.file(path, int(mode, 8), uid, uid, open(src, 'rb').read())
         else:                       # "/dir:0755=" makes a directory
             fs.add(path, 0o040000 | int(mode, 8), 0, 0)
     fs.write(out)

@@ -282,7 +282,7 @@ static void textfree(struct text *t)
 }
 
 /* readi of a whole program segment, which may be larger than an int. */
-static int readall(struct inode *ip, u32 pa, u32 off, u16 n)
+static __attribute__((noinline)) int readall(struct inode *ip, u32 pa, u32 off, u32 n)
 {
 	u16 k;
 	while (n) {
@@ -296,10 +296,13 @@ static int readall(struct inode *ip, u32 pa, u32 off, u16 n)
 	return 0;
 }
 
-/* Find or load the shared text of locked inode ip. */
-static struct text *textget(struct inode *ip, u16 size, int *err)
+/* Find or load the shared text of locked inode ip: size bytes from foff in
+ * the file.  An overlaid program's, with n overlays, ends with one click
+ * more for tab[]: tab[0] the base's clicks, tab[k] where overlay k ends. */
+static struct text *textget(struct inode *ip, u32 size, u16 foff, u16 *tab, u16 n, int *err)
 {
 	struct text *t, *f = 0;
+	u16 c;
 
 	for (t = text; t < text + NTEXT; t++) {
 		if (t->ref && t->ip == ip) {
@@ -312,13 +315,18 @@ static struct text *textget(struct inode *ip, u16 size, int *err)
 	*err = -ENOMEM;
 	if (!f)
 		return 0;
-	f->size = CLICKS(size);
-	f->click = memalloc(f->size);
+	f->size = c = CLICKS(size) + (n != 0);
+	f->nov = n;
+	f->base = tab[0];
+	f->ovpage = (tab[0] + 127) >> 7;
+	f->click = memalloc(c);
 	if (!f->click)
 		return 0;
 	f->ref = 1;		/* claim before sleeping in readi */
 	f->ip = ip;
-	if (readall(ip, CPA(f->click), 16, size)) {
+	if (n)
+		pcopy(CPA(f->click + c - 1), kpa(tab), 2 * (n + 1));
+	if (readall(ip, CPA(f->click), foff, size)) {
 		f->ref = 0;
 		f->ip = 0;
 		memfree(f->click, f->size);
@@ -495,8 +503,8 @@ int exec(struct frame *f, u16 upath, u16 uargv, u16 uenvp)
 {
 	char path[PATH_MAX], line[64], *extra[3];
 	int nextra = 0, skip = 0, n;
-	u16 hdr[8], argc, i, sp, va, need, strs, uv, slot, dsz, sclick = 0, dclick = 0;
-	u32 sz, spa;
+	u16 hdr[8], ov[16], argc, i, sp, va, need, strs, uv, slot, dsz, sclick = 0, dclick = 0, c, nov;
+	u32 sz, spa, tbytes;
 	struct inode *ip;
 	struct text *t = 0;
 	int err, len, envc;
@@ -522,14 +530,32 @@ again:
 			return err;
 		goto again;
 	}
-	if (readi(ip, kpa(hdr), 0, 16) != 16 || hdr[0] != 0411 || !hdr[1])
+	if (readi(ip, kpa(hdr), 0, 16) != 16 || (hdr[0] != 0411 && hdr[0] != 0431) || !hdr[1])
 		goto bad;
+	ov[0] = c = hdr[1] >> 6;
+	nov = 0;
+	if (hdr[0] == 0431) {	/* overlaid: 2.11BSD's struct ovlhdr follows,
+				 * each part a whole number of clicks (ld) */
+		u16 most = 0, k;
+		if (readi(ip, kpa(ov), 16, 32) != 32 || (nov = ov[0]) - 1 > 14 || hdr[1] & 63)
+			goto bad;
+		ov[0] = c;
+		for (i = 1; i <= nov; i++) {
+			if ((k = ov[i] >> 6) > most)
+				most = k;
+			ov[i] = c += k;
+		}
+		/* the base's pages, then room for the biggest overlay */
+		if (((ov[0] + 127) >> 7) + ((most + 127) >> 7) > 8)
+			goto bad;
+	}
+	tbytes = nov ? CPA(c) : hdr[1];
 	sz = (u32)hdr[2] + hdr[3];
 	err = -ENOMEM;
 	if (sz > USTACK)
 		goto bad;
 	dsz = CLICKS(sz ? sz : 1);
-	if (!(t = textget(ip, hdr[1], &err)))
+	if (!(t = textget(ip, tbytes, nov ? 48 : 16, ov, nov, &err)))
 		goto bad;
 	err = -ENOMEM;
 	if (!(dclick = memalloc(dsz)) || !(sclick = memalloc(CLICKS(USTKSZ))))
@@ -537,7 +563,7 @@ again:
 	pzero(CPA(dclick) + hdr[2], CPA(dsz) - hdr[2]);	/* the rest is read in */
 	pzero(CPA(sclick), USTKSZ);
 	err = -ENOEXEC;
-	if (readall(ip, CPA(dclick), 16 + (u32)hdr[1], hdr[2]))
+	if (readall(ip, CPA(dclick), (nov ? 48 : 16) + tbytes, hdr[2]))
 		goto bad;
 
 	/* Strings at the top; below them argc, argv[], 0, envp[], 0. */
@@ -603,6 +629,7 @@ again:
 	cur->dclick = dclick;
 	cur->dsize = dsz;
 	cur->sclick = sclick;
+	cur->ovclick = cur->ovsize = 0;
 	for (i = 1; i < NSIG; i++)
 		if (cur->sighand[i] != 1)
 			cur->sighand[i] = 0;
@@ -626,6 +653,22 @@ bad:
 	textfree(t);
 	iput(ip);
 	return err;
+}
+
+/** @brief EMT in an overlaid program: map overlay n (0: none). */
+int overlay(u16 n)
+{
+	struct text *t = cur->text;
+	u16 e[2] = { 0, 0 };
+
+	if (n > t->nov)
+		return -1;
+	if (n)		/* where overlays n - 1 and n end */
+		pcopy(kpa(e), CPA(t->click + t->size - 1) + 2 * (n - 1), 4);
+	cur->ovclick = t->click + e[0];
+	cur->ovsize = e[1] - e[0];
+	usegs(cur);
+	return 0;
 }
 
 /** @brief Move the break to end, reallocating the data segment (sbrk/brk). */

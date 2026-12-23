@@ -246,7 +246,7 @@ int ustr(char *k, u16 va, u16 max)
 	return copyin(k, va, n + 1);
 }
 
-static void seg(volatile u16 *sa, volatile u16 *sd, u16 click, u16 size, u16 acc, int np)
+static __attribute__((noinline)) void seg(volatile u16 *sa, volatile u16 *sd, u16 click, u16 size, u16 acc, int np)
 {
 	while (np--) {
 		u16 n = size > 128 ? 128 : size;
@@ -267,8 +267,12 @@ static void seg(volatile u16 *sa, volatile u16 *sd, u16 click, u16 size, u16 acc
 struct proc *segown;
 void usegs(struct proc *p)
 {
+	struct text *t = p->text;
+	u16 k = t->nov ? t->ovpage : 8;	/* the base below page k, an overlay above */
+
 	segown = p;
-	seg(UISA, UISD, p->text->click, p->text->size, 02, 8);
+	seg(UISA, UISD, t->click, t->nov ? t->base : t->size, 02, k);
+	seg(UISA + k, UISD + k, p->ovclick, p->ovsize, 02, 8 - k);
 	seg(UDSA, UDSD, p->dclick, p->dsize, 06, 7);
 	seg(UDSA + 7, UDSD + 7, p->sclick, 128, 06, 1);
 }

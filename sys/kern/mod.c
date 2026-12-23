@@ -1,11 +1,14 @@
 /* One loadable module: a network driver, reached through /dev/eth0 (4,0).
- * Its text is mapped at kernel I page 7, its data goes at MODDATA.  It is
- * linked against one particular kernel, which the checksum identifies. */
+ * Its text is mapped at kernel I page 7, after the last KTAIL bytes of the
+ * kernel's own text, which may run on into that page (0160000-0163777): the
+ * module's memory starts with a copy of them.  Its data goes at MODDATA.  It
+ * is linked against one particular kernel, which the checksum identifies. */
 #include "kernel.h"
 
 #define KISA7 (*(volatile u16 *)0172356)
 #define MODMAGIC 0x4b4d
-#define MODTEXT 8192u
+#define KTAIL 2048u		/* kernel text in page 7: mkdisk.py's KTEXT_MAX */
+#define MODTEXT (8192u - KTAIL)	/* linked at 0160000 + KTAIL: the Makefile */
 #define MODDATA 0x7400u		/* must match the Makefile and mkdisk.py */
 #define MODDMAX (32768u - MODDATA)
 
@@ -53,13 +56,14 @@ int modload(const char *path)
 	ksum(&a, &b);
 	if (a != h[1] || b != h[2])
 		goto out;
-	tclicks = CLICKS(h[3]);
+	tclicks = CLICKS(KTAIL + h[3]);
 	err = -ENOMEM;
 	if (!(click = memalloc(tclicks)))
 		goto out;
 	err = -ENOEXEC;
 	memset((void *)MODDATA, 0, MODDMAX);
-	if (readi(ip, CPA(click), 16, h[3]) != (int)h[3] ||
+	pcopy(CPA(click), 0160000UL, KTAIL);	/* the kernel's, mapped 1:1 */
+	if (readi(ip, CPA(click) + KTAIL, 16, h[3]) != (int)h[3] ||
 	    readi(ip, kpa((void *)MODDATA), 16 + (u32)h[3], h[4]) != (int)h[4])
 		goto out;
 	tsize = h[3];

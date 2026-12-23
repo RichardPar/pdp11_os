@@ -69,7 +69,10 @@ struct inode { u16 ino, ref; u8 lock, valid, text, dev, mnt;	/* mnt: disk mounte
 #define NRFS 4		/* remote mounts: devices NDISK on */
 #define REMOTE(dev) ((dev) >= NDISK)
 
-struct text { struct inode *ip; u16 click, size, ref; };
+/* An overlaid program (a.out 0431) has nov overlays, mapped from I page
+ * ovpage after base clicks of its own; its last click holds where each
+ * ends (see textget). */
+struct text { struct inode *ip; u16 click, size, ref, base; u8 nov, ovpage; };
 
 struct pipe { u16 click, rd, count; u8 readers, writers, used; };
 
@@ -116,6 +119,7 @@ struct proc {
 	u16 ksp, kstk;		/* saved sp, kernel stack click */
 	struct text *text;
 	u16 dclick, dsize, sclick;	/* dsize in clicks */
+	u16 ovclick, ovsize;	/* the overlay mapped: overlay() */
 	u16 alarm, tty;		/* tty: minor + 1 */
 	u32 ticks;
 	struct inode *cwd;
@@ -184,6 +188,7 @@ void pgsignal(u16 pgrp, int);
 int issig(void);
 void dosig(struct frame *);
 int fork(struct frame *);
+int overlay(u16 n);
 void exit(u16 status) __attribute__((noreturn));
 int wait(u16 ustatus, int nohang);
 int exec(struct frame *, u16 path, u16 argv, u16 envp);

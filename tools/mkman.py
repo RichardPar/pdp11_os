@@ -17,7 +17,7 @@ fald bbsadm modload modunload lsmod ether ifconfig halt reboot user dnmount nfsm
 part resizefs'''.split())
 TITLES = {0: 'Introduction', 1: 'Commands', 2: 'System calls', 3: 'Library',
           4: 'Special files', 5: 'File formats', 6: 'Games', 8: 'System maintenance'}
-GAMES = set('blackjack g2048 hangman life snake wump'.split())
+GAMES = set('blackjack g2048 hangman life snake wump pet'.split())
 
 
 def esc(s):

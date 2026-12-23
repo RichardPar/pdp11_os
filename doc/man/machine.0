@@ -40,7 +40,9 @@ finds a 50 Hz one from a DECnet router's hellos (see
 Seconds, alarms and sleeps are counted in its interrupts.
 .SS "Memory layout"
 A user program has up to 64 KB of text (instruction space) and 56 KB of data,
-with an 8 KB stack at the top of its data space.
+with an 8 KB stack at the top of its data space; a program in overlays (see
+.IR a.out (5))
+has more text, 64 KB of it mapped at a time.
 Text is shared between processes running the same file.
 The kernel has 32 KB of data space, with the buffer cache and process memory
 outside it, in the rest of memory.

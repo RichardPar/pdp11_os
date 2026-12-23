@@ -401,6 +401,63 @@ def cc(con):
     con.cmd('cc -o /tmp/dbm /usr/examples/dbm.c -ldbm && /tmp/dbm && ls /tmp/dbmx.*',
             r'^\d+ checks, 0 wrong\r*\n/tmp/dbmx\.dir\r*\n/tmp/dbmx\.pag', 300)
     con.cmd('rm /tmp/dbm /tmp/dbmx.dir /tmp/dbmx.pag', '^$')
+    # overlays from this compiler: calls both ways between two of them
+    con.cmd('cd /tmp && cp /usr/examples/ov*.c . && cc -o ov ovmain.c -Z ova.c -Z ovb.c -Y && ./ov; cd',
+            r'^a1\(3\) 14, b1\(4\) 43, via a pointer 7, al\(7\) 700518\r*\n', 300)
+    # magic 0431, an overlaid program: bytes 031, 001
+    con.cmd("dd if=/tmp/ov bs=2 count=1 | tr '\\031\\001' 'OV'; echo; "
+            'cd /tmp; rm ov ovmain.c ova.c ovb.c ovmain.o ova.o ovb.o; cd', r'(?m)^OV\r*$')
+    overlays(con)
+
+def overlays(con):
+    """ovtest: 113 KB of code in three overlays (tests/ov); the same code built
+    for this machine must print the same."""
+    exe = os.path.join(tmp, 'ovtest.host')
+    objs = []
+    for n in (1, 2, 3):
+        o = os.path.join(tmp, f'ovp{n}.o')
+        subprocess.run(['cc', '-O1', '-DHOST', f'-DN={n}', '-w', '-c', '-o', o, 'tests/ov/part.c'], check=True)
+        objs.append(o)
+    subprocess.run(['cc', '-O1', '-DHOST', '-w', '-o', exe, 'tests/ov/main.c'] + objs, check=True)
+    want = subprocess.run([exe], capture_output=True, text=True).stdout
+    con.cmd('ovtest; echo status $?', '^' + re.escape(want).replace('\\\n', r'\r*\n') + r'status 0\r*\n', 300)
+
+def pettest():
+    """--pets: pet, from a serial line and the console: an egg that hatches,
+    words, food, a note carried to root's terminal by pet tick."""
+    global sim
+    con = sim = Console()
+    con.login('root', 'root')
+    con.expect(rb'# $')
+    con.cmd('date 202701011200; ls -l /bin/pet; ls -ld /lib/pets',
+            r'-rwsr-xr-x +1 +7 .*/bin/pet(?s:.*)drwxr-xr-x +\d+ +7 .*/lib/pets')
+    g = Tel('line0')
+    g.login('guest', 'guest')
+    g.expect(rb'\$ $')
+    g.cmd('pet', r'No pets yet')
+    g.cmd('pet adopt pip blorb', r'An egg appears, speckled like a blorb')
+    g.cmd('pet adopt pop', r'you have a pet already')
+    g.cmd('pet feed pip', r'Eggs do not eat')
+    g.cmd('ls -l /lib/pets; echo x > /lib/pets/pets.dir', r'pets\.pag(?s:.*)(denied|permission)')
+    con.cmd('date 202701011210', '')
+    g.cmd('pet', r'^Pip +\(o\.o\) +blorb +baby +content')
+    g.cmd('pet teach pip hello', r'Pip \(.\..\) tilts its head\.\.\. "hello!"')
+    g.cmd('pet teach pip "<esc>"', r'a word is letters')
+    g.cmd('pet feed pip cake', r'Pip \(.\..\) wolfs down the cake')
+    g.cmd('pet play pip', r'Pip \(.\..\) ')
+    g.cmd('pet note pip -to root lunch at noon', r'takes the note in its mouth, for root')
+    g.cmd('pet look pip', r'(?s)\( (.)\.\1 \)(?s:.*)Pip the blorb, baby(?s:.*)It knows: hello'
+          r'(?s:.*)carrying a note from guest for root(?s:.*)learned "hello" from guest')
+    con.cmd('pet welcome', r'may visit your terminal')
+    con.cmd('for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; '
+            'do pet tick; done; echo ticked',
+            r'(?s)\*\*\* Pip the blorb \(.\..\) wobbles onto your terminal\.  Pip says: "he-hello!"'
+            r'.*Pip drops a note from guest: "lunch at noon".*ticked')
+    g.cmd('pet look pip', r'(?s)It is with root, on console\.(?s:.*)It has been fed once(?s:.*)took guest\'s note to root')
+    g.cmd('pet tick', r'pet tick is for cron')
+    con.cmd('pet shoo; pet release pip', r'will leave your terminal alone(?s:.*)Pip .* off into the wild')
+    con.cmd('pet; cron -t', r'No pets yet')
+    check('pets', True)
 
 def cconly():
     """--cc: the native C compiler alone."""
@@ -4090,7 +4147,7 @@ def bbstest():
 
 
 try:
-    cconly() if '--cc' in sys.argv else nfstest() if '--nfs' in sys.argv else bbstest() if '--bbs' in sys.argv else dntest() if '--decnet' in sys.argv else webtest() if '--web' in sys.argv else ftptest() if '--ftp' in sys.argv else telnat() if '--telnet' in sys.argv else socktest() if '--sock' in sys.argv else arctest() if '--arc' in sys.argv else ratest() if '--ra' in sys.argv else writetest() if '--writes' in sys.argv else extprof() if '--extprof' in sys.argv else speedtest() if '--speed' in sys.argv else parttest() if '--part' in sys.argv else rptest() if '--rp' in sys.argv else tcptest() if '--tcp' in sys.argv else iptest() if '--ip' in sys.argv else nettest() if '--net' in sys.argv else fscktest() if '--fsck' in sys.argv else texttools() if '--text' in sys.argv else script() if '--script' in sys.argv else tools() if '--tools' in sys.argv else rlboot3() if '--rlboot3' in sys.argv else badboot() if '--badboot' in sys.argv else rl() if '--rl' in sys.argv else upgrade() if '--upgrade' in sys.argv else serial() if kl or both else main()
+    pettest() if '--pets' in sys.argv else cconly() if '--cc' in sys.argv else nfstest() if '--nfs' in sys.argv else bbstest() if '--bbs' in sys.argv else dntest() if '--decnet' in sys.argv else webtest() if '--web' in sys.argv else ftptest() if '--ftp' in sys.argv else telnat() if '--telnet' in sys.argv else socktest() if '--sock' in sys.argv else arctest() if '--arc' in sys.argv else ratest() if '--ra' in sys.argv else writetest() if '--writes' in sys.argv else extprof() if '--extprof' in sys.argv else speedtest() if '--speed' in sys.argv else parttest() if '--part' in sys.argv else rptest() if '--rp' in sys.argv else tcptest() if '--tcp' in sys.argv else iptest() if '--ip' in sys.argv else nettest() if '--net' in sys.argv else fscktest() if '--fsck' in sys.argv else texttools() if '--text' in sys.argv else script() if '--script' in sys.argv else tools() if '--tools' in sys.argv else rlboot3() if '--rlboot3' in sys.argv else badboot() if '--badboot' in sys.argv else rl() if '--rl' in sys.argv else upgrade() if '--upgrade' in sys.argv else serial() if kl or both else main()
     print(f'login test: all {passed} checks passed')
 except AssertionError as e:
     print('FAIL', e)
