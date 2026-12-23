@@ -7,7 +7,7 @@ O := build
 KSRC_C := $(wildcard sys/kern/*.c sys/dev/*.c)
 KOBJ   := $O/sys/machine/low.o $O/lib/libc/mem.o $(KSRC_C:%.c=$O/%.o)	# low.o first
 LIBGCC  = $(shell $(CC) $(CPUFLAGS) -print-libgcc-file-name)
-LIBOBJ := $(patsubst %,$O/lib/libc/%.o,libc pw sys stubs mem jmp rd stdio scanf malloc exit system stdlib str ctype unix dir cpuname sha256 crc32c time time0 assert socket dnet)
+LIBOBJ := $(patsubst %,$O/lib/libc/%.o,libc pw sys stubs mem jmp rd stdio scanf malloc exit system stdlib str ctype unix dir cpuname sha256 crc32c time time0 assert socket dnet ndbm)
 CMDS   := $(basename $(notdir $(wildcard cmd/*.c)))
 ETCBIN := init getty
 SUID   := passwd su
@@ -82,6 +82,10 @@ $O/lib/libc/stubs.s: include/sys/syscall.h
 $O/lib/libc/stubs.o: $O/lib/libc/stubs.s
 	$(AS) -o $@ $<
 $O/libc.a: $(LIBOBJ)
+	rm -f $@
+	$(AR) rcs $@ $^
+# The old dbm calls, for the native cc's -ldbm (ndbm itself is in libc)
+$O/libdbm.a: $O/lib/libdbm/dbm.o
 	rm -f $@
 	$(AR) rcs $@ $^
 $O/liblwip.a: $(LWIPOBJ)

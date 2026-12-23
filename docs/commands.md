@@ -1275,13 +1275,20 @@ linker. It compiles old (K&R) C: no prototypes.
     $ ./a.out
     hello
 
-- `cc [-o out] [-c] [-S] [-E] [-O] [-v] [-Dname] [-Uname] [-Idir] file ...`:
-  `.c`, `.s`, `.o` and `.a` files; `-O` runs the optimiser.
+- `cc [-o out] [-c] [-S] [-E] [-O] [-v] [-Dname] [-Uname] [-Idir] file ... [-lname]`:
+  `.c`, `.s`, `.o` and `.a` files; `-O` runs the optimiser; `-lname` links
+  `/lib/libname.a`.
 - Examples are in `/usr/examples`; `check.c` there checks the compiler.
 - `as [-o file.o] file.s`, `ld [-o a.out] file.o ... lib.a ...`
 - `yacc [-d] file.y`
 - Headers are in `/usr/include`: stdio, stdlib, string, ctype, setjmp,
-  signal, errno, fcntl, unistd.
+  signal, errno, fcntl, unistd, and the sockets' (`sock.c` in the examples).
+- `ndbm.h`: 2.11BSD's hashed key data base, in the C library:
+  `dbm_open`, `dbm_store`, `dbm_fetch`, `dbm_delete`, `dbm_firstkey` and
+  `dbm_nextkey`, on a `name.dir` and `name.pag` laid out as 2.11BSD's.
+  `dbm.h` has the old calls, one data base at a time (`dbminit`, `fetch`,
+  `store`), linked with `-ldbm`. See `ndbm(3)` in the manual; `dbm.c` in
+  the examples uses both: `cc -o dbm /usr/examples/dbm.c -ldbm`.
 - `printf` cannot print floating point, and floating-point programs need an
   FPU. Other limits: `lib/bsdcc/README`.
 

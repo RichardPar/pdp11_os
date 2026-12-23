@@ -25,6 +25,9 @@ is on and what is fitted. It needs split I/D and 22-bit addressing, so not the
   ext4's journal written and replayed after a crash.
 - **X programs:** a desktop among them, drawing on another machine's screen
   over DECnet.
+- **Programming:** 2.11BSD's C compiler on the system itself, with `yacc`,
+  and 2.11BSD's `ndbm` and `dbm` hashed key data bases (`cc prog.c -ldbm`);
+  BASIC.
 
 **Real hardware is not available to the author.** Only the 11/70 setup has run
 on anything but simh, on the PDP2011 FPGA. Every other model, bus and
@@ -766,7 +769,8 @@ machine stopped and the image copied here and back:
 | `lib/lwip/` | lwIP 2.2.1, the TCP/IP stack in `netd` |
 | `etc/` | `manifest` (what goes in the root filesystem), passwd, ttys, motd, net, decnet, dnnodes |
 | `lib/basic/` | the `basic` interpreter |
-| `lib/bsdcc/` | the native C compiler (from 2.11BSD) and our as, ld, cc |
+| `lib/bsdcc/` | the native C compiler (from 2.11BSD) and our as, ld, cc; its headers and examples |
+| `lib/libc/ndbm.c`, `lib/libdbm/` | 2.11BSD's `ndbm` (in libc) and the old `dbm` calls (`-ldbm`) |
 | `tools/` | toolchain script, GCC patch and floating point, mkfs, mkdisk, fsck |
 | `tests/` | host tests and the multi-line login test |
 | `tools/screenshots.py` | boots the system and draws the screenshots in `docs/images` |

@@ -1,0 +1,113 @@
+.TH NDBM 3
+.SH NAME
+dbm_open, dbm_close, dbm_fetch, dbm_store, dbm_delete, dbm_firstkey, dbm_nextkey, dbminit, fetch, store, delete, firstkey, nextkey \- hashed key data base
+.SH SYNOPSIS
+.nf
+.B #include <ndbm.h>
+.B typedef struct { char *dptr; int dsize; } datum;
+.B DBM *dbm_open(char *file, int flags, int mode);
+.B void dbm_close(DBM *db);
+.B datum dbm_fetch(DBM *db, datum key);
+.B int dbm_store(DBM *db, datum key, datum content, int flags);
+.B int dbm_delete(DBM *db, datum key);
+.B datum dbm_firstkey(DBM *db), dbm_nextkey(DBM *db);
+.B int dbm_error(DBM *db), dbm_clearerr(DBM *db), dbm_rdonly(DBM *db);
+.PP
+.B #include <dbm.h>	\fR/* cc ... \-ldbm */\fP
+.B int dbminit(char *file); void dbmclose(void);
+.B datum fetch(datum key), firstkey(void), nextkey(datum key);
+.B int store(datum key, datum content), delete(datum key);
+.fi
+.SH DESCRIPTION
+2.11BSD's
+.IR ndbm ,
+from 4.3BSD: pairs of a key and its content, each any bytes, kept in two
+files,
+.IB file .dir\fR,
+a bitmap of the pages that have split, and
+.IB file .pag\fR,
+the pairs in 1024-byte pages.
+A key is found in one or two reads.
+The files are laid out as 2.11BSD lays them out, with the same hash.
+.PP
+.I Dbm_open
+opens, or with
+.B O_CREAT
+in
+.I flags
+makes, the two files (see
+.IR open (2));
+with
+.B O_RDONLY
+nothing can be stored.
+.I Dbm_store
+puts
+.I content
+under
+.IR key :
+with
+.B DBM_INSERT
+it returns 1 and changes nothing if the key is there already; with
+.B DBM_REPLACE
+it replaces it.
+.I Dbm_fetch
+returns the content, or a
+.I datum
+whose
+.I dptr
+is null if the key is not there; it points into the data base's buffer, so
+copy it before the next call.
+.I Dbm_delete
+removes a key.
+All the keys are visited, in no useful order, with
+.PP
+.nf
+	for (key = dbm_firstkey(db); key.dptr != NULL; key = dbm_nextkey(db))
+.fi
+.PP
+The old calls of
+.B <dbm.h>
+work on one data base at a time, opened by
+.IR dbminit ,
+which needs both files to exist already; they are in
+.BR /lib/libdbm.a ,
+linked with
+.BR "cc prog.c \-ldbm" .
+The
+.I ndbm
+calls are in the C library.
+.SH DIAGNOSTICS
+Functions returning
+.I int
+return \-1 when they fail:
+.I dbm_delete
+of a key not there, a store into a data base opened read-only (EPERM).
+After an error reading or writing the files,
+.I dbm_error
+is true, and every call fails, until
+.IR dbm_clearerr .
+A key and its content together must be under about 1018 bytes: a pair that
+cannot fit in a page fails with ENOSPC.
+.SH BUGS
+There is no locking: two programs must not store in one data base at once.
+The files never shrink.
+The hash spreads pages far into the
+.B .pag
+file, which is full of holes, so its size overstates the space it takes.
+The native
+.I cc
+returns a structure as the address of a copy, gcc in the caller's space:
+its
+.B <ndbm.h>
+names the three calls returning a
+.I datum
+for
+.IR dbm_kfetch ,
+.IR dbm_kfirstkey
+and
+.IR dbm_knextkey ,
+which return one its way.
+.SH EXAMPLE
+.B /usr/examples/dbm.c
+.SH "SEE ALSO"
+open(2), extras(3)

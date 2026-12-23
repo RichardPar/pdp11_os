@@ -99,6 +99,7 @@ int main(int argc, char **argv)
 		case 'v': verbose = 1; break;
 		case 'O': Oflag = 1; break;
 		case 'D': case 'U': case 'I': add(cppflags, &ncppflags, s); break;
+		case 'l': break;	/* -lname: /lib/libname.a, in its place */
 		case 'o':
 			if (++i >= argc)
 				fail("-o needs a name", 0);
@@ -109,7 +110,7 @@ int main(int argc, char **argv)
 		}
 	}
 	if (!nsrc) {
-		fprintf(stderr, "usage: cc [-cSEOv] [-o out] [-Dx] [-Ux] [-Idir] file ...\n");
+		fprintf(stderr, "usage: cc [-cSEOv] [-o out] [-Dx] [-Ux] [-Idir] file ... [-lname]\n");
 		return 1;
 	}
 	if (out && (cflag || Sflag) && nsrc > 1)
@@ -121,6 +122,14 @@ int main(int argc, char **argv)
 
 		if (!strcmp(s, "-o")) {
 			i++;
+			continue;
+		}
+		if (s[0] == '-' && s[1] == 'l') {
+			char *lib = malloc(strlen(s) + 10);
+			if (!lib)
+				fail("out of memory", 0);
+			sprintf(lib, "/lib/lib%s.a", s + 2);
+			add(objs, &nobjs, lib);
 			continue;
 		}
 		if (s[0] == '-')

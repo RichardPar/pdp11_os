@@ -3,6 +3,7 @@ A native C compiler for pdp11_os, from the 2.11BSD tools.  Experimental.
          cc hello.c                 gives a.out
          cc -O -o prog a.c b.c      optimised
          cc -c / -S / -E / -D / -I / -U / -v
+         cc prog.c -ldbm            links /lib/libdbm.a
 
 From 2.11BSD (github.com/RetroBSD/2.11BSD): c0, c1 (the compiler proper,
 a descendant of Ritchie's), c2 (optimiser), cpp and yacc.  Derived from
@@ -33,7 +34,13 @@ Limits:
 - headers are few: stdio stdlib string ctype setjmp signal errno fcntl
   unistd, and for sockets sys/types sys/socket netinet/in arpa/inet netdb
   poll (examples/sock.c: a TCP client and server; the network needs
-  modload /lib/xu.mod && netd).
+  modload /lib/xu.mod && netd), and ndbm and dbm (examples/dbm.c; dbm's
+  calls are in /lib/libdbm.a: cc ... -ldbm).
+- a function returning a structure returns the address of a static copy
+  in r0; gcc, which built libc, passes the address of the caller's.  So
+  ndbm.h names dbm_fetch, dbm_firstkey and dbm_nextkey for libc's
+  dbm_kfetch, dbm_kfirstkey and dbm_knextkey, which return a datum this
+  compiler's way.  No other libc call returns a structure.
 - as has no numeric (1f) labels; ld writes no symbol table (no nm).
 - a global called "start" collides with crt0's _start.
 - compiled and tried only on the programs in examples/; old-C code in the

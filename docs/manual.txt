@@ -293,6 +293,11 @@ SECTION 3: LIBRARY
        bsearch, system(3)
                      general utilities
 
+       dbm_open, dbm_close, dbm_fetch, dbm_store, dbm_delete,
+       dbm_firstkey, dbm_nextkey, dbminit, fetch, store,
+       delete, firstkey, nextkey(3)
+                     hashed key data base
+
        dnet_conn, dnet_addr, dnet_htoa, getnodebyname(3)
                      DECnet
 
@@ -899,8 +904,9 @@ DESCRIPTION
               hello
 
        •  cc  [-o out] [-c] [-S] [-E] [-O] [-v] [-Dname] [-Un‐
-          ame] [-Idir] file ...: .c, .s, .o and .a  files;  -O
-          runs the optimiser.
+          ame] [-Idir] file ... [-lname]: .c, .s,  .o  and  .a
+          files; -O runs the optimiser; -lname links /lib/lib‐
+          name.a.
 
        •  Examples  are in /usr/examples; check.c there checks
           the compiler.
@@ -911,7 +917,17 @@ DESCRIPTION
        •  yacc [-d] file.y
 
        •  Headers  are in /usr/include: stdio, stdlib, string,
-          ctype, setjmp, signal, errno, fcntl, unistd.
+          ctype, setjmp, signal, errno, fcntl, unistd, and the
+          sockets' (sock.c in the examples).
+
+       •  ndbm.h: 2.11BSD's hashed key data base, in the C li‐
+          brary: dbm_open, dbm_store,  dbm_fetch,  dbm_delete,
+          dbm_firstkey  and  dbm_nextkey,  on  a  name.dir and
+          name.pag laid out as 2.11BSD's. dbm.h  has  the  old
+          calls,  one  data  base  at  a time (dbminit, fetch,
+          store), linked with -ldbm. See ndbm(3) in  the  man‐
+          ual;  dbm.c  in  the  examples  uses both: cc -o dbm
+          /usr/examples/dbm.c -ldbm.
 
        •  printf cannot print floating  point,  and  floating-
           point  programs  need  an FPU. Other limits: lib/bs‐
@@ -3252,6 +3268,83 @@ SEE ALSO
 
 PDP-11 OS                        December 2026                       STDLIB(3)
 ───────────────────────────────────────────────────────────────
+NDBM(3)                    Library Functions Manual                    NDBM(3)
+
+NAME
+       dbm_open,  dbm_close, dbm_fetch, dbm_store, dbm_delete,
+       dbm_firstkey,  dbm_nextkey,  dbminit,   fetch,   store,
+       delete, firstkey, nextkey - hashed key data base
+
+SYNOPSIS
+       #include <ndbm.h>
+       typedef struct { char *dptr; int dsize; } datum;
+       DBM *dbm_open(char *file, int flags, int mode);
+       void dbm_close(DBM *db);
+       datum dbm_fetch(DBM *db, datum key);
+       int dbm_store(DBM *db, datum key, datum content, int flags);
+       int dbm_delete(DBM *db, datum key);
+       datum dbm_firstkey(DBM *db), dbm_nextkey(DBM *db);
+       int dbm_error(DBM *db), dbm_clearerr(DBM *db), dbm_rdonly(DBM *db);
+
+       #include <dbm.h>    /* cc ... -ldbm */
+       int dbminit(char *file); void dbmclose(void);
+       datum fetch(datum key), firstkey(void), nextkey(datum key);
+       int store(datum key, datum content), delete(datum key);
+
+DESCRIPTION
+       2.11BSD's  ndbm,  from  4.3BSD:  pairs of a key and its
+       content, each any bytes, kept in two files, file.dir, a
+       bitmap of the pages that have split, and file.pag,  the
+       pairs in 1024-byte pages.  A key is found in one or two
+       reads.   The  files  are  laid out as 2.11BSD lays them
+       out, with the same hash.
+
+       Dbm_open opens, or with O_CREAT in flags makes, the two
+       files (see  open(2));  with  O_RDONLY  nothing  can  be
+       stored.  Dbm_store puts content under key: with DBM_IN‐
+       SERT  it  returns  1  and changes nothing if the key is
+       there  already;  with  DBM_REPLACE  it   replaces   it.
+       Dbm_fetch returns the content, or a datum whose dptr is
+       null  if  the key is not there; it points into the data
+       base's  buffer,  so  copy  it  before  the  next  call.
+       Dbm_delete removes a key.  All the keys are visited, in
+       no useful order, with
+
+            for (key = dbm_firstkey(db); key.dptr != NULL; key = dbm_nextkey(db))
+
+       The  old  calls  of  <dbm.h> work on one data base at a
+       time, opened by dbminit, which needs both files to  ex‐
+       ist  already; they are in /lib/libdbm.a, linked with cc
+       prog.c -ldbm.  The ndbm calls are in the C library.
+
+DIAGNOSTICS
+       Functions returning  int  return  -1  when  they  fail:
+       dbm_delete of a key not there, a store into a data base
+       opened  read-only  (EPERM).   After an error reading or
+       writing the files, dbm_error is true,  and  every  call
+       fails,  until  dbm_clearerr.  A key and its content to‐
+       gether must be under about 1018 bytes: a pair that can‐
+       not fit in a page fails with ENOSPC.
+
+BUGS
+       There is no locking: two programs must not store in one
+       data base at once.  The files never shrink.   The  hash
+       spreads  pages far into the .pag file, which is full of
+       holes, so its size overstates the space it takes.   The
+       native cc returns a structure as the address of a copy,
+       gcc in the caller's space: its <ndbm.h> names the three
+       calls  returning  a datum for dbm_kfetch, dbm_kfirstkey
+       and dbm_knextkey, which return one its way.
+
+EXAMPLE
+       /usr/examples/dbm.c
+
+SEE ALSO
+       open(2), extras(3)
+
+
+PDP-11 OS                        December 2026                         NDBM(3)
+───────────────────────────────────────────────────────────────
 DNET(3)                    Library Functions Manual                    DNET(3)
 
 NAME
@@ -3267,10 +3360,10 @@ SYNOPSIS
        int dnet_lastreason(void);
 
 DESCRIPTION
-       Phase  IV  DECnet  logical  links  as sockets of domain
+       Phase IV DECnet logical  links  as  sockets  of  domain
        AF_DECnet, in the style of libdnet.  Dnet_conn connects
-       to an object of a node and returns  a  descriptor;  the
-       node  may  be  a  name  from /etc/dnnodes or an address
+       to  an  object  of a node and returns a descriptor; the
+       node may be a name  from  /etc/dnnodes  or  an  address
        area.node.  On failure, dnet_reason gives the reason in
        words.
 
@@ -3290,9 +3383,9 @@ SYNOPSIS
        int atexit(void (*fn)(void));
 
 DESCRIPTION
-       Exit runs the functions registered by  atexit,  flushes
-       the  standard  streams  and calls _exit(2).  _Exit does
-       not run them.  Abort raises SIGABRT, after setting  its
+       Exit  runs  the functions registered by atexit, flushes
+       the standard streams and calls  _exit(2).   _Exit  does
+       not  run them.  Abort raises SIGABRT, after setting its
        action to the default.
 
 
@@ -3301,8 +3394,8 @@ PDP-11 OS                        December 2026                         EXIT(3)
 EXTRAS(3)                  Library Functions Manual                  EXTRAS(3)
 
 NAME
-       fdprintf,  fdgetline, rdopen, rdline, copyfd, basename,
-       timestr, octal,  readpart,  partopen,  fsend,  opendir,
+       fdprintf, fdgetline, rdopen, rdline, copyfd,  basename,
+       timestr,  octal,  readpart,  partopen,  fsend, opendir,
        readdir, namemax - this system's own helpers
 
 SYNOPSIS
@@ -3325,33 +3418,33 @@ SYNOPSIS
        int namemax(const char *dir), namefits(const char *path);
 
 DESCRIPTION
-       Small  helpers  the  programs  of this system share, in
-       <libc.h>, which also declares the calls  of  section  2
-       not  in a standard header (stime, gtty, getproc, mount,
+       Small helpers the programs of  this  system  share,  in
+       <libc.h>,  which  also  declares the calls of section 2
+       not in a standard header (stime, gtty, getproc,  mount,
        modload, halt, kpoll, sock).
 
-       Copyfd copies one descriptor to another  until  end  of
-       file.   Timestr formats a time as in date(1).  Rd gives
-       buffered line input from a file without the  weight  of
+       Copyfd  copies  one  descriptor to another until end of
+       file.  Timestr formats a time as in date(1).  Rd  gives
+       buffered  line  input from a file without the weight of
        stdio.
 
-       Fsbase  gives the block a disk's file system starts at:
-       256, or 0 on a TU58.  Readpart reads partition n  (1-4)
+       Fsbase gives the block a disk's file system starts  at:
+       256,  or 0 on a TU58.  Readpart reads partition n (1-4)
        of a disk's partition table, its first block and length
        in blocks; -1 if the disk is not divided or has no such
        partition.  Partopen opens a disk, or one of its parti‐
-       tions   named   as   the   disk  with  p1-p4  after  it
-       (/dev/rootp2), setting *start to the partition's  first
-       block  (0  for a whole disk); ENXIO if there is no such
-       partition.  Fsend gives the block after the  last  this
-       system's  file  system may use: the end of partition 1,
+       tions  named  as  the  disk   with   p1-p4   after   it
+       (/dev/rootp2),  setting *start to the partition's first
+       block (0 for a whole disk); ENXIO if there is  no  such
+       partition.   Fsend  gives the block after the last this
+       system's file system may use: the end of  partition  1,
        or of the disk.  See disk(4).
 
-       Opendir and readdir list a  directory,  whatever  holds
-       it:  this system's own, with names to 14 characters, or
-       a mount served by a process (ext, NFS), with  names  to
-       NAME_MAX  (255).   Namemax gives the longest name a di‐
-       rectory holds, and namefits says whether a path's  last
+       Opendir  and  readdir  list a directory, whatever holds
+       it: this system's own, with names to 14 characters,  or
+       a  mount  served by a process (ext, NFS), with names to
+       NAME_MAX (255).  Namemax gives the longest name  a  di‐
+       rectory  holds, and namefits says whether a path's last
        part would be kept whole there.
 
 
@@ -3363,12 +3456,12 @@ NAME
        getopt - parse command options
 
 SYNOPSIS
-       int  getopt(int  argc,  char  *const argv[], const char
+       int getopt(int argc, char  *const  argv[],  const  char
        *optstring);
        extern char *optarg; extern int optind, opterr, optopt;
 
 DESCRIPTION
-       As in POSIX: returns the next option letter,  with  its
+       As  in  POSIX: returns the next option letter, with its
        argument in optarg if the letter is followed by a colon
        in optstring, and -1 at the first non-option.
 
@@ -3378,7 +3471,7 @@ PDP-11 OS                        December 2026                       GETOPT(3)
 PASSWD(3)                  Library Functions Manual                  PASSWD(3)
 
 NAME
-       getpwnam,  getpwuid,  pwcheck,  getpass  - the password
+       getpwnam, getpwuid, pwcheck,  getpass  -  the  password
        file
 
 SYNOPSIS
@@ -3392,9 +3485,9 @@ SYNOPSIS
 
 DESCRIPTION
        The functions fill a caller's structure and return 0 if
-       the user was found.  Passwords are kept in  /etc/shadow
-       as  a  salted  SHA-256,  iterated,  which only root can
-       read; pwcheck tests a  password  against  it.   Getpass
+       the  user was found.  Passwords are kept in /etc/shadow
+       as a salted SHA-256,  iterated,  which  only  root  can
+       read;  pwcheck  tests  a  password against it.  Getpass
        prompts on the terminal with echo off.
 
 FILES
@@ -3415,12 +3508,12 @@ NAME
 SYNOPSIS
        #include <ctype.h>
        int isalpha(int c), isdigit, isalnum, isspace, isupper,
-       islower,  isxdigit, isprint, isgraph, ispunct, iscntrl,
+       islower, isxdigit, isprint, isgraph, ispunct,  iscntrl,
        isascii;
        int toupper(int c), tolower(int c);
 
 DESCRIPTION
-       The usual tests, for the ASCII set only,  and  the  two
+       The  usual  tests,  for the ASCII set only, and the two
        conversions.
 
 
@@ -3438,9 +3531,9 @@ SYNOPSIS
        void free(void *p);
 
 DESCRIPTION
-       Memory  comes  from  the data segment, grown by brk(2).
-       Calloc zeroes it; realloc changes a block's size,  mov‐
-       ing  it if needed.  They return NULL when the program's
+       Memory comes from the data segment,  grown  by  brk(2).
+       Calloc  zeroes it; realloc changes a block's size, mov‐
+       ing it if needed.  They return NULL when the  program's
        56 KB of data are used.
 
 SEE ALSO
@@ -3456,7 +3549,7 @@ NAME
 
 SYNOPSIS
        #include <setjmp.h>
-       int setjmp(jmp_buf env); void longjmp(jmp_buf env,  int
+       int  setjmp(jmp_buf env); void longjmp(jmp_buf env, int
        val);
 
 DESCRIPTION
@@ -3469,7 +3562,7 @@ PDP-11 OS                        December 2026                       SETJMP(3)
 SOCKET(3)                  Library Functions Manual                  SOCKET(3)
 
 NAME
-       socket,  bind,  listen,  accept,  connect,  send, recv,
+       socket, bind,  listen,  accept,  connect,  send,  recv,
        sendto, recvfrom, getaddrinfo, gethostbyname, inet_ntoa
        - network calls
 
@@ -3489,14 +3582,14 @@ SYNOPSIS
        in_addr_t inet_addr(const char *); char *inet_ntoa(struct in_addr);
 
 DESCRIPTION
-       The usual BSD socket interface, for TCP,  UDP  and  raw
-       ICMP  over  IPv4,  served  by netd(8).  Sockets are de‐
-       scriptors, and are used with read, write, poll and  se‐
+       The  usual  BSD  socket interface, for TCP, UDP and raw
+       ICMP over IPv4, served by  netd(8).   Sockets  are  de‐
+       scriptors,  and are used with read, write, poll and se‐
        lect.  Names are looked up through the DNS server given
        in /etc/net.
 
-       Not  supported: IPv6, MSG_PEEK, close-on-exec, and more
-       than 32 descriptors in select.  DECnet sockets  are  of
+       Not supported: IPv6, MSG_PEEK, close-on-exec, and  more
+       than  32  descriptors in select.  DECnet sockets are of
        the domain AF_DECnet; see dnet(3).
 
 SEE ALSO
@@ -3508,8 +3601,8 @@ PDP-11 OS                        December 2026                       SOCKET(3)
 STDIO(3)                   Library Functions Manual                   STDIO(3)
 
 NAME
-       stdio,  fopen,  fclose,  fread,  fwrite,  fgets, fputs,
-       getc, putc, fseek,  ftell,  printf,  sscanf,  perror  -
+       stdio, fopen,  fclose,  fread,  fwrite,  fgets,  fputs,
+       getc,  putc,  fseek,  ftell,  printf,  sscanf, perror -
        buffered input and output
 
 SYNOPSIS
@@ -3533,22 +3626,22 @@ SYNOPSIS
        int remove(const char *path), rename(const char *old, const char *new);
 
 DESCRIPTION
-       A  FILE  is a descriptor with a 512-byte buffer; stdin,
-       stdout and stderr are open at program start and  stdout
-       is  flushed  when the program exits.  Up to 16 are open
+       A FILE is a descriptor with a 512-byte  buffer;  stdin,
+       stdout  and stderr are open at program start and stdout
+       is flushed when the program exits.  Up to 16  are  open
        at once.
 
-       Modes for fopen are r, w, a and the  same  with  +,  to
+       Modes  for  fopen  are  r, w, a and the same with +, to
        read and write one stream.
 
-       Printf  and  its relatives know %d, %i, %u, %o, %x, %X,
-       %c, %s, %p, %% with the flags -, 0, a width,  a  preci‐
-       sion  and  the length l for 32-bit values.  It does not
-       print floating-point values.  Sscanf reads  the  corre‐
+       Printf and its relatives know %d, %i, %u, %o,  %x,  %X,
+       %c,  %s,  %p, %% with the flags -, 0, a width, a preci‐
+       sion and the length l for 32-bit values.  It  does  not
+       print  floating-point  values.  Sscanf reads the corre‐
        sponding integers, strings and characters.
 
 DIAGNOSTICS
-       Functions  that return pointers return NULL, the others
+       Functions that return pointers return NULL, the  others
        EOF or -1, on failure, with errno set.
 
 SEE ALSO
@@ -3574,9 +3667,9 @@ SYNOPSIS
        char *strerror(int errnum);
 
 DESCRIPTION
-       As in the C standard.  Memcpy and memset are in  assem‐
-       bler  and  move  words,  eight  at a time, when the ad‐
-       dresses are even; they are  used  by  the  kernel  too.
+       As  in the C standard.  Memcpy and memset are in assem‐
+       bler and move words, eight at  a  time,  when  the  ad‐
+       dresses  are  even;  they  are  used by the kernel too.
        Strerror returns the text of an errno value.
 
 SEE ALSO
@@ -3588,7 +3681,7 @@ PDP-11 OS                        December 2026                       STRING(3)
 TIME(3)                    Library Functions Manual                    TIME(3)
 
 NAME
-       time,  gmtime, localtime, mktime, ctime, asctime, strf‐
+       time, gmtime, localtime, mktime, ctime, asctime,  strf‐
        time, clock, clock_gettime, nanosleep - date and time
 
 SYNOPSIS
@@ -3601,11 +3694,11 @@ SYNOPSIS
        int clock_gettime(clockid_t, struct timespec *), clock_settime(...), nanosleep(...);
 
 DESCRIPTION
-       Time is in UTC: there are no time zones, and  localtime
-       equals  gmtime.   Time  returns seconds since 1 January
-       1970; the library  handles  the  years  1970  to  2099.
-       Clock  counts  in  CLOCKS_PER_SEC (60) ticks.  Difftime
-       returns whole seconds, because  there  is  no  floating
+       Time  is in UTC: there are no time zones, and localtime
+       equals gmtime.  Time returns seconds  since  1  January
+       1970;  the  library  handles  the  years  1970 to 2099.
+       Clock counts in CLOCKS_PER_SEC  (60)  ticks.   Difftime
+       returns  whole  seconds,  because  there is no floating
        point.
 
 SEE ALSO
@@ -3620,28 +3713,28 @@ NAME
        console, tty0, ttyS1, ttyp0, ptmx - terminals
 
 DESCRIPTION
-       The  terminals are character special files of major de‐
+       The terminals are character special files of major  de‐
        vice 1:
 
        /dev/console          minor 0: the console KL11
        /dev/tty0 - tty7      minors 1-8: the DZ11 lines
        /dev/ttyS1 - ttyS3    minors 9-11: KL11 units 1-3
        /dev/ttyp0 - ttyp31   minors 12-43: pseudo-terminals
-       /dev/ptmx             major 5: opens the  next  free
+       /dev/ptmx             major  5:  opens the next free
                              pty master
 
-       A  terminal  is  opened  without waiting for carrier if
-       O_NDELAY is given; otherwise the open waits for it.   A
-       line  whose  carrier  drops sends SIGHUP to its process
-       group.  The KL11s have no modem control, so  a  dropped
+       A terminal is opened without  waiting  for  carrier  if
+       O_NDELAY  is given; otherwise the open waits for it.  A
+       line whose carrier drops sends SIGHUP  to  its  process
+       group.   The  KL11s have no modem control, so a dropped
        connection there does not log the user out.
 
-       Input  is  collected a line at a time, with the editing
-       characters described in stty(2).  The modes are set  by
+       Input is collected a line at a time, with  the  editing
+       characters  described in stty(2).  The modes are set by
        stty(2).
 
-       ptmx  opens  a master, and a program learns the slave's
-       name with ptsname(3) and  grants  it  with  grantpt(3).
+       ptmx opens a master, and a program learns  the  slave's
+       name  with  ptsname(3)  and  grants it with grantpt(3).
        telnetd(8) opens one for each connection and runs a lo‐
        gin on the slave.  Up to 32 pseudo-terminals exist.
 
@@ -3661,10 +3754,10 @@ NAME
 
 DESCRIPTION
        /dev/eth0 (major 4) carries raw Ethernet frames, one to
-       a  read  or  write, when the module /lib/xu.mod for the
-       DEUNA or DELUA at 17774510 is loaded.  Up to four  pro‐
+       a read or write, when the module  /lib/xu.mod  for  the
+       DEUNA  or DELUA at 17774510 is loaded.  Up to four pro‐
        grams may have it open; each gets its own copy of every
-       frame  received.  fcntl(2) F_SETMAC changes the station
+       frame received.  fcntl(2) F_SETMAC changes the  station
        address, which dnetd(8) does.
 
        The TCP/IP and DECnet stacks run on it; use ether(8) to
@@ -3682,7 +3775,7 @@ NAME
        null - the empty file
 
 DESCRIPTION
-       /dev/null (major 2) discards what is written to it  and
+       /dev/null  (major 2) discards what is written to it and
        returns end of file on a read.
 
 
@@ -3694,11 +3787,11 @@ NAME
        rp, rl, rk, ra, root - disks, and their partitions
 
 DESCRIPTION
-       Disks  are  character  special files of major device 3,
-       and are read and written in bytes  through  the  buffer
+       Disks are character special files of  major  device  3,
+       and  are  read  and written in bytes through the buffer
        cache:
 
-       /dev/rp1 - rp7   RP04/05/06 on the RH70      units  1-7  (unit 0
+       /dev/rp1 - rp7   RP04/05/06 on the RH70      units 1-7  (unit  0
                                                     is the root)
        /dev/tu0, tu1    TU58 cartridges             served by tu58d(8);
                                                     see tu(4)
@@ -3707,35 +3800,35 @@ DESCRIPTION
        /dev/ra0 - ra7   MSCP (UDA50, UD33, RQDX3)   units 0-7
        /dev/root        the disk booted from
 
-       Reads and writes may  be  of  any  length  and  offset;
+       Reads  and  writes  may  be  of  any length and offset;
        lseek(2) with SEEK_END gives the size.  A disk carrying
-       a  mounted  file system can be read, but is refused for
+       a mounted file system can be read, but is  refused  for
        writing (EBUSY), except the root disk by the super-user
        at boot while only init and fsck exist.
 
-       On an RL pack, a pack changed while mounted is  refused
-       and  never  overwritten.   The RK and RP drivers do not
+       On  an RL pack, a pack changed while mounted is refused
+       and never overwritten.  The RK and RP  drivers  do  not
        notice a change: unmount first.  There is no bad-sector
        handling.
 
    Partitions
-       A disk may be divided by a PC (MBR) partition table  in
+       A  disk may be divided by a PC (MBR) partition table in
        bytes 446-511 of block 0, the boot block, with the sig‐
-       nature  0x55AA  at 510.  Partition 1, type 0x7F, begins
-       at block 1 and holds the loader, kernel and  this  sys‐
-       tem's  file  system, which must end within it; another,
-       usually partition 2, type 0x83, holds an ext2, ext3  or
-       ext4  file system.  A disk without the signature is not
+       nature 0x55AA at 510.  Partition 1, type  0x7F,  begins
+       at  block  1 and holds the loader, kernel and this sys‐
+       tem's file system, which must end within  it;  another,
+       usually  partition 2, type 0x83, holds an ext2, ext3 or
+       ext4 file system.  A disk without the signature is  not
        divided.
 
-       There are no device files for partitions.  A  partition
-       is  named  as its disk with p1-p4 after it, /dev/rootp2
-       or /dev/rl1p2, and  the  library's  partopen  (see  ex‐
+       There  are no device files for partitions.  A partition
+       is named as its disk with p1-p4 after  it,  /dev/rootp2
+       or  /dev/rl1p2,  and  the  library's  partopen (see ex‐
        tras(3)) opens the disk and gives the partition's first
-       block,  for  mount(8)  and extmount.  part(8) lists and
-       makes the table.  Writes to  a  disk  are  queued;  the
-       buffer  cache writes dirty buffers back without waiting
-       for each, so a flush finishes only when the queues  are
+       block, for mount(8) and extmount.   part(8)  lists  and
+       makes  the  table.   Writes  to  a disk are queued; the
+       buffer cache writes dirty buffers back without  waiting
+       for  each, so a flush finishes only when the queues are
        empty.
 
 SEE ALSO
@@ -3750,31 +3843,31 @@ NAME
        tu0, tu1, tuctl - TU58 cartridge tape drives
 
 DESCRIPTION
-       /dev/tu0  and  /dev/tu1  (major device 3, minors 19 and
+       /dev/tu0 and /dev/tu1 (major device 3,  minors  19  and
        20) are the two drives of a TU58, the DECtape II.  Each
-       cartridge has 512 blocks of 512 bytes.  Like the  other
-       disks  they are read and written in bytes at any offset
-       and length through the buffer cache, and a file  system
-       on  them can be made with mkfs(8), checked with fsck(8)
+       cartridge  has 512 blocks of 512 bytes.  Like the other
+       disks they are read and written in bytes at any  offset
+       and  length through the buffer cache, and a file system
+       on them can be made with mkfs(8), checked with  fsck(8)
        and mounted with mount(8).
 
-       Unlike the other disks, every block of a  cartridge  is
+       Unlike  the  other disks, every block of a cartridge is
        reachable and a file system begins at block 0, not 256:
-       byte  0  of  /dev/tu0 is the first byte on the tape.  A
-       cartridge written on another system, such as  an  RT-11
-       or  XXDP  one, can be read as it is, for example copied
-       whole with cp /dev/tu0 image.   Writing  at  the  wrong
-       place  on  such  a cartridge destroys what is on it.  A
+       byte 0 of /dev/tu0 is the first byte on  the  tape.   A
+       cartridge  written  on another system, such as an RT-11
+       or XXDP one, can be read as it is, for  example  copied
+       whole  with  cp  /dev/tu0  image.  Writing at the wrong
+       place on such a cartridge destroys what is  on  it.   A
        file system on a cartridge has 128 inodes.
 
-       The kernel does not drive the  serial  line.   tu58d(8)
-       does,  and  holds  /dev/tuctl, through which the kernel
+       The  kernel  does  not drive the serial line.  tu58d(8)
+       does, and holds /dev/tuctl, through  which  the  kernel
        gives it each transfer.  With no tu58d running, opening
-       a drive fails with ENXIO, and any transfer queued  when
-       it  stops fails with EIO.  Only the super-user may open
+       a  drive fails with ENXIO, and any transfer queued when
+       it stops fails with EIO.  Only the super-user may  open
        /dev/tuctl, and only one process at a time.
 
-       The messages tu0: hard error, block n, read  or  write,
+       The  messages  tu0: hard error, block n, read or write,
        report a transfer the drive could not do.
 
 FILES
@@ -3784,9 +3877,9 @@ SEE ALSO
        tu58d(8), mkfs(8), mount(8), disk(4)
 
 BUGS
-       A  cartridge is not noticed to change while a file sys‐
-       tem on it is mounted: unmount it first.   There  is  no
-       write  protection  and  no  support for the TU58's boot
+       A cartridge is not noticed to change while a file  sys‐
+       tem  on  it  is mounted: unmount it first.  There is no
+       write protection and no support  for  the  TU58's  boot
        function.
 
 
@@ -3805,22 +3898,22 @@ DESCRIPTION
              instruction and data spaces)
        1     size of text in bytes
        2     size of initialised data
-       3     size   of  uninitialised  data
+       3     size  of  uninitialised   data
              (bss)
        4-7   symbol table size, entry point
-             and so on  (not  used  by  the
+             and  so  on  (not  used by the
              kernel)
 
-       followed  by the text and the data.  The text is loaded
-       at address 0 of the instruction space and is shared  by
-       every  process  running  the file; the data goes at ad‐
+       followed by the text and the data.  The text is  loaded
+       at  address 0 of the instruction space and is shared by
+       every process running the file; the data  goes  at  ad‐
        dress 0 of the data space, followed by the bss, zeroed,
        and the break.  The stack starts at the top, 0160000 to
        0177777, and grows down.
 
-       The entry point is address 0.  The  kernel  pushes  the
-       argument  count, the argument pointers, a null, the en‐
-       vironment pointers and another null,  and  the  strings
+       The  entry  point  is address 0.  The kernel pushes the
+       argument count, the argument pointers, a null, the  en‐
+       vironment  pointers  and  another null, and the strings
        above them.  The file must not be written while it runs
        (ETXTBSY).
 
@@ -3837,25 +3930,25 @@ NAME
 
 DESCRIPTION
        A disk begins with 256 blocks (128 KB) reserved for the
-       boot  block, loader and kernel; the file system's block
-       0 follows.  On a disk divided by a partition  table  in
-       the  boot block (see disk(4)), the file system must end
-       within partition 1.  (A  TU58  cartridge  has  no  such
-       area:  its  file  system  begins  at  its first block.)
+       boot block, loader and kernel; the file system's  block
+       0  follows.   On a disk divided by a partition table in
+       the boot block (see disk(4)), the file system must  end
+       within  partition  1.   (A  TU58  cartridge has no such
+       area: its file  system  begins  at  its  first  block.)
        Blocks are 512 bytes.  Block numbers below are relative
        to the start of the file system.
 
-       0         The superblock: the magic  number  0x50444631
-                 (`PDF1'),  the  sizes  (blocks,  inodes), the
-                 block numbers of the bitmap, the inode  table
-                 and  the  first  data  block, the time of the
+       0         The  superblock:  the magic number 0x50444631
+                 (`PDF1'), the  sizes  (blocks,  inodes),  the
+                 block  numbers of the bitmap, the inode table
+                 and the first data block,  the  time  of  the
                  last mount, and a state: 0 clean, 1 in use, 2
                  needs fsck(8).
 
-       1 ...     The free block bitmap, one bit a block,  4096
+       1 ...     The  free block bitmap, one bit a block, 4096
                  blocks to a block.
 
-       then      The  inode  table,  8 inodes of 64 bytes to a
+       then      The inode table, 8 inodes of 64  bytes  to  a
                  block, inode 1 being the root directory.
 
        then      Data blocks.
@@ -3866,26 +3959,26 @@ DESCRIPTION
             u32 size, mtime;
             u32 addr[12];  /* 9 direct, indirect, double indirect, triple */
 
-       For a device, addr[0] is the major number in  its  high
-       byte  and  the  minor in its low.  A file has at most 9
-       direct blocks, 128 through the indirect block,  128×128
+       For  a  device, addr[0] is the major number in its high
+       byte and the minor in its low.  A file has  at  most  9
+       direct  blocks, 128 through the indirect block, 128×128
        through the double indirect and 128×128×128 through the
-       triple  indirect: 1082200576 bytes, about 1 GB.  Blocks
-       never written are holes, which take no space  and  read
-       as  zeros.   Systems  from  before  the triple indirect
-       block stop at 8459264 bytes.  They must not be given  a
-       disk  with  a  bigger file on it: their fsck would mark
-       the rest of the file free.  A directory is  a  file  of
-       16-byte  entries,  a  16-bit inode number (0 for a free
-       entry) and a name of at  most  14  bytes,  null-padded.
-       (An  ext  or  NFS mount, served by a process, lists its
-       directories in another form, with names to  255  bytes;
-       readdir  reads both.)  The first two entries are .  and
+       triple indirect: 1082200576 bytes, about 1 GB.   Blocks
+       never  written  are holes, which take no space and read
+       as zeros.  Systems  from  before  the  triple  indirect
+       block  stop at 8459264 bytes.  They must not be given a
+       disk with a bigger file on it: their  fsck  would  mark
+       the  rest  of  the file free.  A directory is a file of
+       16-byte entries, a 16-bit inode number (0  for  a  free
+       entry)  and  a  name  of at most 14 bytes, null-padded.
+       (An ext or NFS mount, served by a  process,  lists  its
+       directories  in  another form, with names to 255 bytes;
+       readdir reads both.)  The first two entries are .   and
        ...
 
-       A disk not unmounted  cleanly  is  marked  in  the  su‐
-       perblock;  the  system  refuses  to  mount it, and init
-       checks the root disk at boot, until  fsck  has  cleaned
+       A  disk  not  unmounted  cleanly  is  marked in the su‐
+       perblock; the system refuses  to  mount  it,  and  init
+       checks  the  root  disk at boot, until fsck has cleaned
        it.
 
 SEE ALSO
@@ -3901,40 +3994,40 @@ NAME
        odes, decnet - the files of /etc
 
 DESCRIPTION
-       /etc/passwd One    line    a   user,   colon-separated:
+       /etc/passwd One   line   a    user,    colon-separated:
                    name:x:uid:gid:full  name:home:shell.   The
-                   passwords  are  in /etc/shadow, readable by
-                   root only,  as  salted,  iterated  SHA-256.
-                   The  word  open in place of a hash lets the
-                   user log in without a password;  never  uid
+                   passwords are in /etc/shadow,  readable  by
+                   root  only,  as  salted,  iterated SHA-256.
+                   The word open in place of a hash  lets  the
+                   user  log  in without a password; never uid
                    0.  bbsadm -i sets it for the user bbs.
 
        /etc/ttys   The lines init starts a getty(8) on, one to
-                   a  line:  console,  tty0-tty7, ttyS1-ttyS3.
-                   Lines whose  hardware  is  not  fitted  are
+                   a line:  console,  tty0-tty7,  ttyS1-ttyS3.
+                   Lines  whose  hardware  is  not  fitted are
                    skipped.
 
-       /etc/issue  Printed  by  getty before the login prompt;
+       /etc/issue  Printed by getty before the  login  prompt;
                    \l becomes the line name.
 
        /etc/motd   Printed by login after a good login.
 
-       /etc/rc     A shell script init runs as root  at  boot,
+       /etc/rc     A  shell  script init runs as root at boot,
                    before anyone can log in; ^C stops it.  Put
                    the network start-up here.
 
-       /etc/net    This  machine's  address,  netmask, gateway
+       /etc/net    This machine's  address,  netmask,  gateway
                    and DNS server, one to a line; dhcp instead
                    of the address asks a DHCP server.
 
-       /etc/httpd  Settings for httpd(8): port 80, root  /www,
+       /etc/httpd  Settings  for httpd(8): port 80, root /www,
                    user guest.
 
        /etc/decnet This node's DECnet address and name: 63.152
                    PDPOS.
 
        /etc/dnnodes
-                   Other  nodes, by name, one area.node NAME a
+                   Other nodes, by name, one area.node NAME  a
                    line.
 
 SEE ALSO
@@ -3949,29 +4042,29 @@ NAME
        games - the games
 
 DESCRIPTION
-       Written for this system (more, in BASIC, are under  ba‐
-       sic).  All but wump draw on a VT100-style terminal (the
-       console, a serial line or a telnet window) and need  no
+       Written  for this system (more, in BASIC, are under ba‐
+       sic). All but wump draw on a VT100-style terminal  (the
+       console,  a serial line or a telnet window) and need no
        FPU.
 
        Command     Game
 
-       snake       eat,  grow, don't hit the wall or yourself;
+       snake       eat, grow, don't hit the wall or  yourself;
                    arrows or wasd
 
-       g2048       slide tiles, merge equal ones, reach  2048;
+       g2048       slide  tiles, merge equal ones, reach 2048;
                    arrows or wasd, r restarts
 
-       life        Conway's  Life  on  a  60 x 20 board; space
+       life        Conway's Life on a 60  x  20  board;  space
                    runs/pauses, s steps, r random, g glider, c
                    clear, + - speed
 
-       blackjack   beat the dealer; h hit, s stand,  d  double
+       blackjack   beat  the  dealer; h hit, s stand, d double
                    down, you start with $200
 
        hangman     guess the word; Esc quits
 
-       wump        Hunt  the  Wumpus, after Gregory Yob's 1973
+       wump        Hunt the Wumpus, after Gregory  Yob's  1973
                    game; m <cave>, s, q
 
        q quits (or Ctrl-C) in the screen games.
@@ -3987,90 +4080,90 @@ SYNOPSIS
        bbsadm (root, or a sysop from the BBS), bbsadm -i (root), bbsadm -m (root)
 
 DESCRIPTION
-       The sysop's program. With no option it is full  screen:
-       Tab,  left  and right or 1 to 8 change the page, up and
-       down pick a line, the bottom line  lists  the  keys,  q
-       quits.  Callers of level 200 and up have it at S in the
+       The  sysop's program. With no option it is full screen:
+       Tab, left and right or 1 to 8 change the page,  up  and
+       down  pick  a  line,  the bottom line lists the keys, q
+       quits. Callers of level 200 and up have it at S in  the
        main menu.
 
-       Nodes       who is on and doing what,  as  it  changes;
-                   page  a caller, call them to the chat room,
+       Nodes       who  is  on  and doing what, as it changes;
+                   page a caller, call them to the chat  room,
                    disconnect them
 
-       Users       levels, minutes  a  day,  passwords;  lock,
+       Users       levels,  minutes  a  day,  passwords; lock,
                    delete
 
-       Messages    areas,  the  levels to read and write them,
+       Messages    areas, the levels to read and  write  them,
                    how  many  messages  they  keep;  read  and
                    delete
 
-       Files       areas,  and  the files in them; approve up‐
+       Files       areas, and the files in them;  approve  up‐
                    loads
 
-       Doors       programs callers may run, their  level  and
+       Doors       programs  callers  may run, their level and
                    time limit
 
-       Texts       the  menus, the welcome and up to five bul‐
+       Texts       the menus, the welcome and up to five  bul‐
                    letins, in edit
 
-       Settings    the name, new callers, time and  idle  lim‐
-                   its,  room to keep on the disk, wrong pass‐
+       Settings    the  name,  new callers, time and idle lim‐
+                   its, room to keep on the disk, wrong  pass‐
                    words that lock a name
 
        Log         the latest calls, and the day's totals
 
-       Wrong passwords lock a name: five  of  them,  over  any
-       number  of  calls,  or  as  many as "Wrong passwords to
-       lock" in Settings says (0: never). The  right  password
-       starts  the  count  again. A locked name has an L after
-       its level in Users, where L opens it,  as  does  a  new
-       password  from P. A caller who is on at the time is not
-       cut off. If it is the sysop's own name, run  bbsadm  as
+       Wrong  passwords  lock  a  name: five of them, over any
+       number of calls, or as  many  as  "Wrong  passwords  to
+       lock"  in  Settings says (0: never). The right password
+       starts the count again. A locked name has  an  L  after
+       its  level  in  Users,  where L opens it, as does a new
+       password from P. A caller who is on at the time is  not
+       cut  off.  If it is the sysop's own name, run bbsadm as
        root.
 
        A file area is a directory, anywhere on the system that
-       the  user  bbs  may  read: S in its list adds the files
-       that are there, so a disk of files can be  mounted  and
+       the user bbs may read: S in its  list  adds  the  files
+       that  are  there, so a disk of files can be mounted and
        offered.
 
-       Uploads  are  taken  where  bbs  may  also write in the
+       Uploads are taken where  bbs  may  also  write  in  the
        area's directory. They wait in a **holding directory**,
-       /bbs/hold/NN for area NN,  and  are  marked  *  in  the
-       sysop's  list;  callers do not see them. Y moves one to
-       the area's directory and into the list, and  D  deletes
+       /bbs/hold/NN  for  area  NN,  and  are  marked * in the
+       sysop's list; callers do not see them. Y moves  one  to
+       the  area's  directory and into the list, and D deletes
        it. A sysop's own uploads go straight in. There must be
        room for them on the disk with /bbs.
 
-       A  **FILE_ID.DIZ** in an area's directory describes the
-       area: its text, 10 lines at most, is  shown  above  the
+       A **FILE_ID.DIZ** in an area's directory describes  the
+       area:  its  text,  10 lines at most, is shown above the
        list. Those inside archives are not looked for.
 
-       A  **FILES.BBS**  there,  as  on shareware CD-ROMs, de‐
+       A **FILES.BBS** there, as  on  shareware  CD-ROMs,  de‐
        scribes the files: S takes the description of each file
-       in the list that has none. A line is a file's name  and
+       in  the list that has none. A line is a file's name and
        its description; lines starting with a blank, | or + go
        on from it. A count of downloads in brackets, or a size
-       and  a  date, before the description are left out. What
-       is longer than the list's last column  is  shown  below
-       the  file, up to 8 lines. Enter on a file puts your own
-       words in its place; to have it  from  FILES.BBS  again,
+       and a date, before the description are left  out.  What
+       is  longer  than  the list's last column is shown below
+       the file, up to 8 lines. Enter on a file puts your  own
+       words  in  its  place; to have it from FILES.BBS again,
        make them empty and press S.
 
-       Neither  file  is listed itself, and callers cannot up‐
+       Neither file is listed itself, and callers  cannot  up‐
        load them.
 
-       In the texts |00 to |15  set  the  colour,  and  @BBS@,
-       @SYSOP@,  @USER@,  @NODE@, @DATE@ and @LEFT@ are filled
+       In  the  texts  |00  to  |15 set the colour, and @BBS@,
+       @SYSOP@, @USER@, @NODE@, @DATE@ and @LEFT@  are  filled
        in.
 
-       Terminals that know ANSI also get pictures, in  colour:
-       the  welcome,  the goodbye and a heading for each menu.
-       To put in your own, save one from any  ANSI  editor  as
-       /bbs/text/welcome.ans,  or main, messages, mail, files,
-       goodbye, newuser or bulletin1 to  bulletin5;  it  takes
-       the  place  of  the  line @PICTURE@ in the text of that
+       Terminals  that know ANSI also get pictures, in colour:
+       the welcome, the goodbye and a heading for  each  menu.
+       To  put  in  your own, save one from any ANSI editor as
+       /bbs/text/welcome.ans, or main, messages, mail,  files,
+       goodbye,  newuser  or  bulletin1 to bulletin5; it takes
+       the place of the line @PICTURE@ in  the  text  of  that
        name, and of what is above that line. The BBS finds out
-       what characters the terminal  has  and  translates  the
+       what  characters  the  terminal  has and translates the
        picture, for SyncTERM and UTF-8 terminals alike.  Other
        terminals get the text alone.
 
@@ -4078,13 +4171,13 @@ DESCRIPTION
        everything in /bbs. Offer games, never a shell, an edi‐
        tor, or a program that can start one or open any file.
 
-       -m  is the upkeep, for cron: it deletes the oldest mes‐
-       sages past each area's number, shortens  the  log,  and
+       -m is the upkeep, for cron: it deletes the oldest  mes‐
+       sages  past  each  area's number, shortens the log, and
        clears what broken uploads left.
 
               30 4 * * * root bbsadm -m
 
-       -i  can  be run again: it puts back what is missing and
+       -i can be run again: it puts back what is  missing  and
        changes nothing else.
 
 PDP-11 OS                        December 2026                       BBSADM(8)
@@ -4097,31 +4190,31 @@ NAME
 DESCRIPTION
    Starting
        simh or the machine's boot ROM reads the first block of
-       the root disk, the boot block, which  loads  a  loader,
+       the  root  disk,  the boot block, which loads a loader,
        which loads the kernel from the 256 reserved blocks and
        starts it.  The kernel
 
-       •  sizes  the  memory,  finds  the  devices (setting up
+       •  sizes the memory,  finds  the  devices  (setting  up
           their floating vectors), the FP11 if any, and starts
           the line clock;
 
        •  creates process 1, which runs /etc/init.
 
-       Init checks the root disk  if  it  was  not  shut  down
-       cleanly  (see fsck(8)), runs /etc/rc and starts a getty
+       Init  checks  the  root  disk  if  it was not shut down
+       cleanly (see fsck(8)), runs /etc/rc and starts a  getty
        on each line of /etc/ttys.
 
    Stopping
-       As root, halt(8).  It writes and marks clean the  disks
+       As  root, halt(8).  It writes and marks clean the disks
        that were in use, so that the next boot needs no check.
-       Stopping  the machine any other way leaves them marked,
-       and the next boot runs fsck on the root.  To start  the
+       Stopping the machine any other way leaves them  marked,
+       and  the next boot runs fsck on the root.  To start the
        system again without the console, use reboot(8).
 
    Booting from an RL pack
-       The  system  boots  from an RL01 (5 MB) or RL02 (10 MB)
-       pack as well, with no RP06  fitted.   The  disk  booted
-       from  becomes the root, wherever it is, and a RP06 can‐
+       The system boots from an RL01 (5 MB) or  RL02  (10  MB)
+       pack  as  well,  with  no RP06 fitted.  The disk booted
+       from becomes the root, wherever it is, and a RP06  can‐
        not then be mounted.
 
 FILES
@@ -4140,62 +4233,62 @@ NAME
 
 DESCRIPTION
    Building
-       The system is built with a cross  compiler,  a  patched
+       The  system  is  built with a cross compiler, a patched
        gcc for pdp11-aout:
 
             tools/build-toolchain.sh # once: downloads, patches, builds it
             make           # build/disk.img
 
-       make  check  boots  a scratch copy of the image in simh
-       and  runs  the  whole  test  suite.   make  run   boots
-       run/disk.img  with  the console on the terminal and the
-       serial lines on telnet localhost 2311 (tty0  to  tty7).
-       make  upgrade  puts  the  new  kernel and programs into
-       run/disk.img keeping accounts and files, and keeps  the
-       old  image;  make  fresh  replaces it (ERASES it).  The
+       make check boots a scratch copy of the  image  in  simh
+       and   runs  the  whole  test  suite.   make  run  boots
+       run/disk.img with the console on the terminal  and  the
+       serial  lines  on telnet localhost 2311 (tty0 to tty7).
+       make upgrade puts the  new  kernel  and  programs  into
+       run/disk.img  keeping accounts and files, and keeps the
+       old image; make fresh replaces  it  (ERASES  it).   The
        simulator is SIMH in config.mk.
 
    Configurations
-       make run        RP06 root, DZ11 on telnet  lo‐
+       make run        RP06  root, DZ11 on telnet lo‐
                        calhost 2311
        make net        as run, plus a DELUA on simh's
                        NAT; telnet localhost 2323
-       make rl02       as   run,   plus   RL02  packs
+       make rl02       as  run,   plus   RL02   packs
                        run/rl0.img, run/rl1.img
-       make full       a second RP06, two RL02s,  two
+       make full       a  second RP06, two RL02s, two
                        RK05s, DZ11 and DELUA
-       make bridge     as  full,  with  the  DELUA on
+       make bridge     as full,  with  the  DELUA  on
                        tap2 in a bridge
-       make lan        as full,  with  the  DELUA  on
-                       tap0:  a machine of its own on
+       make lan        as  full,  with  the  DELUA on
+                       tap0: a machine of its own  on
                        your LAN
        make run-rl     root on an RL02
        make run-rl01   root on an RL01
-       make run-ra     root on an MSCP disk (an  RA81
+       make run-ra     root  on an MSCP disk (an RA81
                        behind a UDA50)
 
-       The  .ini  files  attach disks with attach -f rp0 SIMH,
+       The .ini files attach disks with attach  -f  rp0  SIMH,
        which writes the same plain image as simh's default RAW
-       format, but without writing every block through to  the
-       host's  disk (a MB then takes about 5 seconds), and set
-       noasynch keeps disk  times  steady.   simh  writes  its
+       format,  but without writing every block through to the
+       host's disk (a MB then takes about 5 seconds), and  set
+       noasynch  keeps  disk  times  steady.   simh writes its
        buffers only when it stops, so halt the system and type
        quit rather than killing simh.
 
    Partitions
-       make  part MB=20 divides run/disk.img: partition 1, the
-       first 20 MB, keeps the system; partition 2,  the  rest,
-       is   for   an   ext  filesystem,  which  EXT=dir  (with
+       make part MB=20 divides run/disk.img: partition 1,  the
+       first  20  MB, keeps the system; partition 2, the rest,
+       is  for  an  ext  filesystem,   which   EXT=dir   (with
        EXTFS=ext2, ext3 or ext4) fills with a copy of a direc‐
        tory.  tools/part.py does the same for any image.  make
-       upgrade keeps the table and partition 2.   See  disk(4)
+       upgrade  keeps  the table and partition 2.  See disk(4)
        and part(8).
 
    Line frequency
-       The  kernel counts seconds in line clock interrupts, so
-       it must know the frequency of the clock: 60 Hz  by  de‐
-       fault.   On  a DECnet with a router, dnetd(8) times the
-       router's hellos and corrects it, so one build does  for
+       The kernel counts seconds in line clock interrupts,  so
+       it  must  know the frequency of the clock: 60 Hz by de‐
+       fault.  On a DECnet with a router, dnetd(8)  times  the
+       router's  hellos and corrects it, so one build does for
        both.  A 50 Hz machine without one is built with
 
             make LINE_HZ=50
@@ -4220,31 +4313,31 @@ SYNOPSIS
        cron [-f] (root), cron -t [file]
 
 DESCRIPTION
-       Run  commands  at set times, from /etc/crontab. /etc/rc
-       starts it at boot; an /etc/rc  kept  from  before  that
-       needs  the line cron added. -f stays in the foreground.
-       -t only checks the table, or  another  file,  and  says
+       Run commands at set times, from  /etc/crontab.  /etc/rc
+       starts  it  at  boot;  an /etc/rc kept from before that
+       needs the line cron added. -f stays in the  foreground.
+       -t  only  checks  the  table, or another file, and says
        what is wrong with it.
 
        Each line of the table is five time fields, a user, and
-       a  command,  which  sh  runs as that user in the user's
+       a command, which sh runs as that  user  in  the  user's
        home directory. Lines beginning # are comments.
 
               # minute hour day-of-month month day-of-week user command
               0 3 * * * root df >> /root/disks
               */15 8-18 * * mon-fri guest date >> /tmp/times
 
-       A field is *, a number, a range 1-5,  a  range  with  a
-       step  */15  or 0-30/10, or a list of these separated by
-       commas. Months and days of the week may be names  (jan,
+       A  field  is  *,  a number, a range 1-5, a range with a
+       step */15 or 0-30/10, or a list of these  separated  by
+       commas.  Months and days of the week may be names (jan,
        mon); Sunday is 0 or 7. If both days are given, neither
        beginning *, the command runs on either. Times are UTC,
-       as  date shows them. There may be 40 commands, of up to
+       as date shows them. There may be 40 commands, of up  to
        159 characters each.
 
-       What a command writes goes to the console unless it  is
-       redirected,  and  so  do cron's own messages. cron sees
-       within a minute that the table has changed; it  ignores
+       What  a command writes goes to the console unless it is
+       redirected, and so do cron's own  messages.  cron  sees
+       within  a minute that the table has changed; it ignores
        a table that does not belong to root or that others may
        write. When the clock is set by more than 5 minutes the
        times passed over are not made up.
@@ -4260,17 +4353,17 @@ SYNOPSIS
        ctermd [-f] (root)
 
 DESCRIPTION
-       Logins  from  other  nodes:  SET  HOST  PDPOS from VMS,
-       pnw-sethost PDPOS from PathNoWorks,  sethost  from  an‐
-       other   pdp11_os.   Start   it   after  dnetd:  modload
-       /lib/xu.mod && dnetd && netd && ctermd. It  listens  on
-       object  42  (CTERM), and gives each connection a pseudo
-       terminal with a login, as telnetd  does.  The  terminal
+       Logins from other  nodes:  SET  HOST  PDPOS  from  VMS,
+       pnw-sethost  PDPOS  from  PathNoWorks, sethost from an‐
+       other  pdp11_os.  Start   it   after   dnetd:   modload
+       /lib/xu.mod  &&  dnetd && netd && ctermd. It listens on
+       object 42 (CTERM), and gives each connection  a  pseudo
+       terminal  with  a  login, as telnetd does. The terminal
        sends what is typed a character at a time, and echo and
        line editing are done here, so it behaves as a terminal
-       attached  to  this system. Logging out returns the user
-       to the other node.  -f stays in the foreground. A  node
-       that  does  not  know  this one by name can use its ad‐
+       attached to this system. Logging out returns  the  user
+       to  the other node.  -f stays in the foreground. A node
+       that does not know this one by name  can  use  its  ad‐
        dress: SET HOST 63.152.
 
 PDP-11 OS                        December 2026                       CTERMD(8)
@@ -4282,12 +4375,12 @@ NAME
 
 DESCRIPTION
        Up  to  8  disks  can  be  mounted  at  once.  Devices:
-       /dev/rp0-/dev/rp7  (RP04/05/06;  rp0  only if it is not
-       the      root),      /dev/rl0-/dev/rl3       (RL01/02),
+       /dev/rp0-/dev/rp7 (RP04/05/06; rp0 only if  it  is  not
+       the       root),      /dev/rl0-/dev/rl3      (RL01/02),
        /dev/rk0-/dev/rk7   (RK05),   /dev/ra0-/dev/ra7   (MSCP
-       disks: UDA50, UD33, RQDX3 and the like).  /dev/root  is
+       disks:  UDA50,  UD33, RQDX3 and the like). /dev/root is
        the disk the system booted from. A disk divided by part
-       names   its  partitions  with  p1-p4  after  the  disk:
+       names  its  partitions  with  p1-p4  after  the   disk:
        /dev/rootp2, /dev/rl1p2.
 
 PDP-11 OS                        December 2026                        DISKS(8)
@@ -4301,11 +4394,11 @@ SYNOPSIS
        dnetd [-f] (root)
 
 DESCRIPTION
-       DECnet Phase IV, as an endnode. It gives the  card  the
+       DECnet  Phase  IV, as an endnode. It gives the card the
        address AA-00-04-00-xx-xx for this node, finds the des‐
-       ignated  router  from its hellos, notes every node that
-       says hello on the Ethernet, runs the logical links  for
-       every  program's DECnet sockets, and answers loop tests
+       ignated router from its hellos, notes every  node  that
+       says  hello on the Ethernet, runs the logical links for
+       every program's DECnet sockets, and answers loop  tests
        itself (MIRROR, object 25). It starts nmld. -f stays in
        the foreground.
 
@@ -4336,35 +4429,35 @@ SYNOPSIS
        fald [-f] [-d tracefile] [-g guest] (root)
 
 DESCRIPTION
-       The file access listener (FAL,  object  17),  so  other
-       nodes  can  reach  this  one's  files: DIRECTORY, TYPE,
-       COPY, DELETE and RENAME from VMS, the  pnw-dir/pnw-copy
-       tools  from  PathNoWorks,  and dndir, dncopy and `mount
-       'PDPOS::dir' from  another  pdp11_os.  Start  it  after
-       dnetd`.  A  connection must give an account, PDPOS"user
-       password"::, which is checked as login checks  it.  VMS
-       sends  both  in capitals, so the name is taken in lower
-       case and the password either as sent or in lower  case.
-       The  connection then runs as that user, from their home
-       directory, so their own permissions apply.  Without  an
-       account  it  is  refused, unless -g names an account to
+       The  file  access  listener  (FAL, object 17), so other
+       nodes can reach  this  one's  files:  DIRECTORY,  TYPE,
+       COPY,  DELETE and RENAME from VMS, the pnw-dir/pnw-copy
+       tools from PathNoWorks, and dndir,  dncopy  and  `mount
+       'PDPOS::dir'  from  another  pdp11_os.  Start  it after
+       dnetd`. A connection must give an  account,  PDPOS"user
+       password"::,  which  is checked as login checks it. VMS
+       sends both in capitals, so the name is taken  in  lower
+       case  and the password either as sent or in lower case.
+       The connection then runs as that user, from their  home
+       directory,  so  their own permissions apply. Without an
+       account it is refused, unless -g names  an  account  to
        use.
 
-       Names may be Unix  paths  (/tmp/a.txt,  or  notes/a.txt
-       from  home)  or VMS ones ([TMP]A.TXT;1 from /, [.NOTES]
-       from home). A device and  version  are  ignored,  names
-       match  in  any  case, and * and % are wildcards. A name
-       longer than 14 characters keeps its  extension  and  is
-       shortened  before  it,  as  dncopy does. VMS gets names
+       Names  may  be  Unix  paths (/tmp/a.txt, or notes/a.txt
+       from home) or VMS ones ([TMP]A.TXT;1 from  /,  [.NOTES]
+       from  home).  A  device  and version are ignored, names
+       match in any case, and * and % are  wildcards.  A  name
+       longer  than  14  characters keeps its extension and is
+       shortened before it, as dncopy  does.  VMS  gets  names
        back in its own form ([ETC], MOTD.;1, SUB.DIR;1), since
        it parses them. Text files go as a record a line. Other
-       files go as 512-byte records with the  exact  size,  so
-       they  come back byte for byte. Files that come from VMS
+       files  go  as  512-byte records with the exact size, so
+       they come back byte for byte. Files that come from  VMS
        are  made  into  Unix  ones:  variable-length  and  VFC
-       records  become  lines,  and  the  disk blocks VMS COPY
+       records become lines, and  the  disk  blocks  VMS  COPY
        sends to a node it takes for VMS are unpacked. VMS DIF‐
-       FERENCES finds a VFC text file and an  image  unchanged
-       after  a  round  trip.  -f  stays in the foreground and
+       FERENCES  finds  a VFC text file and an image unchanged
+       after a round trip. -f  stays  in  the  foreground  and
        traces; -d traces to a file.
 
               dndir 'PDPOS"guest guest"::/tmp/*'       # from another pdp11_os
@@ -4382,10 +4475,10 @@ SYNOPSIS
 
 DESCRIPTION
        Check a filesystem. Without options it only reports. -y
-       repairs it; -p repairs it only if it was not  unmounted
-       or  shut  down  cleanly.  The pack must not be mounted.
-       /dev/root can be checked while running but is  repaired
-       only  at  boot,  by init. Lost files go to /lost+found.
+       repairs  it; -p repairs it only if it was not unmounted
+       or shut down cleanly. The pack  must  not  be  mounted.
+       /dev/root  can be checked while running but is repaired
+       only at boot, by init. Lost files  go  to  /lost+found.
        Status 0 no problems left, 1 problems left, 2 could not
        check.
 
@@ -4400,23 +4493,23 @@ SYNOPSIS
        ftpd [-f] [-P low-high] [port] (root)
 
 DESCRIPTION
-       File transfer for users of this system, on port  21  by
+       File  transfer  for users of this system, on port 21 by
        default. Start it after netd. Callers log in with their
-       name  and  password,  start in their home directory and
-       have their own permissions there.  /etc/ftpusers  lists
-       the  names  that  are not let in, one a line; it starts
-       with root. A name with no password cannot be used.  FTP
-       sends  passwords  and  files  as  plain text, as telnet
+       name and password, start in their  home  directory  and
+       have  their own permissions there.  /etc/ftpusers lists
+       the names that are not let in, one a  line;  it  starts
+       with  root. A name with no password cannot be used. FTP
+       sends passwords and files  as  plain  text,  as  telnet
        does: keep it to a network you trust.
 
-       A data connection is made only to or from the  caller's
-       own  address.  If  ftpd is behind a firewall or NAT, -P
-       2100-2103 keeps the  ports  of  passive  ones  in  that
-       range,  to be let through too. Each caller takes two of
+       A  data connection is made only to or from the caller's
+       own address. If ftpd is behind a firewall  or  NAT,  -P
+       2100-2103  keeps  the  ports  of  passive  ones in that
+       range, to be let through too. Each caller takes two  of
        the system's 16 sockets while a file is moving; one who
-       says nothing for 15 minutes is cut off. A  name  longer
-       than  14 characters is refused, as the system would cut
-       it short and could replace  another  file;  on  an  ext
+       says  nothing  for 15 minutes is cut off. A name longer
+       than 14 characters is refused, as the system would  cut
+       it  short  and  could  replace  another file; on an ext
        mount, one of up to 255 is taken. -f stays in the fore‐
        ground and logs each command.
 
@@ -4431,8 +4524,8 @@ SYNOPSIS
        halt (root)
 
 DESCRIPTION
-       Stop  every  other  process,  flush  and mark the disks
-       clean, and halt the CPU.  In simh, then type quit.  Al‐
+       Stop every other process,  flush  and  mark  the  disks
+       clean,  and halt the CPU.  In simh, then type quit. Al‐
        ways halt before stopping the simulator.
 
 PDP-11 OS                        December 2026                         HALT(8)
@@ -4446,17 +4539,17 @@ SYNOPSIS
        httpd [-f] [-c config] [-p port] [-r root] (root)
 
 DESCRIPTION
-       A  web server: HTTP/1.0 GET and HEAD only. Start it af‐
-       ter netd. It serves the files under its document  root,
-       /www  by default, and /status, a page made for each re‐
-       quest that shows the system,  memory,  disks,  network,
-       logged-in  users and processes. That page reloads every
+       A web server: HTTP/1.0 GET and HEAD only. Start it  af‐
+       ter  netd. It serves the files under its document root,
+       /www by default, and /status, a page made for each  re‐
+       quest  that  shows  the system, memory, disks, network,
+       logged-in users and processes. That page reloads  every
        30 seconds.  /etc/httpd holds the settings, one a line:
-       port 80, root /www and user guest, the user whose  per‐
-       missions  it  reads files with once it has the port. -p
-       and -r override the first two; -c  names  another  set‐
+       port  80, root /www and user guest, the user whose per‐
+       missions it reads files with once it has the  port.  -p
+       and  -r  override  the first two; -c names another set‐
        tings file. A directory gives its index.html, or a list
-       of  its  files. No path may contain ... -f stays in the
+       of its files. No path may contain ... -f stays  in  the
        foreground and logs each request.  /www holds a welcome
        page and style.css, which the status page uses too.
 
@@ -4480,8 +4573,8 @@ SYNOPSIS
        ifconfig eth0 address [netmask m] [gw g] [dns d]      # (root)
 
 DESCRIPTION
-       Show or change the  interface,  through  netd.  Changes
-       last  until  netd stops; /etc/net holds the settings it
+       Show  or  change  the  interface, through netd. Changes
+       last until netd stops; /etc/net holds the  settings  it
        starts with.
 
 PDP-11 OS                        December 2026                     IFCONFIG(8)
@@ -4489,16 +4582,16 @@ PDP-11 OS                        December 2026                     IFCONFIG(8)
 INIT(8)                     System Manager's Manual                    INIT(8)
 
 NAME
-       init, getty, login -  process  control  initialization,
+       init,  getty,  login  - process control initialization,
        login
 
 DESCRIPTION
        /etc/init is process 1. It runs /etc/rc at boot, starts
-       /etc/getty  on each line in /etc/ttys whose hardware is
-       fitted, and starts it again when  the  user  logs  out.
-       getty  prints /etc/issue (\l becomes the line name) and
-       reads a name;  login  asks  for  the  password,  prints
-       /etc/motd,  sets  HOME, USER, SHELL, PATH and TERM, and
+       /etc/getty on each line in /etc/ttys whose hardware  is
+       fitted,  and  starts  it  again when the user logs out.
+       getty prints /etc/issue (\l becomes the line name)  and
+       reads  a  name;  login  asks  for  the password, prints
+       /etc/motd, sets HOME, USER, SHELL, PATH and  TERM,  and
        starts the shell. These are not run by hand.
 
 PDP-11 OS                        December 2026                         INIT(8)
@@ -4512,12 +4605,12 @@ SYNOPSIS
        mkfs [-f] device (root)
 
 DESCRIPTION
-       Make an empty filesystem on a pack. It refuses  a  pack
-       that  already has one unless given -f, which erases it.
-       On an MSCP disk (/dev/ra0-/dev/ra7) it fills the  whole
-       drive  as  one  filesystem, whatever its size; a write-
+       Make  an  empty filesystem on a pack. It refuses a pack
+       that already has one unless given -f, which erases  it.
+       On  an MSCP disk (/dev/ra0-/dev/ra7) it fills the whole
+       drive as one filesystem, whatever its  size;  a  write-
        protected or empty drive is refused ("write protected",
-       "drive not ready"). On a divided  disk  (see  part)  it
+       "drive  not  ready").  On  a divided disk (see part) it
        fills partition 1 only.
 
 PDP-11 OS                        December 2026                         MKFS(8)
@@ -4525,18 +4618,18 @@ PDP-11 OS                        December 2026                         MKFS(8)
 MODLOAD(8)                  System Manager's Manual                 MODLOAD(8)
 
 NAME
-       modload,  modunload,  lsmod  - load and unload a kernel
+       modload, modunload, lsmod - load and  unload  a  kernel
        module
 
 SYNOPSIS
        modload file (root), modunload (root), lsmod
 
 DESCRIPTION
-       Load a driver module into the  kernel,  remove  it,  or
-       show  the  loaded one with its size. There are two mod‐
+       Load  a  driver  module  into the kernel, remove it, or
+       show the loaded one with its size. There are  two  mod‐
        ules: /lib/xu.mod, for the DEUNA/DELUA Ethernet card of
-       Unibus machines, and /lib/xq.mod, for  the  DEQNA/DELQA
-       of  Q-bus machines. One module can be loaded at a time.
+       Unibus  machines,  and /lib/xq.mod, for the DEQNA/DELQA
+       of Q-bus machines. One module can be loaded at a  time.
        A module fits only the kernel it was built with.
 
 PDP-11 OS                        December 2026                      MODLOAD(8)
@@ -4555,28 +4648,28 @@ SYNOPSIS
        mount [-t] [-r] device[p1-4] directory # (root) an ext2, ext3 or ext4 filesystem
 
 DESCRIPTION
-       List what is mounted, or mount a disk on  a  directory,
+       List  what  is mounted, or mount a disk on a directory,
        given by its full path.
 
-       A  source  with  :: mounts a directory on another node,
-       through its file server  (FAL),  with  NODE"user  pass‐
-       word"::dir  where the node wants an account; see Remote
-       files. Every program then works on those  files  as  on
-       local  ones.  /lib/dnmount serves the mount until it is
+       A source with :: mounts a directory  on  another  node,
+       through  its  file  server  (FAL), with NODE"user pass‐
+       word"::dir where the node wants an account; see  Remote
+       files.  Every  program  then works on those files as on
+       local ones. /lib/dnmount serves the mount until  it  is
        unmounted:
 
-       •  A directory is listed when  it  is  looked  in,  and
+       •  A  directory  is  listed  when  it is looked in, and
           again after 30 seconds, to see what changed there.
 
-       •  A  file  is  fetched  whole when it is first read or
-          written. If it was written, it is  sent  back  whole
+       •  A file is fetched whole when it  is  first  read  or
+          written.  If  it  was written, it is sent back whole
           when the last program using it closes it.
 
-       •  Text  files (records) arrive as lines and go back as
-          records, as with dncopy. rm deletes on the node  and
+       •  Text files (records) arrive as lines and go back  as
+          records,  as with dncopy. rm deletes on the node and
           mv renames there.
 
-       •  Directories  cannot be made or removed. Names longer
+       •  Directories cannot be made or removed. Names  longer
           than 14 characters are shortened, keeping the exten‐
           sion, with ~2 and so on where two would be the same.
 
@@ -4587,112 +4680,112 @@ DESCRIPTION
                 edit /vax/login.com
 
        mount -a mounts each line of /etc/mounts: source direc‐
-       tory [NFS options], making the directory if it  is  not
+       tory  [NFS  options], making the directory if it is not
        there and leaving what is mounted already.  What cannot
-       be  mounted yet, because the network is still coming up
-       at boot, is tried again every 10 seconds for five  min‐
+       be mounted yet, because the network is still coming  up
+       at  boot, is tried again every 10 seconds for five min‐
        utes. config's Mounts page writes the file.
 
-       A  source host:/path mounts a directory another machine
+       A source host:/path mounts a directory another  machine
        exports  by  NFS  (version  3,  over  TCP),  served  by
        /lib/nfsmount until it is unmounted:
 
-       •  Reads  and writes go to the server as they come, and
-          a write is on its disk before  it  returns.  If  the
-          connection  is  lost, a call is sent again until the
-          server answers, for ten minutes;  the  mount  itself
-          fails  at once if the server does not answer. Direc‐
-          tories can be made and removed;  mv  links  and  un‐
+       •  Reads and writes go to the server as they come,  and
+          a  write  is  on  its disk before it returns. If the
+          connection is lost, a call is sent again  until  the
+          server  answers,  for  ten minutes; the mount itself
+          fails at once if the server does not answer.  Direc‐
+          tories  can  be  made  and removed; mv links and un‐
           links, or renames where the server cannot link.
 
-       •  A  directory  is  listed  when  it is looked in, and
-          again after 30  seconds.  Names  are  the  server's,
+       •  A directory is listed when  it  is  looked  in,  and
+          again  after  30  seconds.  Names  are the server's,
           whole, up to 255 characters, as on an ext mount (be‐
-          low).  Room  for them is shared: a directory of very
+          low). Room for them is shared: a directory  of  very
           many very long names may not all be shown at once.
 
-       •  Files belong to root here, with the permissions  the
-          server  gives, so other users may only read them; -o
-          owner=NAME gives  them  to  that  user  instead  (as
-          owner=bbs  for  a BBS file area). The server decides
+       •  Files  belong to root here, with the permissions the
+          server gives, so other users may only read them;  -o
+          owner=NAME  gives  them  to  that  user  instead (as
+          owner=bbs for a BBS file area). The  server  decides
           what may be done.
 
-       •  -o takes, separated by commas: uid=N,gid=N,  who  to
+       •  -o  takes,  separated by commas: uid=N,gid=N, who to
           be on the server (0 if not given, which servers usu‐
           ally take for nobody); port=N and mountport=N, where
           the server has no portmapper to say.
 
-       •  A  Linux  server  needs insecure in the export for a
-          client through NAT, as simh's is. -t writes what  is
+       •  A Linux server needs insecure in the  export  for  a
+          client  through NAT, as simh's is. -t writes what is
           done to /tmp/nfsmount.log.
 
                 mkdir /mnt/pub
                 mount -o uid=1000,gid=1000 192.168.10.151:/srv/pub /mnt/pub
 
-       A  device  holding  an  ext2,  ext3  or ext4 filesystem
-       (Linux's),  a  whole  pack  or  a  partition  such   as
+       A device holding  an  ext2,  ext3  or  ext4  filesystem
+       (Linux's),   a  whole  pack  or  a  partition  such  as
        /dev/rootp2, is served by /lib/extmount until it is un‐
-       mounted.  The kernel keeps only its own filesystem; the
+       mounted. The kernel keeps only its own filesystem;  the
        ext one is handled by that process, in its own memory:
 
-       •  ext2, ext3 and ext4  can  be  written:  files  made,
-          written,  truncated, linked and removed, directories
-          made and removed, modes, owners and times.  ext4  as
-          mke2fs   makes   it:  extents,  64-bit  descriptors,
+       •  ext2,  ext3  and  ext4  can  be written: files made,
+          written, truncated, linked and removed,  directories
+          made  and  removed, modes, owners and times. ext4 as
+          mke2fs  makes  it:  extents,   64-bit   descriptors,
           flex_bg,  and  metadata  checksums,  made  right  on
-          everything  written.  A  directory's  htree index is
+          everything written. A  directory's  htree  index  is
           dropped when a name is added (Linux reads it without
           one; e2fsck -D makes it again).
 
-       •  ext3's and ext4's journal is written, as Linux  does
-          with  data=ordered: a change to the metadata is kept
-          until it is committed, a second after the  last  re‐
-          quest  (or  sooner,  when the cache fills), into the
-          journal and only then where  it  belongs;  a  file's
+       •  ext3's  and ext4's journal is written, as Linux does
+          with data=ordered: a change to the metadata is  kept
+          until  it  is committed, a second after the last re‐
+          quest (or sooner, when the cache  fills),  into  the
+          journal  and  only  then  where it belongs; a file's
           data is written first. If the system stops (a crash,
-          or  halt without umount), the next mount replays the
-          journal, here or on Linux, and the filesystem is  as
-          it  was  at  the last commit, not half way through a
-          change. While mounted it is  marked  needs_recovery,
-          as  Linux  marks  it.  ext2  has  no  journal: while
-          mounted it is marked not clean, and umount marks  it
+          or halt without umount), the next mount replays  the
+          journal,  here or on Linux, and the filesystem is as
+          it was at the last commit, not half  way  through  a
+          change.  While  mounted it is marked needs_recovery,
+          as Linux  marks  it.  ext2  has  no  journal:  while
+          mounted  it is marked not clean, and umount marks it
           clean.
 
-       •  It  is mounted read-only, saying why, with -r (or -o
-          ro in /etc/mounts), on a write-protected  pack,  for
-          features  not  written  here (bigalloc, quotas, MMP,
+       •  It is mounted read-only, saying why, with -r (or  -o
+          ro  in  /etc/mounts), on a write-protected pack, for
+          features not written here  (bigalloc,  quotas,  MMP,
           inline data), for a journal that cannot be replayed,
-          and for a filesystem not unmounted cleanly  or  with
+          and  for  a filesystem not unmounted cleanly or with
           errors (e2fsck it on Linux first).
 
        •  Checksums are not checked when reading. Inline data,
-          encryption  and  meta_bg are refused, as is anything
+          encryption and meta_bg are refused, as  is  anything
           past 2^32 blocks.
 
        •  A filesystem whose system stopped without unmounting
-          it has transactions left in its  journal:  they  are
+          it  has  transactions  left in its journal: they are
           replayed at mount, as Linux does ("journal replayed,
-          3  blocks"), ext3 or ext4, its checksums kept right.
-          Then files left on the orphan  list  (removed  while
+          3 blocks"), ext3 or ext4, its checksums kept  right.
+          Then  files  left  on the orphan list (removed while
           open, or being cut short) are finished, where it can
-          be  written.  With  -r,  or  a write-protected pack,
-          nothing is replayed: it says so, and what was  writ‐
+          be written. With  -r,  or  a  write-protected  pack,
+          nothing  is replayed: it says so, and what was writ‐
           ten last may be missing.
 
-       •  Names  are  whole,  up  to 255 characters, for every
-          program  that  reads  directories  (ls,  find,   the
-          shell's  *  and  Tab, xfilemanager, ftpd, httpd, the
-          archivers). A path can  have  511  characters.  fald
-          leaves  out  names over 14 characters, and xfileman‐
+       •  Names are whole, up to  255  characters,  for  every
+          program   that  reads  directories  (ls,  find,  the
+          shell's * and Tab, xfilemanager,  ftpd,  httpd,  the
+          archivers).  A  path  can  have 511 characters. fald
+          leaves out names over 14 characters,  and  xfileman‐
           ager shows the first 13 of one, then >.
 
-       •  A symbolic link reads as a small file holding  where
+       •  A  symbolic link reads as a small file holding where
           it points. Devices, fifos and sockets are not shown,
-          and  none  can  be  made.  Set-user-ID  bits are not
-          shown. Creating a file where it  cannot  be  written
+          and none can  be  made.  Set-user-ID  bits  are  not
+          shown.  Creating  a  file where it cannot be written
           says "disk full".
 
-       •  Inode  numbers above 64511 get numbers of their own,
+       •  Inode numbers above 64511 get numbers of their  own,
           up to 1024 of them; make big filesystems with mke2fs
           -N to keep under that.
 
@@ -4713,13 +4806,13 @@ SYNOPSIS
        netd [-f] (root)
 
 DESCRIPTION
-       The TCP/IP stack (lwIP). It runs every program's  sock‐
-       ets,  and  answers  ping itself. It reads /etc/net: the
-       address (or dhcp), netmask, gateway  and  optionally  a
+       The  TCP/IP stack (lwIP). It runs every program's sock‐
+       ets, and answers ping itself. It  reads  /etc/net:  the
+       address  (or  dhcp),  netmask, gateway and optionally a
        DNS server, one to a line. -f stays in the foreground.
 
 NOTES
-       Load  the  card's  module first: modload /lib/xu.mod &&
+       Load the card's module first:  modload  /lib/xu.mod  &&
        netd && telnetd, as root or in /etc/rc.  On a Q-bus ma‐
        chine it is /lib/xq.mod.
 
@@ -4734,17 +4827,17 @@ SYNOPSIS
        nmld [-f] (root; dnetd starts it)
 
 DESCRIPTION
-       Network management (NML, object 19), read  only:  other
-       nodes  can ask this one what it is called. Phase IV has
-       no name broadcast. A node learns a name  from  its  own
+       Network  management  (NML, object 19), read only: other
+       nodes can ask this one what it is called. Phase IV  has
+       no  name  broadcast.  A node learns a name from its own
        node database, or by asking the node itself, as cppdec‐
-       net  does  for  its neighbours with node @neighbours in
-       its configuration. VMS asks with TELL 63.152  SHOW  EX‐
-       ECUTOR,  TELL  PDPOS SHOW KNOWN NODES or SHOW NODE, and
+       net does for its neighbours with  node  @neighbours  in
+       its  configuration.  VMS asks with TELL 63.152 SHOW EX‐
+       ECUTOR, TELL PDPOS SHOW KNOWN NODES or SHOW  NODE,  and
        PathNoWorks with pnw-ncp tell. It answers READ NODE for
-       the executor, for KNOWN, ACTIVE, ADJACENT and  SIGNIFI‐
-       CANT  NODES,  and for one node by address or name, from
-       /etc/decnet and /etc/dnnodes. Anything else is  an  un‐
+       the  executor, for KNOWN, ACTIVE, ADJACENT and SIGNIFI‐
+       CANT NODES, and for one node by address or  name,  from
+       /etc/decnet  and  /etc/dnnodes. Anything else is an un‐
        recognized function.
 
 PDP-11 OS                        December 2026                         NMLD(8)
@@ -4759,20 +4852,20 @@ SYNOPSIS
        part -n device MB                      # (root) divide a pack
 
 DESCRIPTION
-       List  or make a disk's partition table. -n makes parti‐
-       tion 1  the  first  MB  megabytes,  for  this  system's
-       filesystem  (and the boot block and kernel), and parti‐
-       tion 2 the rest, for an ext2, ext3 or  ext4  filesystem
-       made  elsewhere.  The table is the PC's (MBR), so Linux
+       List or make a disk's partition table. -n makes  parti‐
+       tion  1  the  first  MB  megabytes,  for  this system's
+       filesystem (and the boot block and kernel), and  parti‐
+       tion  2  the rest, for an ext2, ext3 or ext4 filesystem
+       made elsewhere. The table is the PC's (MBR),  so  Linux
        sees the partitions too. The pack must be unused, and a
        filesystem on it must already fit in MB megabytes.
 
-       The root disk is divided before it boots, on the  host:
+       The  root disk is divided before it boots, on the host:
        make part (or make part MB=20 EXT=dir, which also fills
-       partition  2  with  an ext3 copy of dir; EXTFS=ext4 for
-       ext4) runs tools/part.py on run/disk.img. It  cuts  the
+       partition 2 with an ext3 copy of  dir;  EXTFS=ext4  for
+       ext4)  runs  tools/part.py on run/disk.img. It cuts the
        filesystem down to partition 1, which needs every block
-       in  use  to lie inside it. make upgrade keeps the table
+       in use to lie inside it. make upgrade keeps  the  table
        and partition 2 as they are.
 
 PDP-11 OS                        December 2026                         PART(8)
@@ -4801,18 +4894,18 @@ SYNOPSIS
        resizefs [-p] device (root)
 
 DESCRIPTION
-       Grow a filesystem to fill its disk. It works only on  a
-       new  filesystem made with room to grow: the MSCP image,
-       or mkfs on /dev/ra0-/dev/ra7, which keep a  reserve  in
-       the  bitmap (enough for 8 GB) and 49152 inodes. Others,
-       and a filesystem that already fills its disk, are  left
-       alone.  The  disk must be unused: an unmounted pack, or
+       Grow  a filesystem to fill its disk. It works only on a
+       new filesystem made with room to grow: the MSCP  image,
+       or  mkfs  on /dev/ra0-/dev/ra7, which keep a reserve in
+       the bitmap (enough for 8 GB) and 49152 inodes.  Others,
+       and  a filesystem that already fills its disk, are left
+       alone. The disk must be unused: an unmounted  pack,  or
        the root at boot, when only init and resizefs run. init
-       runs resizefs -p /dev/root at every boot, so  the  MSCP
-       image  grows  to fit its drive the first time it starts
-       (a Sabre 850 is twice an RA81); -p says nothing  unless
-       it  grows  something. Nothing moves, so it takes a sec‐
-       ond. It cannot shrink a filesystem or add inodes. On  a
+       runs  resizefs  -p /dev/root at every boot, so the MSCP
+       image grows to fit its drive the first time  it  starts
+       (a  Sabre 850 is twice an RA81); -p says nothing unless
+       it grows something. Nothing moves, so it takes  a  sec‐
+       ond.  It cannot shrink a filesystem or add inodes. On a
        divided disk it grows only to the end of partition 1.
 
 PDP-11 OS                        December 2026                     RESIZEFS(8)
@@ -4826,14 +4919,14 @@ SYNOPSIS
        telnetd [-f] [-b] [-u user] [-l program] [port] (root)
 
 DESCRIPTION
-       Telnet  logins,  on port 23 by default. Each connection
+       Telnet logins, on port 23 by default.  Each  connection
        gets a free pseudo-terminal (ttyp0 and up) and a login.
-       Logging out closes the connection; losing  the  connec‐
+       Logging  out  closes the connection; losing the connec‐
        tion hangs up the session.
 
-       -l  runs a program on each terminal in place of the lo‐
+       -l runs a program on each terminal in place of the  lo‐
        gin, and -u runs it as that user.  -b offers the client
-       binary transmission both  ways,  which  file  transfers
+       binary  transmission  both  ways,  which file transfers
        need. The BBS uses all three.
 
 PDP-11 OS                        December 2026                      TELNETD(8)
@@ -4848,55 +4941,55 @@ SYNOPSIS
        tu58d [ -nt ] -f image0 [ image1 ]
 
 DESCRIPTION
-       Tu58d  serves  the  drives  /dev/tu0  and /dev/tu1 (see
-       tu(4)).  It reads each transfer the kernel  wants  from
-       /dev/tuctl  and  does  it  on the drive, using RSP, the
-       TU58's serial protocol, over line (default  /dev/ttyS3,
-       a  KL11),  and gives the kernel the answer.  A transfer
-       that fails, or whose  packets  are  damaged,  is  tried
-       three  times, the drive being initialised between them,
-       before it is reported.  Unit 0 and unit 1 of the  drive
+       Tu58d serves the  drives  /dev/tu0  and  /dev/tu1  (see
+       tu(4)).   It  reads each transfer the kernel wants from
+       /dev/tuctl and does it on the  drive,  using  RSP,  the
+       TU58's  serial protocol, over line (default /dev/ttyS3,
+       a KL11), and gives the kernel the answer.   A  transfer
+       that  fails,  or  whose  packets  are damaged, is tried
+       three times, the drive being initialised between  them,
+       before  it is reported.  Unit 0 and unit 1 of the drive
        are tu0 and tu1.
 
    Line speed
-       -b  (default 38400) does not set the speed of the line.
-       The speed is set by the TU58's own switch  and  by  the
-       interface:  the  jumpers  or  switches  of  a KL11/DL11
-       board, or the simulator.  The KL11 has no speed  regis‐
+       -b (default 38400) does not set the speed of the  line.
+       The  speed  is  set by the TU58's own switch and by the
+       interface: the  jumpers  or  switches  of  a  KL11/DL11
+       board,  or the simulator.  The KL11 has no speed regis‐
        ter, so the kernel cannot set it, and a DZ11, which has
-       one,  is  not programmed by the kernel and reaches only
+       one, is not programmed by the kernel and  reaches  only
        19200 baud, too slow for a TU58 at its usual 38400.  -b
        only tells tu58d what the speed is, so that it can work
-       out how long to wait for the  drive  to  answer  before
-       trying  again.   Give  it the real speed: too low makes
-       the waits needlessly long, too high  may  make  a  slow
+       out  how  long  to  wait for the drive to answer before
+       trying again.  Give it the real speed:  too  low  makes
+       the  waits  needlessly  long,  too high may make a slow
        line time out too soon.
 
        Under simh the KL11 receives only about 60 characters a
-       second,  which is too slow for the drive's replies; use
+       second, which is too slow for the drive's replies;  use
        a DZ11 line, for example -l /dev/tty7, for testing.
 
-       With -f the  cartridges  are  image  files,  of  262144
-       bytes,  instead of a drive, which is useful for testing
-       and makes /dev/tu0 an ordinary disk in a file; no  line
+       With  -f  the  cartridges  are  image  files, of 262144
+       bytes, instead of a drive, which is useful for  testing
+       and  makes /dev/tu0 an ordinary disk in a file; no line
        is used.
 
-       Tu58d  goes  into the background unless -n is given; -t
-       prints each packet and result on  the  standard  error.
+       Tu58d goes into the background unless -n is  given;  -t
+       prints  each  packet  and result on the standard error.
        Only the super-user can run it.
 
    Setting it up
-       Nothing  starts  tu58d  for you.  /etc/ttys lists ttyS3
-       (and every other line) by default, so  init(8)  runs  a
-       getty(8)  on  it, which would read the drive's replies.
-       Take the line out of /etc/ttys, and  start  tu58d  from
+       Nothing starts tu58d for you.   /etc/ttys  lists  ttyS3
+       (and  every  other  line) by default, so init(8) runs a
+       getty(8) on it, which would read the  drive's  replies.
+       Take  the  line  out of /etc/ttys, and start tu58d from
        /etc/rc, which init runs before it starts the gettys:
 
             tu58d &
 
-       Nothing  restarts tu58d if it dies: transfers then fail
-       until it is started again.  The  drive  is  initialised
-       when  tu58d  starts, and again after a failed transfer;
+       Nothing restarts tu58d if it dies: transfers then  fail
+       until  it  is  started again.  The drive is initialised
+       when tu58d starts, and again after a  failed  transfer;
        an unanswered initialisation is reported at the start.
 
 FILES
@@ -4906,14 +4999,14 @@ SEE ALSO
        tu(4), mount(8), mkfs(8), tty(4)
 
 DIAGNOSTICS
-       tu58d: the drive does not answer on line is printed  if
-       the  drive does not reply to initialisation; it will be
+       tu58d:  the drive does not answer on line is printed if
+       the drive does not reply to initialisation; it will  be
        tried again with each transfer.
 
 BUGS
-       The break that a TU58 expects  to  start  with  is  not
+       The  break  that  a  TU58  expects to start with is not
        sent, only the two initialisation characters.  The line
-       is  not  checked  to be a free one.  Only a cartridge's
+       is not checked to be a free one.   Only  a  cartridge's
        blocks, not its seek or bad block table, are used.
 
 
@@ -4928,7 +5021,7 @@ SYNOPSIS
        umount device, umount directory, umount NODE::dir, umount host:/path (root)
 
 DESCRIPTION
-       Unmount a disk. Always do this before removing  a  pack
+       Unmount  a  disk. Always do this before removing a pack
        or stopping the simulator.
 
 PDP-11 OS                        December 2026                       UMOUNT(8)
@@ -4997,9 +5090,18 @@ NAME
        ctime(3)   (see time)
        cut(1)
        date(1)
+       dbm_close(3)   (see dbm_open)
+       dbm_delete(3)   (see dbm_open)
+       dbm_fetch(3)   (see dbm_open)
+       dbm_firstkey(3)   (see dbm_open)
+       dbm_nextkey(3)   (see dbm_open)
+       dbm_open(3)
+       dbm_store(3)   (see dbm_open)
+       dbminit(3)   (see dbm_open)
        dd(1)
        decnet(1)
        decnet(5)   (see passwd)
+       delete(3)   (see dbm_open)
        df(1)
        disks(8)
        dncopy(1)
@@ -5028,8 +5130,10 @@ NAME
        fcntl(2)
        fdgetline(3)   (see fdprintf)
        fdprintf(3)
+       fetch(3)   (see dbm_open)
        fgets(3)   (see stdio)
        find(1)
+       firstkey(3)   (see dbm_open)
        fopen(3)   (see stdio)
        fork(2)
        fputs(3)   (see stdio)
@@ -5128,6 +5232,7 @@ NAME
        ncp(1)
        net(5)   (see passwd)
        netd(8)
+       nextkey(3)   (see dbm_open)
        nice(1)
        nice(2)
        nmld(8)
@@ -5197,6 +5302,7 @@ NAME
        stat(2)
        stdio(3)
        stime(2)   (see ktime)
+       store(3)   (see dbm_open)
        strcat(3)   (see strcpy)
        strchr(3)   (see strcpy)
        strcmp(3)   (see strcpy)
