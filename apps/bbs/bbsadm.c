@@ -20,6 +20,8 @@ static const char *const help[NPAGE] = {
 	"Enter change",
 	"",
 };
+static int inarea = -1;			/* the files page shows this area's files */
+static struct farea fa;
 static int page, sel, top, count;
 static int idx[512];			/* the record behind each row */
 static char note[80];
@@ -33,24 +35,121 @@ static void status(const char *fmt, ...)
 	va_end(a);
 }
 
-#define TOP 4				/* first row of the list */
-#define NROW (rows - 7)
+#define W 79				/* columns used: the last is left alone */
+#define TOP 5				/* first row of the list */
+#define NROW (rows - 8)
+
+/* CP437 line characters come out right on whatever the terminal has. */
+static const char *pagetitle(void)
+{
+	return inarea >= 0 ? "Files" : pname[page];
+}
+
+static void bar(int ch, int n)
+{
+	char b[2] = {ch, 0};
+	while (n-- > 0)
+		pcline(b);
+}
+static void rule(int r)
+{
+	at(r, 1);
+	out("\033[0;36m");
+	bar(0304, W);
+	out("\033[0m");
+}
+
+static int waiting;			/* uploads that wait for the sysop */
+
+/* The top line: the BBS, and how it is doing. */
+static void header(void)
+{
+	struct node d;
+	char l[70], r[50], t[8];
+	time_t now = time(0);
+	int i, on = 0, pad;
+
+	for (i = 0; i < MAXNODE; i++)
+		on += nodeget(i, &d);
+	strftime(t, sizeof t, "%H:%M", gmtime(&now));
+	snprintf(l, sizeof l, "%s%s%s", cfg.name, inarea >= 0 ? "  files in " : "  sysop", inarea >= 0 ? fa.name : "");
+	snprintf(r, sizeof r, "%d on  %d waiting  %ldK free  %s", on, waiting, diskfree(BBSDIR), t);
+	pad = W - 2 - (int)strlen(l) - (int)strlen(r);
+	at(1, 1);
+	out("\033[0;1;37;44m %s%*s\033[%sm%s\033[37m \033[K\033[0m", l, pad > 0 ? pad : 1, "", waiting ? "33" : "37", r);
+}
+
+/* What the tab bar says, and what each page's keys are. */
+static void tabs(void)
+{
+	int i;
+	at(2, 1);
+	for (i = 0; i < NPAGE; i++)
+		if (i == page)
+			out("\033[0;1;30;46m[%s]\033[0m ", pname[i]);
+		else
+			out("\033[0;36m%d\033[0;37m%s \033[0m", i + 1, pname[i]);
+	out("\033[K");
+}
 
 static void bottom(void)
 {
+	const char *bad[] = {"No ", "No:", "It could not", "could not", "cannot", "failed", "There can be", "must start"};
+	int i, red = 0;
 	at(rows - 2, 1);
-	out("\033[K%s", note);
+	for (i = 0; i < (int)(sizeof bad / sizeof bad[0]); i++)
+		red |= strstr(note, bad[i]) != 0;
+	out("\033[0;%sm %s\033[K\033[0m", red ? "1;31" : "1;32", note);
 }
 
-/* ---- asking on the bottom lines ---- */
+/* ---- asking, in a box in the middle ---- */
+
+static char dmsg[40];			/* in place of the hint, once */
+
+static void box(const char *title, int w, int r0, int c0)
+{
+	int i;
+	out("\033[0;1;36m");
+	at(r0, c0);
+	pcline("\332\304");
+	out("\033[1;33m %s ", title);
+	out("\033[1;36m");
+	bar(0304, w - 5 - (int)strlen(title));
+	pcline("\277");
+	for (i = 1; i < 4; i++) {
+		at(r0 + i, c0);
+		pcline("\263");
+		out("%*s", w - 2, "");
+		pcline("\263");
+	}
+	at(r0 + 4, c0);
+	pcline("\300");
+	bar(0304, w - 2);
+	pcline("\331");
+	out("\033[0m");
+	at(r0 + 3, c0 + 2);
+	if (dmsg[0])
+		out("\033[1;31m%s\033[0m", dmsg);
+	else
+		out("\033[0;36mEnter accepts   ^U clears\033[0m");
+	dmsg[0] = 0;
+}
+
+static int boxw(int need)
+{
+	return need < 44 ? 44 : need > W - 1 ? W - 1 : need;
+}
 
 static int field(const char *label, char *v, int max)	/* 1 if changed */
 {
-	char b[90], old[90], pr[50];
+	char b[90], old[90], pr[60];
+	int w = boxw(strlen(label) + max + 6), r0 = rows / 2 - 2, c0 = (W + 1 - w) / 2 + 1;
 	strcpy(b, v);
 	strcpy(old, v);
-	sprintf(pr, "\r\033[K|14%s:|07 ", label);
-	at(rows - 2, 1);
+	max = max > w - (int)strlen(label) - 5 ? w - (int)strlen(label) - 5 : max;
+	box(pagetitle(), w, r0, c0);
+	sprintf(pr, "|14%s:|07 ", label);
+	at(r0 + 2, c0 + 2);
 	ask(pr, b, max, A_KEEP);
 	clean(b);
 	strcpy(v, b);
@@ -66,20 +165,18 @@ static long numfield(const char *label, long v, long lo, long hi)
 		n = atol(b);
 		if (b[0] >= '0' && b[0] <= '9' && n >= lo && n <= hi)
 			return n;
-		at(rows - 1, 1);
-		out("\033[K%ld to %ld", lo, hi);
+		sprintf(dmsg, "%ld to %ld", lo, hi);
 	}
 }
 static int sure(const char *q)
 {
-	at(rows - 2, 1);
-	out("\033[K");
+	int w = boxw(strlen(q) + 14), r0 = rows / 2 - 2, c0 = (W + 1 - w) / 2 + 1;
+	box("Are you sure?", w, r0, c0);
+	at(r0 + 2, c0 + 2);
 	return yes(q, 0);
 }
 
 /* ---- the files page can show an area's files instead ---- */
-static int inarea = -1;
-static struct farea fa;
 static char *fdat(int a)
 {
 	static char p[16];
@@ -190,7 +287,7 @@ static const char *heading(void)
 static void drawrow(int r)
 {
 	char b[24], l[140];
-	int i = idx[r], n;
+	int i = idx[r], n, tc = 0;
 	struct node d;
 	static struct user x;
 	struct area a;
@@ -245,8 +342,15 @@ static void drawrow(int r)
 		}
 		break;
 	}
+	if (l[0])			/* what the row's colour says */
+		switch (page) {
+		case P_NODES: tc = d.flags & N_KICK ? 31 : strstr(d.what, "hat") ? 32 : 0; break;
+		case P_USERS: tc = x.flags & U_LOCK || shut(&x) ? 31 : x.level >= SYSOP ? 33 : 0; break;
+		case P_FILES: tc = inarea >= 0 ? (e.flags & F_NEW ? 33 : 0) : pending(i) ? 33 : 0; break;
+		case P_TEXT: tc = strstr(l, "your own") ? 32 : 0; break;
+		}
 	at(TOP + r - top, 1);
-	out("%s %-.77s\033[K%s", r == sel ? "\033[7m>" : " ", l, r == sel ? "\033[0m" : "");
+	out("\033[%s;%dm%s %-.77s\033[K\033[0m", r == sel ? "7" : "0", tc ? tc : 37, r == sel ? ">" : " ", l);
 }
 
 static void logpage(void)
@@ -283,12 +387,14 @@ static void logpage(void)
 			rdline(&r, l, sizeof l);
 		for (i = 0; i < NROW - 2 && rdline(&r, l, sizeof l) >= 0; i++) {
 			at(TOP + i, 1);
-			out(" %.77s\033[K", l);
+			out("\033[0;%sm %.77s\033[K\033[0m", strstr(l, "wrong") || strstr(l, "closed") ? "1;31" :
+			    strstr(l, "sysop:") ? "33" : strstr(l, "new caller") ? "1;32" :
+			    strstr(l, "loaded ") ? "36" : "37", l);
 		}
 		rdclose(&r);
 	}
 	at(TOP + NROW - 1, 1);
-	out(" |15Today:|07 %d calls, %d new callers, %d uploads, %d downloads\033[K", calls, new, ups, downs);
+	out(" |15Today:|07 |11%d|07 calls, |10%d|07 new callers, |11%d|07 uploads, |11%d|07 downloads\033[K", calls, new, ups, downs);
 }
 
 static void drawrows(void)
@@ -312,20 +418,29 @@ static void drawrows(void)
 static void draw(void)
 {
 	int i;
-	clear();
-	out("|15%s|07  ", cfg.name);
-	if (inarea >= 0)
-		out("files in %s", fa.name);
-	at(2, 1);
-	for (i = 0; i < NPAGE; i++)
-		out(i == page ? "\033[1m[%s]\033[0m " : "%s ", pname[i]);
+	waiting = 0;
+	for (i = 0; i < MAXFAREA; i++) {
+		struct farea x;
+		if (rget("fareas.dat", i, &x, sizeof x) && x.used)
+			waiting += pending(i);
+	}
+	header();
+	tabs();
 	at(3, 1);
-	out("  |11%s|07", heading());
-	at(rows, 1);
-	out("|03%s%s  Q quit|07", inarea >= 0 ? "Enter describe  Y approve  D delete  S scan the directory  Esc back" : help[page],
-	    inarea >= 0 ? "" : "  Tab page");
+	out("\033[0;1;36m  %s\033[K\033[0m", heading());
+	rule(4);
 	drawrows();
+	rule(rows - 3);
+	if (page != P_LOG && count > NROW) {
+		at(rows - 3, W - 10);
+		out("\033[0;36m %d/%d \033[0m", sel + 1, count);
+	}
 	bottom();
+	at(rows - 1, 1);
+	out("\033[K");
+	at(rows, 1);
+	out("\033[0;30;46m %s%s  Q quit\033[K\033[0m", inarea >= 0 ?
+	    "Enter describe  Y approve  D delete  S scan the directory  Esc back" : help[page], inarea >= 0 ? "" : "  Tab page");
 }
 
 /* ---- what the keys do ---- */
@@ -1133,6 +1248,7 @@ int main(int argc, char **argv)
 			else
 				for (old = top; old < count && old < top + NROW; old++)
 					drawrow(old);
+			header();
 			bottom();
 			continue;
 		}

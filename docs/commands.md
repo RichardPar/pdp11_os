@@ -883,8 +883,17 @@ file, up to 8 lines. `Enter` on a file puts your own words in its place; to have
 
 Neither file is listed itself, and callers cannot upload them.
 
-In the texts `|00` to `|15` set the colour, and `@BBS@`, `@SYSOP@`, `@USER@`, `@NODE@`, `@DATE@` and
-`@LEFT@` are filled in.
+In the texts `|00` to `|15` set the colour. These codes are filled in, in the texts and in the pictures:
+
+| Code | Is |
+|---|---|
+| `@BBS@`, `@SYSOP@` | the BBS's name, and its sysop |
+| `@USER@`, `@LEVEL@` | the caller's name and level (`caller` and `0` before they have logged in) |
+| `@CALLS@`, `@POSTS@`, `@UPS@`, `@DOWNS@`, `@LAST@` | the caller's calls, messages, uploads, downloads, and last call |
+| `@NODE@`, `@ONLINE@`, `@USERS@` | this node's number, callers on now, callers on the BBS |
+| `@DATE@`, `@TIME@`, `@LEFT@` | now, the time of day, and the minutes the caller has left |
+
+`@USER:20@` is cut or padded to 20 characters, so that a picture's frame stays square.
 
 Terminals that know ANSI also get **pictures**, in colour: the welcome, the goodbye and a heading for
 each menu. To put in your own, save one from any ANSI editor as `/bbs/text/welcome.ans`, or `main`,
