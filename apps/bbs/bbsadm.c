@@ -39,23 +39,21 @@ static void status(const char *fmt, ...)
 #define TOP 5				/* first row of the list */
 #define NROW (rows - 8)
 
-/* CP437 line characters come out right on whatever the terminal has. */
+/* Plain ASCII: some links lose the eighth bit, and line characters with it. */
 static const char *pagetitle(void)
 {
 	return inarea >= 0 ? "Files" : pname[page];
 }
 
-static void bar(int ch, int n)
+static void bar(int n)
 {
-	char b[2] = {ch, 0};
-	while (n-- > 0)
-		pcline(b);
+	out("%.*s", n > 0 ? n : 0, "------------------------------------------------------------------------------------");
 }
 static void rule(int r)
 {
 	at(r, 1);
 	out("\033[0;36m");
-	bar(0304, W);
+	bar(W);
 	out("\033[0m");
 }
 
@@ -111,21 +109,21 @@ static void box(const char *title, int w, int r0, int c0)
 	int i;
 	out("\033[0;1;36m");
 	at(r0, c0);
-	pcline("\332\304");
+	out("+-");
 	out("\033[1;33m %s ", title);
 	out("\033[1;36m");
-	bar(0304, w - 5 - (int)strlen(title));
-	pcline("\277");
+	bar(w - 5 - (int)strlen(title));
+	out("+");
 	for (i = 1; i < 4; i++) {
 		at(r0 + i, c0);
-		pcline("\263");
+		out("|");
 		out("%*s", w - 2, "");
-		pcline("\263");
+		out("|");
 	}
 	at(r0 + 4, c0);
-	pcline("\300");
-	bar(0304, w - 2);
-	pcline("\331");
+	out("+");
+	bar(w - 2);
+	out("+");
 	out("\033[0m");
 	at(r0 + 3, c0 + 2);
 	if (dmsg[0])
