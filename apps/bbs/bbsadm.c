@@ -39,21 +39,29 @@ static void status(const char *fmt, ...)
 #define TOP 5				/* first row of the list */
 #define NROW (rows - 8)
 
-/* Plain ASCII: some links lose the eighth bit, and line characters with it. */
 static const char *pagetitle(void)
 {
 	return inarea >= 0 ? "Files" : pname[page];
 }
 
-static void bar(int n)
+/* n of the line character h (a string: LH or DH), in the terminal's own
+ * characters: out() turns them into + - | where it has none. */
+static void bar(int n, const char *h)
 {
-	out("%.*s", n > 0 ? n : 0, "------------------------------------------------------------------------------------");
+	char f[80];
+	int i;
+	if (n > (int)sizeof f - 1)
+		n = sizeof f - 1;
+	for (i = 0; i < n; i++)
+		f[i] = *h;
+	f[i > 0 ? i : 0] = 0;
+	out(f);
 }
 static void rule(int r)
 {
 	at(r, 1);
 	out("\033[0;36m");
-	bar(W);
+	bar(W, LH);
 	out("\033[0m");
 }
 
@@ -109,21 +117,21 @@ static void box(const char *title, int w, int r0, int c0)
 	int i;
 	out("\033[0;1;36m");
 	at(r0, c0);
-	out("+-");
+	out(DTL DH);
 	out("\033[1;33m %s ", title);
 	out("\033[1;36m");
-	bar(w - 5 - (int)strlen(title));
-	out("+");
+	bar(w - 5 - (int)strlen(title), DH);
+	out(DTR);
 	for (i = 1; i < 4; i++) {
 		at(r0 + i, c0);
-		out("|");
+		out(DV);
 		out("%*s", w - 2, "");
-		out("|");
+		out(DV);
 	}
 	at(r0 + 4, c0);
-	out("+");
-	bar(w - 2);
-	out("+");
+	out(DBL);
+	bar(w - 2, DH);
+	out(DBR);
 	out("\033[0m");
 	at(r0 + 3, c0 + 2);
 	if (dmsg[0])

@@ -1,11 +1,14 @@
 
-|11---- Files ----|07
+|11ÄÄÄÄ |15Files|11 ÄÄÄÄ|07
 @PICTURE@
 
-  |15L|07  List the files       |15D|07  Download
-  |15V|07  View a text file     |15U|07  Upload
-  |15A|07  Change area          |15Q|07  Back to the main menu
+  |11ÚÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄ¿
+  |11³|17|14 Files                                                 |16|11³
+  |11ÃÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄ´
+  |11³ |17|15 L |16|07 List the files         |17|15 D |16|07 Download               |11³|07
+  |11³ |17|15 V |16|07 View a text file       |17|15 U |16|07 Upload                 |11³|07
+  |11³ |17|15 A |16|07 Change area            |17|15 Q |16|07 Back to the main menu  |11³|07
+  |11ÀÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÙ|07
 
   Downloads and uploads need a terminal program with Zmodem, Xmodem or Ymodem.
   DECnet's SET HOST has neither: view text files there.
-

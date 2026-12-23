@@ -161,6 +161,22 @@ long diskfree(const char *path);	/* KB */
 #define K_NONE 0x1ff			/* the time given has passed */
 extern int color, rows, nlines;
 void pcline(const char *s);		/* print it, in the PC's characters */
+/* The PC's line drawing, for out()'s format and the text files: what the
+ * terminal has instead (or + - | on one with no such characters) goes out. */
+#define LH "\304"		/* single: horizontal, vertical, corners, tees */
+#define LV "\263"
+#define LTL "\332"
+#define LTR "\277"
+#define LBL "\300"
+#define LBR "\331"
+#define LLT "\303"
+#define LRT "\264"
+#define DH "\315"		/* double */
+#define DV "\272"
+#define DTL "\311"
+#define DTR "\273"
+#define DBL "\310"
+#define DBR "\274"
 extern volatile int gone;		/* hung up, or told to go */
 extern void (*ontick)(void);		/* each second spent waiting for a key */
 extern void (*onbye)(void);		/* clean up before leaving */

@@ -1,14 +1,17 @@
 
-|11---- |15@BBS@|11 ----
+|11ÄÄÄÄ |15@BBS@|11 ÄÄÄÄ|07
 @PICTURE@
 
 |07Node @NODE@, time left: @LEFT@
 
-  |15M|07  Message areas        |15W|07  Who is on
-  |15E|07  Private mail         |15P|07  Page another node
-  |15F|07  Files                |15C|07  Chat room
-  |15D|07  Doors: games         |15U|07  Callers of this BBS
-  |15B|07  Bulletins            |15Y|07  Your settings
-  |15S|07  Manage the BBS (sysop only)
-  |15G|07  Goodbye
-
+  |11ÚÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄ¿
+  |11³|17|14 Main menu                                             |16|11³
+  |11ÃÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄ´
+  |11³ |17|15 M |16|07 Message areas          |17|15 W |16|07 Who is on              |11³|07
+  |11³ |17|15 E |16|07 Private mail           |17|15 P |16|07 Page another node      |11³|07
+  |11³ |17|15 F |16|07 Files                  |17|15 C |16|07 Chat room              |11³|07
+  |11³ |17|15 D |16|07 Doors: games           |17|15 U |16|07 Callers of this BBS    |11³|07
+  |11³ |17|15 B |16|07 Bulletins              |17|15 Y |16|07 Your settings          |11³|07
+  |11³ |17|15 S |16|07 Manage the BBS (sysop only)                       |11³|07
+  |11³ |17|15 G |16|07 Goodbye                                           |11³|07
+  |11ÀÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÙ|07

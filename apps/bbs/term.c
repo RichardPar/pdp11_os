@@ -18,7 +18,8 @@ char *inprompt, *inbuf;
 u32 lastkey;
 static int saved = -1, hide;
 
-static enum { CS_ASCII, CS_437, CS_UTF8 } cs;	/* the terminal's characters */
+static enum { CS_ASCII, CS_437, CS_UTF8, CS_ACS } cs;	/* the terminal's characters; ACS: 7 bits, with
+							 * DEC's line drawing (ESC ( 0) */
 static int pics;			/* it can show pictures */
 static int col, dec, dec22;		/* from its answers: see csi() */
 
@@ -166,11 +167,13 @@ void detect(void)
 {
 	color = 0;
 	if (question("\r\n\033[99;99H\033[6n", 'R', 2000L)) {
+		/* A half block is one column if UTF-8 is understood, or if the link
+		 * drops the eighth bit (it leaves "b"): é settles it, one column or two. */
 		if (question("\r\342\226\200\033[6n", 'R', 2000L) && col == 2)
-			cs = CS_UTF8;
+			cs = question("\r\303\251\033[6n", 'R', 2000L) && col == 2 ? CS_UTF8 : CS_ACS;
 		else
-			cs = question("\033[c", 'c', 1000L) && dec ? CS_ASCII : CS_437;
-		pics = cs != CS_ASCII || dec22;
+			cs = question("\033[c", 'c', 1000L) && dec ? CS_ACS : CS_437;
+		pics = (cs != CS_ASCII && cs != CS_ACS) || dec22;
 	}
 	printf(color ? "\033[2J\033[H" : "\r                    \r");
 }
@@ -235,23 +238,65 @@ static void put(const char *s)
 	}
 }
 
-/* |nn in s to the terminal's colours, or to nothing. */
+static int pcmap(int c, char *d);
+
+/* The PC's line drawing in DEC's: one letter in the graphics set, or 0.
+ * Single and double lines look the same there. */
+static int acs(int c)
+{
+	static const char t[] = "aaaxuuukkuxkjjjkmvwtqnttmlvwtqnvvwwmmllnnjla    ";	/* from 0260 to 0337: a space, none */
+	if (c < 0260 || c > 0337)
+		return 0;
+	c = t[c - 0260];
+	return c == ' ' ? 0 : c;
+}
+
+/* |nn in s to the terminal's colours, or to nothing: 00-15 the colour of the
+ * letters, 16-23 of the ground.  A character from 0200 up is the PC's (line
+ * drawing, blocks): the terminal's own for it. */
 static void codes(char *d, const char *s, int max)
 {
 	static const char ansi[] = "04261537";
-	int c;
+	int c, g, inacs = 0;
 	while (*s && max > 12) {
-		if (*s == '|' && s[1] >= '0' && s[1] <= '1' && s[2] >= '0' && s[2] <= '9' &&
-		    (c = (s[1] - '0') * 10 + s[2] - '0') < 16) {
+		g = cs == CS_ACS && color && (u8)*s >= 0260 ? acs((u8)*s) : 0;
+		if (inacs && !g) {
+			memcpy(d, "\033(B", 3);
+			d += 3, max -= 3;
+			inacs = 0;
+		}
+		if (g) {
+			if (!inacs) {
+				memcpy(d, "\033(0", 3);
+				d += 3, max -= 3;
+				inacs = 1;
+			}
+			*d++ = g;
+			max--;
+			s++;
+			continue;
+		}
+		if (*s == '|' && s[1] >= '0' && s[1] <= '2' && s[2] >= '0' && s[2] <= '9' &&
+		    (c = (s[1] - '0') * 10 + s[2] - '0') < 24) {
 			s += 3;
 			if (color) {
-				c = sprintf(d, "\033[%d;3%cm", c > 7, ansi[c & 7]);
+				c = c < 16 ? sprintf(d, "\033[%d;3%cm", c > 7, ansi[c & 7]) :
+				    sprintf(d, "\033[4%cm", ansi[c & 7]);
 				d += c, max -= c;
 			}
 			continue;
 		}
+		if ((u8)*s >= 0200) {
+			c = pcmap((u8)*s++, d);
+			d += c, max -= c;
+			continue;
+		}
 		*d++ = *s++;
 		max--;
+	}
+	if (inacs) {
+		memcpy(d, "\033(B", 3);
+		d += 3;
 	}
 	*d = 0;
 }
@@ -441,7 +486,8 @@ static void expand(char *d, const char *s, int max)
 	*d = 0;
 }
 
-static void glyph(int c)
+/* The PC's character c, as the terminal has it: d gets 1 to 3 bytes; how many. */
+static int pcmap(int c, char *d)
 {
 	static const u16 uni[128] = {
 	0x00c7, 0x00fc, 0x00e9, 0x00e2, 0x00e4, 0x00e0, 0x00e5, 0x00e7, 0x00ea, 0x00eb, 0x00e8, 0x00ef,
@@ -456,22 +502,33 @@ static void glyph(int c)
 	0x221e, 0x03c6, 0x03b5, 0x2229, 0x2261, 0x00b1, 0x2265, 0x2264, 0x2320, 0x2321, 0x00f7, 0x2248,
 	0x00b0, 0x2219, 0x00b7, 0x221a, 0x207f, 0x00b2, 0x25a0, 0x00a0 };
 	static const char plain[] =
-		"CueaaaaceeeiiiAAEaAooouuyOUcLYPfaiounNao?--24i<>:%#|++++++|+++++++-++++++++=++++++++++++        aBGpSsutFTOd8oe^=+><()~=*..vn2  ";
+		"CueaaaaceeeiiiAAEaAooouuyOUcLYPfaiounNao?--24i<>" ".:#|++++++|+++++++++-++++++++=+++++++++++++#_[]\"" "aBGpSsutFTOd8oe^=+><()~=*..vn2  ";
 	u16 u;
-	if (c < 128)
-		putchar(c);
-	else if (cs == CS_437)
-		putchar(c);
-	else if (cs == CS_ASCII)
-		putchar(plain[c - 128]);
-	else if ((u = uni[c - 128]) < 0x800) {
-		putchar(0300 | u >> 6);
-		putchar(0200 | (u & 077));
-	} else {
-		putchar(0340 | u >> 12);
-		putchar(0200 | (u >> 6 & 077));
-		putchar(0200 | (u & 077));
+	if (c < 128 || cs == CS_437) {
+		d[0] = c;
+		return 1;
 	}
+	if (cs == CS_ASCII || cs == CS_ACS) {
+		d[0] = plain[c - 128];
+		return 1;
+	}
+	if ((u = uni[c - 128]) < 0x800) {
+		d[0] = 0300 | u >> 6;
+		d[1] = 0200 | (u & 077);
+		return 2;
+	}
+	d[0] = 0340 | u >> 12;
+	d[1] = 0200 | (u >> 6 & 077);
+	d[2] = 0200 | (u & 077);
+	return 3;
+}
+
+static void glyph(int c)
+{
+	char b[3];
+	int i, n = pcmap(c, b);
+	for (i = 0; i < n; i++)
+		putchar(b[i]);
 }
 
 void pcline(const char *s)
