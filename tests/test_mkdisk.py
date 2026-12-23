@@ -29,8 +29,8 @@ with tempfile.TemporaryDirectory() as d:
     assert run(good, aout(0o407, b'K')) != 0                       # wrong magic
     assert run(good, aout(0o411, b'K', bss=40000)) != 0            # data too big
     assert run(good, aout(0o411, b'K'), aout(0o407, b'L' * 7170)) != 0    # loader too big
-    # the last 8 KB of text and 3 KB of data space belong to a module
-    assert run(good, aout(0o411, b'K' * 57344, b'D' * 29696)) == 0
-    assert run(good, aout(0o411, b'K' * 57346)) != 0               # text too big
+    # the last 6 KB of text and 3 KB of data space belong to a module
+    assert run(good, aout(0o411, b'K' * 59392, b'D' * 29696)) == 0
+    assert run(good, aout(0o411, b'K' * 59394)) != 0               # text too big
     assert run(good, aout(0o411, b'K', b'D' * 29696, 2)) != 0      # data too big
 print('mkdisk: ok')

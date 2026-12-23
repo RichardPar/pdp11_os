@@ -12,7 +12,8 @@ void *sbrk(int n)
 		top = &end;
 	o = top;
 	n = (n + 1) & ~1;
-	if (n && brk(top + n) < 0) {
+	/* top + n must not wrap round 64 KB: brk would take it as a smaller size and cut the data off */
+	if (n && ((n > 0 && (size_t)top + n < (size_t)top) || brk(top + n) < 0)) {
 		errno = ENOMEM;
 		return (void *)-1;
 	}
@@ -103,6 +104,55 @@ void *calloc(size_t n, size_t size)
 	return p;
 }
 
+/* Make b, a block of the heap, units long by taking what is after it: a free
+ * block next to it, with sbrk for what that lacks, or the end of the heap.
+ * Nonzero if it did; then the block has not moved, and it did not have to be
+ * copied, nor to exist twice while it was. */
+static int grow(Hdr *b, size_t units)
+{
+	Hdr *p, *f = 0, *prev = 0, *e = b + b->size;
+	size_t extra = units - b->size, avail;
+
+	if (freep) {
+		p = freep;
+		do {
+			if (p->next == e) {
+				prev = p;
+				f = e;
+				break;
+			}
+			p = p->next;
+		} while (p != freep);
+	}
+	if (!f) {
+		if ((char *)e != top || sbrk(extra * sizeof(Hdr)) != (void *)e)
+			return 0;
+		b->size = units;
+		return 1;
+	}
+	avail = f->size;
+	if (avail < extra) {		/* it ends where the heap does: more of it */
+		if ((char *)(f + avail) != top ||
+		    sbrk((extra - avail) * sizeof(Hdr)) != (void *)(f + avail))
+			return 0;
+		avail = f->size = extra;
+	}
+	if (avail == extra) {
+		prev->next = f->next;
+		if (freep == f)
+			freep = prev;
+	} else {
+		Hdr *nf = f + extra;
+		nf->size = avail - extra;
+		nf->next = f->next;
+		prev->next = nf;
+		if (freep == f)
+			freep = nf;
+	}
+	b->size = units;
+	return 1;
+}
+
 void *realloc(void *v, size_t n)
 {
 	size_t have;
@@ -115,6 +165,8 @@ void *realloc(void *v, size_t n)
 	}
 	have = (((Hdr *)v - 1)->size - 1) * sizeof(Hdr);
 	if (n <= have)
+		return v;
+	if (n <= 0xfff0u && grow((Hdr *)v - 1, (n + sizeof(Hdr) - 1) / sizeof(Hdr) + 1))
 		return v;
 	if ((p = malloc(n))) {
 		memcpy(p, v, have);

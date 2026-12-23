@@ -115,8 +115,10 @@ $O/lib/basic/decf.o: tools/libgcc/decfp.c config.mk | check-cross
 	@mkdir -p $(@D)
 	$(CC) $(COMMON) -DDECFP_F_ONLY -c -o $@ $<
 $O/cmd/basic.o $O/lib/basic/compile.o $O/lib/basic/run.o $O/lib/basic/num.o $O/lib/basic/mat.o $O/lib/basic/using.o: lib/basic/basic.h lib/basic/num.h
-$O/cmd/basic: $O/cmd/basic.o $(BASOBJ) $O/lib/crt/crt0.o $O/libc.a
-	$(LD) -z -Ttext 0 -e _start -s -o $@ $O/lib/crt/crt0.o $< $(BASOBJ) $O/libc.a $(LIBGCC)
+# compile and run take turns at the same addresses (overlays, ld -Z): never both at once
+$O/cmd/basic: $O/cmd/basic.o $(BASOBJ) $O/lib/crt/crt0.o $O/libc.a $O/ld.host
+	$O/ld.host -o $@ $O/lib/crt/crt0.o $< $(filter-out %/compile.o %/run.o,$(BASOBJ)) \
+	  -Z $O/lib/basic/compile.o -Z $O/lib/basic/run.o -Y $O/libc.a $(LIBGCC)
 # X clients, with lib/xlib
 XCMDS := xclock xterm xdesk xfilemanager xviewer xedit
 XOBJ := $O/lib/xlib/xlib.o $O/lib/xlib/xui.o
