@@ -15,7 +15,7 @@ static const char *const help[NPAGE] = {	/* the status line: ~ ~ is a key */
 	" ~P~age  ~C~all to chat  ~K~ick off  ~1~-~8~ pages  ~F10~ menu  ~Q~ quit",
 	" ~Enter~ edit  ~P~assword  ~L~ock  ~D~elete  ~/~ find  ~F10~ menu  ~Q~ quit",
 	" ~Enter~ edit  ~A~dd  ~R~ead  ~X~ purge  ~D~rop  ~F10~ menu  ~Q~ quit",
-	" ~Enter~ edit  ~A~dd  ~F~iles in it  ~D~rop  ~F10~ menu  ~Q~ quit",
+	" ~Enter~ open  ~Right~/~Left~ unfold  ~A~dd  ~E~dit  ~M~ove  ~D~rop  ~F10~ menu  ~Q~ quit",
 	" ~Enter~ edit  ~A~dd  ~U~p  ~D~elete  ~F10~ menu  ~Q~ quit",
 	" ~Enter~ edit  ~D~ back to the text as shipped  ~F10~ menu  ~Q~ quit",
 	" ~Enter~ change  ~F10~ menu  ~Q~ quit",
@@ -36,6 +36,7 @@ static void status(const char *fmt, ...)
 	va_end(a);
 }
 
+#define ON(fg) ((fg) | (tui_colors.window & 0xf0))	/* a colour on the window's background */
 #define NROW (tui_rows - 9)		/* rows of the list: the window is 4 less than the screen, and 5 are headings */
 
 static tui_win *mw;			/* the window all the pages are drawn in */
@@ -106,8 +107,8 @@ static const struct tui_item userm[] = {ACT("~E~dit level and time", '\n'), ACT(
 	ACT("~L~ock or unlock", 'l'), ACT("~D~elete", 'd'), ACT("~F~ind", '/')};
 static const struct tui_item msgm[] = {ACT("~E~dit the area", '\n'), ACT("~A~dd an area", 'a'), ACT("~R~ead messages", 'r'),
 	ACT("P~u~rge old messages", 'x'), ACT("~D~rop the area", 'd')};
-static const struct tui_item filem[] = {ACT("~E~dit", '\n'), ACT("~A~dd a category or directory", 'a'),
-	ACT("~F~iles in it", 'f'), ACT("~D~rop", 'd')};
+static const struct tui_item filem[] = {ACT("~O~pen or fold", '\n'), ACT("~A~dd in it", 'a'), ACT("~E~dit", 'e'),
+	ACT("~M~ove", 'm'), ACT("~F~iles in it", 'f'), ACT("~D~rop", 'd')};
 static const struct tui_item areafm[] = {ACT("Descri~b~e", '\n'), ACT("Appro~v~e", 'y'), ACT("~D~elete", 'd'),
 	ACT("~S~can the directory", 's'), {"Back to the areas", 033, TK_ESC, 0}};
 static const struct tui_item doorm[] = {ACT("~E~dit", '\n'), ACT("~A~dd", 'a'), ACT("Move ~u~p", 'u'), ACT("~D~elete", 'd')};
@@ -126,7 +127,7 @@ static void setbar(void)
 		case P_NODES: m[1].items = nodem, m[1].n = 3; break;
 		case P_USERS: m[1].items = userm, m[1].n = 5; break;
 		case P_MSGS: m[1].items = msgm, m[1].n = 5; break;
-		case P_FILES: m[1].items = filem, m[1].n = 4; break;
+		case P_FILES: m[1].items = filem, m[1].n = 6; break;
 		case P_DOORS: m[1].items = doorm, m[1].n = 4; break;
 		case P_TEXT: m[1].items = textm, m[1].n = 2; break;
 		case P_SET: m[1].items = setm, m[1].n = 1; break;
@@ -152,6 +153,61 @@ static const char *const texts[] = {"welcome.txt", "main.txt", "messages.txt", "
 static const char *const sname[] = {"Name of the BBS", "Sysop (gets mail to \"sysop\")", "New callers may join (1 or 0)",
 	"Level of a new caller", "Minutes a day (0: no limit)", "Idle minutes allowed (0: any)",
 	"KB to keep free on the disk", "Largest upload, KB (0: any)", "Wrong passwords to lock (0: no)"};
+
+/* ---- the file areas as a tree ---- */
+
+static int want = -1;			/* the area to put the highlight on, once the rows are made */
+static u8 collapsed[MAXFAREA];		/* its areas are not shown */
+static u8 fpar[MAXFAREA], fuse[MAXFAREA], fkind[MAXFAREA], seen[MAXFAREA];
+static char tpre[MAXFAREA][28];		/* the lines that lead to each row */
+
+static int nch(int i)			/* areas under area i */
+{
+	int j, n = 0;
+	for (j = 0; j < MAXFAREA; j++)
+		n += fuse[j] && fpar[j] == i + 1;
+	return n;
+}
+
+static void walk(int up, const char *pre, int depth)
+{
+	int i, last = -1;
+	char cp[28];
+	for (i = 0; i < MAXFAREA; i++)
+		if (fuse[i] && !seen[i] && fpar[i] == up)
+			last = i;
+	for (i = 0; i < MAXFAREA; i++) {
+		if (!fuse[i] || seen[i] || fpar[i] != up || count >= MAXFAREA)
+			continue;
+		seen[i] = 1;
+		snprintf(tpre[count], sizeof tpre[0], "%s%s", pre, !depth ? "" : i == last ? "\300\304 " : "\303\304 ");
+		idx[count++] = i;
+		if (!collapsed[i] && depth < 6) {
+			snprintf(cp, sizeof cp, "%s%s", pre, !depth ? "" : i == last ? "   " : "\263  ");
+			walk(i + 1, cp, depth + 1);
+		}
+	}
+}
+
+static void fatree(void)
+{
+	struct farea x;
+	int i;
+	memset(fuse, 0, sizeof fuse);
+	memset(seen, 0, sizeof seen);
+	for (i = 0; i < MAXFAREA; i++)
+		if (rget("fareas.dat", i, &x, sizeof x) && x.used)
+			fuse[i] = 1, fpar[i] = x.parent, fkind[i] = x.kind;
+	for (i = 0; i < MAXFAREA; i++)
+		if (fuse[i] && fpar[i] && (fpar[i] > MAXFAREA || !fuse[fpar[i] - 1]))
+			fpar[i] = 0;		/* under what is gone: at the top */
+	walk(0, "", 0);
+	for (i = 0; i < MAXFAREA; i++)		/* in a loop: put at the top */
+		if (fuse[i] && !seen[i]) {
+			fpar[i] = 0;
+			walk(0, "", 0);
+		}
+}
 
 /* What rows the page has. */
 static void gather(void)
@@ -187,11 +243,7 @@ static void gather(void)
 					idx[count++] = i;
 			break;
 		}
-		for (i = 0; i < MAXFAREA; i++) {
-			struct farea x;
-			if (rget("fareas.dat", i, &x, sizeof x) && x.used)
-				idx[count++] = i;
-		}
+		fatree();
 		break;
 	case P_DOORS:
 		for (i = 0; i < MAXDOOR; i++)
@@ -236,7 +288,7 @@ static const char *heading(void)
 	case P_MSGS: return " No Name                    Read Write  Keep  Last  About";
 	case P_FILES:
 		return inarea >= 0 ? "Name              Bytes  From                    Gets  About" :
-			" No Name                    Under Read Write Files New Directory";
+			" Area                                   Read Write Files New  Directory";
 	case P_DOORS: return " No Name                            Level  Mins  Command";
 	case P_TEXT: return "Text            Which";
 	case P_LOG: return "The latest calls";
@@ -275,12 +327,13 @@ static void drawrow(int r)
 			if (rget(fdat(inarea), i, &e, sizeof e))
 				sprintf(l, "%-14s %8lu%c %-23s %5u  %s", e.name, e.size, e.flags & F_NEW ? '*' : ' ',
 					e.by, e.downs, e.desc);
-		} else if (rget("fareas.dat", i, &f, sizeof f))
-			{
+		} else if (rget("fareas.dat", i, &f, sizeof f)) {
+			char nm[60];
+			snprintf(nm, sizeof nm, "%s%s%s", tpre[r], nch(i) ? (collapsed[i] ? "[+] " : "[-] ") : f.kind ? "[ ] " : tpre[r][0] ? "" : "    ", f.name);
 			if (f.kind)
-				sprintf(l, "%3d %-23s %5u %4u %5s %5s %3s %s", i + 1, f.name, f.parent, f.rd, "-", "category", "", f.path);
+				sprintf(l, "%-38.38s %4u %5s %5s %3s  %s", nm, f.rd, "-", "", "", f.path);
 			else
-				sprintf(l, "%3d %-23s %5u %4u %5u %5u %3d %s", i + 1, f.name, f.parent, f.rd, f.wr, f.nfiles, pending(i), f.path);
+				sprintf(l, "%-38.38s %4u %5u %5u %3d  %s", nm, f.rd, f.wr, f.nfiles, pending(i), f.path);
 		}
 		break;
 	case P_DOORS:
@@ -311,12 +364,12 @@ static void drawrow(int r)
 		switch (page) {
 		case P_NODES: tc = d.flags & N_KICK ? 31 : strstr(d.what, "hat") ? 32 : 0; break;
 		case P_USERS: tc = x.flags & U_LOCK || shut(&x) ? 31 : x.level >= SYSOP ? 33 : 0; break;
-		case P_FILES: tc = inarea >= 0 ? (e.flags & F_NEW ? 33 : 0) : pending(i) ? 33 : 0; break;
+		case P_FILES: tc = inarea >= 0 ? (e.flags & F_NEW ? 33 : 0) : f.kind ? 36 : pending(i) ? 33 : 0; break;
 		case P_TEXT: tc = strstr(l, "your own") ? 32 : 0; break;
 		}
 	{
-		int at_ = tc == 31 ? TUI_ATTR(TC_LRED, TC_BLUE) : tc == 32 ? TUI_ATTR(TC_LGREEN, TC_BLUE) :
-			  tc == 33 ? TUI_ATTR(TC_YELLOW, TC_BLUE) : tui_colors.text;
+		int at_ = tc == 31 ? ON(TC_LRED) : tc == 32 ? ON(TC_LGREEN) :
+			  tc == 33 ? ON(TC_YELLOW) : tc == 36 ? ON(TC_LCYAN) : tui_colors.text;
 		int y = 3 + r - top;
 		if (r == sel)
 			at_ = tui_colors.menusel;
@@ -358,10 +411,10 @@ static void logpage(void)
 		for (i -= NROW - 2; i > 0; i--)
 			rdline(&r, l, sizeof l);
 		for (i = 0; i < NROW - 2 && rdline(&r, l, sizeof l) >= 0; i++) {
-			at_ = strstr(l, "wrong") || strstr(l, "closed") ? TUI_ATTR(TC_LRED, TC_BLUE) :
-			      strstr(l, "sysop:") ? TUI_ATTR(TC_YELLOW, TC_BLUE) :
-			      strstr(l, "new caller") ? TUI_ATTR(TC_LGREEN, TC_BLUE) :
-			      strstr(l, "loaded ") ? TUI_ATTR(TC_LCYAN, TC_BLUE) : tui_colors.text;
+			at_ = strstr(l, "wrong") || strstr(l, "closed") ? ON(TC_LRED) :
+			      strstr(l, "sysop:") ? ON(TC_YELLOW) :
+			      strstr(l, "new caller") ? ON(TC_LGREEN) :
+			      strstr(l, "loaded ") ? ON(TC_LCYAN) : tui_colors.text;
 			plain(l, sizeof l);
 			tui_printf(mw, 1, 3 + i, at_, "%-.*s", tui_width(mw) - 2, l);
 		}
@@ -423,7 +476,7 @@ static void draw(void)
 		tui_printf(mw, w - 10, tui_height(mw) - 2, tui_colors.frame, " %d/%d ", sel + 1, count);
 	for (i = 0; i < (int)(sizeof bad / sizeof bad[0]); i++)
 		red |= strstr(note, bad[i]) != 0;
-	tui_printf(mw, 1, tui_height(mw) - 1, red ? TUI_ATTR(TC_LRED, TC_BLUE) : TUI_ATTR(TC_LGREEN, TC_BLUE), "%-.50s", note);
+	tui_printf(mw, 1, tui_height(mw) - 1, red ? ON(TC_LRED) : ON(TC_LGREEN), "%-.50s", note);
 	snprintf(r, sizeof r, "%d on  %d waiting  %ldK free  %.5s", on, waiting, diskfree(BBSDIR), asctime(gmtime(&now)) + 11);
 	tui_puts(mw, w - 1 - (int)strlen(r), tui_height(mw) - 1, r, waiting ? tui_colors.hot : tui_colors.menudim);
 }
@@ -874,17 +927,78 @@ static void areafiles(int c)
 	fcount(inarea);
 }
 
+/* Choose where an area goes: the top, or a category (not area self, nor what is under it).
+ * The new Under number (+1; 0: the top), or -1 for Esc. */
+static int under(int cur, int self)
+{
+	static char lab[MAXFAREA + 1][60];
+	static const char *ptr[MAXFAREA + 1];
+	static int num[MAXFAREA + 1];
+	struct farea x;
+	int i, j, k, n = 1, sel_ = 0, up, depth;
+
+	strcpy(lab[0], "(the top)");
+	num[0] = 0;
+	for (i = 0; i < MAXFAREA; i++) {
+		if (!fuse[i] || !fkind[i] || i == self)
+			continue;
+		for (up = i + 1, depth = 0; up > 0 && up != self + 1 && depth++ < 8; )	/* is it under self? */
+			up = fuse[up - 1] ? fpar[up - 1] : 0;
+		if (self >= 0 && up == self + 1)
+			continue;
+		lab[n][0] = 0;
+		/* its way down from the top */
+		{
+			int chain[8], m = 0, at = i + 1;
+			while (at > 0 && m < 8 && fuse[at - 1])
+				chain[m++] = at, at = fpar[at - 1];
+			for (j = m - 1; j >= 0; j--) {
+				if (rget("fareas.dat", chain[j] - 1, &x, sizeof x)) {
+					k = strlen(lab[n]);
+					snprintf(lab[n] + k, sizeof lab[n] - k, "%s%s", j == m - 1 ? "" : " / ", x.name);
+				}
+			}
+		}
+		num[n] = i + 1;
+		if (num[n] == cur)
+			sel_ = n;
+		n++;
+	}
+	for (i = 0; i < n; i++)
+		ptr[i] = lab[i];
+	i = tui_pick("Put it under", ptr, n, sel_);
+	return i < 0 ? -1 : num[i];
+}
+
 static void fareas(int c)
 {
-	struct farea a;
+	struct farea a, s_;
 	struct stat st;
-	int i, n, k = 0;
+	int i, n_, defp = 0;
 	if (inarea >= 0) {
 		areafiles(c);
 		return;
 	}
+	if (c == TK_LEFT || c == TK_RIGHT) {		/* fold and unfold, and up to what it is under */
+		if (!count)
+			return;
+		i = idx[sel];
+		if (c == TK_RIGHT && nch(i))
+			collapsed[i] = 0;
+		else if (c == TK_LEFT && nch(i) && !collapsed[i])
+			collapsed[i] = 1;
+		else if (c == TK_LEFT && fpar[i]) {
+			int j;
+			for (j = 0; j < count; j++)
+				if (idx[j] == fpar[i] - 1)
+					sel = j;
+		}
+		return;
+	}
+	if (count && rget("fareas.dat", idx[sel], &s_, sizeof s_))
+		defp = s_.kind ? idx[sel] + 1 : s_.parent;	/* a new one goes in what is chosen, or beside it */
 	if (c == 'a') {
-		for (i = 0; i < MAXFAREA && rget("fareas.dat", i, &a, sizeof a) && a.used; i++)
+		for (i = 0; i < MAXFAREA && fuse[i]; i++)
 			;
 		if (i == MAXFAREA) {
 			status("There can be %d areas.", MAXFAREA);
@@ -892,27 +1006,43 @@ static void fareas(int c)
 		}
 		memset(&a, 0, sizeof a);
 		a.kind = tui_msgbox("Add", "A category, to hold other areas?\n(No: a directory of files)", TB_YESNO) == TR_YES ? FA_SECT : 0;
+		if ((n_ = under(defp, -1)) < 0)
+			return;
+		a.parent = n_;
 		a.wr = 10;
 	} else if (!count || !rget("fareas.dat", i = idx[sel], &a, sizeof a))
 		return;
 	switch (c) {
-	case 'a':
 	case '\n':
+		if (nch(i)) {
+			collapsed[i] = !collapsed[i];
+			break;
+		}
+		if (a.kind) {
+			status("It is empty: A adds an area in it.");
+			break;
+		}
+		inarea = i;			/* a directory: its files */
+		fa = a;
+		sel = top = 0;
+		break;
+	case 'm':
+		if ((n_ = under(a.parent, i)) < 0)
+			break;
+		a.parent = n_;
+		status(rput("fareas.dat", i, &a, sizeof a) ? "Moved." : "It could not be saved.");
+		want = i;
+		if (a.parent)
+			collapsed[a.parent - 1] = 0;
+		break;
+	case 'a':
+	case 'e':
 		field(a.kind ? "Name of the category" : "Name", a.name, sizeof a.name);
 		if (!a.name[0])
 			break;
-		a.parent = numfield("Under which category (0: the top)", a.parent, 0, MAXFAREA);
-		for (n = a.parent; n > 0 && n != i + 1 && k++ < MAXFAREA; ) {
-			struct farea x;
-			n = rget("fareas.dat", n - 1, &x, sizeof x) ? x.parent : 0;
-		}
-		if (n == i + 1) {
-			status("An area cannot be under itself or what is under it.");
-			break;
-		}
 		if (c == 'a') {			/* a path to start from: where it sits, and its name */
 			struct farea x;
-			char *p, *q = a.path;
+			char *p, *q;
 			strcpy(a.path, BBSDIR "/files");
 			if (a.parent && rget("fareas.dat", a.parent - 1, &x, sizeof x) && x.used && x.path[0])
 				strcpy(a.path, x.path);
@@ -930,6 +1060,8 @@ static void fareas(int c)
 			a.rd = numfield("Level to see and download", a.rd, 0, 255);
 			a.wr = numfield("Level to upload", a.wr, 0, 255);
 		}
+		if (esc)
+			break;
 		a.used = 1;
 		if (a.path[0] != '/') {
 			status("The path must start with /.");
@@ -939,13 +1071,16 @@ static void fareas(int c)
 			status("%s: %s", a.path, strerror(errno));
 			break;
 		}
+		want = i;
+		if (a.parent)
+			collapsed[a.parent - 1] = 0;
 		status(!rput("fareas.dat", i, &a, sizeof a) ? "It could not be saved." : access(a.path, R_OK | X_OK) < 0 ?
 		       "Saved, but the user bbs cannot read that directory." : !a.kind && access(a.path, W_OK) < 0 ?
 		       "Saved.  Nobody can upload there: the user bbs may not write in it." : "Saved.");
 		break;
 	case 'f':
 		if (a.kind) {
-			status("A category holds other areas: press Enter to change it.");
+			status("A category holds other areas, not files.");
 			break;
 		}
 		inarea = i;
@@ -953,9 +1088,11 @@ static void fareas(int c)
 		sel = top = 0;
 		break;
 	case 'd':
-		if (pending(i))
+		if (nch(i))
+			status("There are areas under it: move or drop them first.");
+		else if (pending(i))
 			status("Uploads wait in it: approve or delete them first.");
-		else if (sure("Drop this area?  (Its files stay on the disk.)")) {
+		else if (sure(a.kind ? "Drop this category?" : "Drop this area?  (Its files stay on the disk.)")) {
 			memset(&a, 0, sizeof a);
 			rput("fareas.dat", i, &a, sizeof a);
 			unlink(fdat(i));
@@ -1282,6 +1419,13 @@ int main(int argc, char **argv)
 	setbar();
 	for (;;) {
 		gather();
+		if (want >= 0) {		/* what was just made or moved */
+			for (c = 0; c < count; c++)
+				if (page == P_FILES && inarea < 0 && idx[c] == want)
+					sel = c;
+			want = -1;
+			gather();
+		}
 		draw();
 		k = tui_event(page == P_NODES ? 2000L : -1L);
 		if (k == -2)
@@ -1302,6 +1446,8 @@ int main(int argc, char **argv)
 			sel += c == TK_PGUP ? -NROW : NROW;
 		else if (c == TK_HOME || c == TK_END)
 			sel = c == TK_HOME ? 0 : count - 1;
+		else if (page == P_FILES && inarea < 0 && (c == TK_LEFT || c == TK_RIGHT))
+			fareas(c);
 		else if (inarea >= 0 && (c == 033 || c == '\t' || c == TK_LEFT || c == TK_RIGHT || c == 'q')) {
 			inarea = -1;		/* back to the areas */
 			sel = top = 0;
@@ -1317,7 +1463,7 @@ int main(int argc, char **argv)
 			setbar();
 		} else if (c == 'q' || c == 3)
 			break;
-		else if (act[page] && strchr("\n/acdfklprsuxy", c)) {
+		else if (act[page] && strchr("\n/acdefklmprsuxy", c)) {
 			old = inarea;
 			esc = 0;
 			act[page](c);

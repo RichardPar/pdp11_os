@@ -2,6 +2,8 @@
 #include <libc.h>
 #include <tui.h>
 
+extern void tui_sbar(tui_win *, int, int, int, int, int);
+
 static int clampw(int w)
 {
 	return w > tui_cols - 4 ? tui_cols - 4 : w;
@@ -164,23 +166,6 @@ int tui_inputf(const char *title, const char *prompt, char *buf, int max, int fl
 	return r;
 }
 
-/* ---- a scroll bar ---- */
-
-static void sbar(tui_win *win, int x, int h, int first, int page, int all)
-{
-	int t, th;
-	tui_putc(win, x, 0, TCH_UP, tui_colors.frame);
-	tui_putc(win, x, h - 1, TCH_DOWN, tui_colors.frame);
-	tui_fill(win, x, 1, 1, h - 2, TCH_SHADE1, tui_colors.frame);
-	if (all <= page || h < 4)
-		return;
-	th = (h - 2) * page / all;
-	if (th < 1)
-		th = 1;
-	t = (h - 2 - th) * first / (all - page);
-	tui_fill(win, x, 1 + t, 1, th, TCH_BLOCK, tui_colors.frame);
-}
-
 /* ---- list ---- */
 
 int tui_pick(const char *title, const char *const *items, int n, int sel)
@@ -214,7 +199,7 @@ int tui_pick(const char *title, const char *const *items, int n, int sel)
 			tui_puts(win, 1, i, items[first + i], at);
 		}
 		if (n > vis)
-			sbar(win, tui_width(win) - 1, vis, first, vis, n);
+			tui_sbar(win, tui_width(win) - 1, vis, first, vis, n);
 		tui_refresh();
 		k = tui_getkey(-1);
 		if (k < 0 || k == TK_ESC) {
@@ -251,54 +236,3 @@ int tui_pick(const char *title, const char *const *items, int n, int sel)
 	return r;
 }
 
-/* ---- text ---- */
-
-void tui_view(const char *title, const char *text)
-{
-	tui_win *win;
-	const char **ln;
-	int n = 1, i, k, first = 0, vis, w, h, x;
-	const char *p;
-
-	for (p = text; *p; p++)
-		n += *p == '\n';
-	if (!(ln = malloc(n * sizeof *ln)))
-		return;
-	ln[0] = text;
-	for (i = 1, p = text; *p; p++)
-		if (*p == '\n' && p[1])
-			ln[i++] = p + 1;
-	n = i;
-	w = tui_cols - 4;
-	h = tui_rows - 4;
-	if (!(win = tui_window(-1, -1, w, h, title, TW_DOUBLE | TW_SHADOW))) {
-		free(ln);
-		return;
-	}
-	vis = tui_height(win);
-	for (;;) {
-		tui_clear(win);
-		for (i = 0; i < vis && first + i < n; i++)
-			for (p = ln[first + i], x = 0; *p && *p != '\n' && x < tui_width(win) - 2; p++, x++)
-				tui_putc(win, x, i, (unsigned char)*p >= ' ' ? (unsigned char)*p : ' ', -1);
-		sbar(win, tui_width(win) - 1, vis, first, vis, n);
-		tui_refresh();
-		k = tui_getkey(-1);
-		if (k < 0 || k == TK_ESC || k == 'q' || k == 'Q' || k == '\n')
-			break;
-		if (k == TK_UP && first)
-			first--;
-		else if (k == TK_DOWN && first + vis < n)
-			first++;
-		else if (k == TK_PGUP)
-			first = first > vis ? first - vis : 0;
-		else if (k == TK_PGDN || k == ' ')
-			first = first + 2 * vis <= n ? first + vis : n > vis ? n - vis : 0;
-		else if (k == TK_HOME)
-			first = 0;
-		else if (k == TK_END)
-			first = n > vis ? n - vis : 0;
-	}
-	tui_close(win);
-	free(ln);
-}

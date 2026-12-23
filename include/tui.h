@@ -74,7 +74,8 @@ struct tui_theme {
 	    shadow;
 };
 extern struct tui_theme tui_colors;
-void tui_theme_blue(void);		/* the default, as in the old toolkits */
+void tui_theme_dark(void);		/* the default: black, light text, cyan frames */
+void tui_theme_blue(void);		/* as in the old toolkits: blue windows */
 void tui_theme_mono(void);		/* for a terminal with no colour, or if you prefer */
 
 /* ---- the screen ---- */

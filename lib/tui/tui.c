@@ -20,7 +20,7 @@ int tui_rows = 24, tui_cols = 80;
 static struct cell *front, *back;
 static tui_win *bottom, *topw;
 static int saved = -1, charset = TUI_ACS, susp;
-static int desk_ch = TCH_SHADE2, desk_at = -1;
+static int desk_ch = ' ', desk_at = -1;	/* a blank desktop is the cheapest to send */
 static const struct tui_menu *mbar;
 static int nbar, bar_act = -1;
 static const char *statline;
@@ -43,6 +43,25 @@ void tui_theme_blue(void)
 	t->input = TUI_ATTR(TC_BLACK, TC_CYAN), t->inputsel = TUI_ATTR(TC_WHITE, TC_CYAN);
 	t->button = TUI_ATTR(TC_BLACK, TC_GRAY), t->buttonhot = TUI_ATTR(TC_RED, TC_GRAY);
 	t->buttonsel = TUI_ATTR(TC_WHITE, TC_GREEN);
+	t->status = TUI_ATTR(TC_BLACK, TC_GRAY), t->statushot = TUI_ATTR(TC_RED, TC_GRAY);
+	t->shadow = TUI_ATTR(TC_DGRAY, TC_BLACK);
+}
+
+void tui_theme_dark(void)
+{
+	struct tui_theme *t = &tui_colors;
+	t->desktop = TUI_ATTR(TC_DGRAY, TC_BLACK);
+	t->bar = TUI_ATTR(TC_BLACK, TC_GRAY), t->barhot = TUI_ATTR(TC_RED, TC_GRAY);
+	t->barsel = TUI_ATTR(TC_BLACK, TC_CYAN), t->barselhot = TUI_ATTR(TC_RED, TC_CYAN);
+	t->menu = TUI_ATTR(TC_GRAY, TC_BLACK), t->menuhot = TUI_ATTR(TC_YELLOW, TC_BLACK);
+	t->menusel = TUI_ATTR(TC_BLACK, TC_CYAN), t->menuselhot = TUI_ATTR(TC_RED, TC_CYAN);
+	t->menudim = TUI_ATTR(TC_DGRAY, TC_BLACK), t->menuhead = TUI_ATTR(TC_LCYAN, TC_BLACK);
+	t->window = TUI_ATTR(TC_GRAY, TC_BLACK), t->frame = TUI_ATTR(TC_CYAN, TC_BLACK);
+	t->title = TUI_ATTR(TC_YELLOW, TC_BLACK);
+	t->text = TUI_ATTR(TC_GRAY, TC_BLACK), t->hot = TUI_ATTR(TC_YELLOW, TC_BLACK);
+	t->input = TUI_ATTR(TC_BLACK, TC_GRAY), t->inputsel = t->input;
+	t->button = TUI_ATTR(TC_BLACK, TC_GRAY), t->buttonhot = TUI_ATTR(TC_RED, TC_GRAY);
+	t->buttonsel = TUI_ATTR(TC_BLACK, TC_CYAN);
 	t->status = TUI_ATTR(TC_BLACK, TC_GRAY), t->statushot = TUI_ATTR(TC_RED, TC_GRAY);
 	t->shadow = TUI_ATTR(TC_DGRAY, TC_BLACK);
 }
@@ -411,8 +430,8 @@ static void probe(void)
 	 * (three copies of the cells) gets the part that fits */
 	tui_rows = r < 8 ? 24 : r > 50 ? 50 : r;
 	tui_cols = cl < 30 ? 80 : cl > 132 ? 132 : cl;
-	if (tui_rows * tui_cols > 4000 && tui_rows > 24)	/* a program has 64 KB of data: 3 copies of 2 bytes */
-		tui_rows = 4000 / tui_cols < 24 ? 24 : 4000 / tui_cols;
+	if (tui_rows * tui_cols > 3000 && tui_rows > 24)	/* a program has 64 KB of data: 3 copies of 2 bytes */
+		tui_rows = 3000 / tui_cols < 24 ? 24 : 3000 / tui_cols;
 }
 
 int tui_init(int flags)
@@ -440,7 +459,7 @@ int tui_init(int flags)
 	if (flags & TUI_NOCOLOR)
 		tui_theme_mono();
 	else
-		tui_theme_blue();
+		tui_theme_dark();
 	if ((e = getenv("TUI_CHARS"))) {
 		if (!strcmp(e, "ascii"))
 			charset = TUI_ASCII;
@@ -1114,3 +1133,21 @@ int tui_event(long ms)
 		return k;
 	}
 }
+
+/* ---- a scroll bar ---- */
+
+void tui_sbar(tui_win *win, int x, int h, int first, int page, int all)
+{
+	int t, th;
+	tui_putc(win, x, 0, TCH_UP, tui_colors.frame);
+	tui_putc(win, x, h - 1, TCH_DOWN, tui_colors.frame);
+	tui_fill(win, x, 1, 1, h - 2, TCH_SHADE1, tui_colors.frame);
+	if (all <= page || h < 4)
+		return;
+	th = (h - 2) * page / all;
+	if (th < 1)
+		th = 1;
+	t = (h - 2 - th) * first / (all - page);
+	tui_fill(win, x, 1 + t, 1, th, TCH_BLOCK, tui_colors.frame);
+}
+

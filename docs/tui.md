@@ -31,8 +31,8 @@ the dialogs and `tui_popup` refresh for themselves; when drawing your own window
 
 A colour is `TUI_ATTR(foreground, background)` with `TC_*`: the PC's 16 for the foreground,
 the first 8 for the background. The colours of everything the toolkit draws are in
-`tui_colors`, a `struct tui_theme`; `tui_theme_blue()` is the default and `tui_theme_mono()`
-a plainer one (`tui_init(TUI_NOCOLOR)`).
+`tui_colors`, a `struct tui_theme`; `tui_theme_dark()` is the default (black, which is also the cheapest to send: the desktop is blank),
+`tui_theme_blue()` is the old toolkits' blue, and `tui_theme_mono()` a plainer one (`tui_init(TUI_NOCOLOR)`).
 
 Characters are the PC's (code page 437): `\304` is a horizontal line, `\311` a double corner,
 `TCH_SHADE2` a hatching; `TUI_FRAME_SINGLE` and `TUI_FRAME_DOUBLE` are the eight characters of a
