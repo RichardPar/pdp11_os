@@ -466,6 +466,31 @@ static const char *var(const char *n)
 	}
 	if (!strcmp(n, "DATE"))
 		return dstr(time(0), b);
+	if (!strcmp(n, "TIME"))
+		return dstr(time(0), b) + 10;
+	if (!strcmp(n, "ONLINE")) {
+		struct node d;
+		int i, c = 0;
+		for (i = 0; i < MAXNODE; i++)
+			c += nodeget(i, &d);
+		sprintf(b, "%d", c);
+		return b;
+	}
+	if (!strcmp(n, "USERS")) {
+		static struct user x;
+		int i, c = 0;
+		for (i = 0; rget("users.dat", i, &x, sizeof x); i++)
+			c += (x.flags & U_USED) != 0;
+		sprintf(b, "%d", c);
+		return b;
+	}
+	if (!strcmp(n, "CALLS") || !strcmp(n, "POSTS") || !strcmp(n, "LEVEL") || !strcmp(n, "UPS") || !strcmp(n, "DOWNS")) {
+		sprintf(b, "%u", uno < 0 ? 0 : n[0] == 'C' ? u.calls : n[0] == 'P' ? u.posts : n[0] == 'L' ? u.level :
+			n[0] == 'U' ? u.ups : u.downs);
+		return b;
+	}
+	if (!strcmp(n, "LAST"))
+		return uno < 0 ? "never" : dstr(u.last, b);
 	if (!strcmp(n, "LEFT")) {
 		l = left();
 		if (l < 0)

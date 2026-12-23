@@ -393,18 +393,44 @@ void anykey(void)
 	nlines = 0;
 }
 
+/* What @NAME@ or @NAME:20@ stands for, or 0: from onvar, safe to print, and with
+ * a width after the colon, cut or padded to it so that a picture stays square. */
+static const char *resolve(const char *tok)
+{
+	static char b[44];
+	char n[12];
+	const char *r;
+	int w = 0, i, k;
+	for (i = 0; tok[i] && tok[i] != ':' && i < 11; i++)
+		n[i] = tok[i];
+	n[i] = 0;
+	if (tok[i] == ':')
+		w = atoi(tok + i + 1);
+	if (!onvar || !n[0] || !(r = onvar(n)))
+		return 0;
+	for (k = 0; *r && k < 40; r++, k++)
+		b[k] = *r == '|' ? '!' : (u8)*r < ' ' ? ' ' : *r;
+	if (w > 40)
+		w = 40;
+	if (w > 0)
+		while (k < w)
+			b[k++] = ' ';
+	b[w > 0 ? w : k] = 0;
+	return b;
+}
+
 /* A line of a text file: @NAME@ becomes what onvar says it is. */
 static void expand(char *d, const char *s, int max)
 {
-	char v[12];
+	char v[14];
 	const char *e, *r;
 	while (*s && max > 1) {
-		if (*s == '@' && (e = strchr(s + 1, '@')) && e - s > 1 && e - s <= (int)sizeof v && onvar) {
+		if (*s == '@' && (e = strchr(s + 1, '@')) && e - s > 1 && e - s <= (int)sizeof v - 2 && onvar) {
 			memcpy(v, s + 1, e - s - 1);
 			v[e - s - 1] = 0;
-			if ((r = onvar(v))) {
+			if ((r = resolve(v))) {
 				while (*r && max > 1)
-					*d++ = *r == '|' ? '!' : *r, r++, max--;
+					*d++ = *r++, max--;
 				s = e + 1;
 				continue;
 			}
@@ -477,10 +503,39 @@ static int picopen(const char *file)
 static void picture(int fd)
 {
 	u8 b[256];
-	int n, i, esc = 0, arg = 0;
+	char tok[14];
+	const char *r;
+	int n, i, esc = 0, arg = 0, tn = -1;
 	while ((n = read(fd, b, sizeof b)) > 0)
 		for (i = 0; i < n; i++) {
 			u8 c = b[i];
+			if (tn >= 0 && !esc) {		/* inside @...@: is it a code? */
+				if (c == '@') {
+					tok[tn] = 0;
+					if (tn && (r = resolve(tok))) {
+						for (; *r; r++)
+							glyph((u8)*r);
+						tn = -1;
+						continue;
+					}
+					glyph('@');
+					for (r = tok; *r; r++)
+						glyph((u8)*r);
+					tn = 0;		/* this one may begin another */
+					continue;
+				}
+				if (((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == ':') && tn < 11) {
+					tok[tn++] = c;
+					continue;
+				}
+				glyph('@');
+				for (r = tok, tok[tn] = 0; *r; r++)
+					glyph((u8)*r);
+				tn = -1;
+			} else if (c == '@' && !esc && onvar) {
+				tn = 0;
+				continue;
+			}
 			if (c == 032 && !esc) {	/* what follows describes the picture */
 				n = 0;
 				goto end;
@@ -510,6 +565,11 @@ static void picture(int fd)
 			glyph(c);
 		}
 end:
+	if (tn >= 0) {
+		glyph('@');
+		for (r = tok, tok[tn] = 0; *r; r++)
+			glyph((u8)*r);
+	}
 	close(fd);
 	fputs("\033[0m", stdout);
 }
