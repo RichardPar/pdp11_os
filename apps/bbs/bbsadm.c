@@ -487,6 +487,8 @@ static void users(int c)
 	case '\n':
 		v[0] = numfield("Level (200 and up: sysop)", x.level, 0, 255);
 		v[1] = numfield("Minutes a day (0: as in Settings)", x.mins, 0, 1440);
+		if (esc)
+			break;
 		status(change(idx[sel], chlevel, v) ? "%s changed." : "%s could not be changed.", x.name);
 		break;
 	case 'p':
@@ -1264,11 +1266,19 @@ int main(int argc, char **argv)
 	detect();
 	color = 1;			/* the screens need it */
 	fflush(stdout);
-	if (tui_init(0) < 0)
+	if (tui_init(0) < 0) {
+		termend();
+		fdprintf(2, "bbsadm: the screen could not be set up\n");
 		return 1;
+	}
 	if (!getenv("TUI_CHARS"))
 		tui_charset(termcharset());
-	mw = tui_window(0, 1, tui_cols, tui_rows - 2, "", TW_SINGLE);
+	if (!(mw = tui_window(0, 1, tui_cols, tui_rows - 2, "", TW_SINGLE))) {
+		tui_end();
+		termend();
+		fdprintf(2, "bbsadm: no memory for the screen\n");
+		return 1;
+	}
 	setbar();
 	for (;;) {
 		gather();

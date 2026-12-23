@@ -408,8 +408,12 @@ static void probe(void)
 		r = (e = getenv("LINES")) ? atoi(e) : 24;
 		cl = (e = getenv("COLUMNS")) ? atoi(e) : 80;
 	}
-	tui_rows = r < 8 ? 24 : r > 60 ? 60 : r;
-	tui_cols = cl < 30 ? 80 : cl > 200 ? 200 : cl;
+	/* the screen is used from the top left: a bigger terminal than the data space has room for
+	 * (three copies of the cells) gets the part that fits */
+	tui_rows = r < 8 ? 24 : r > 50 ? 50 : r;
+	tui_cols = cl < 30 ? 80 : cl > 132 ? 132 : cl;
+	if (tui_rows * tui_cols > 4000 && tui_rows > 24)	/* a program has 64 KB of data: 3 copies of 2 bytes */
+		tui_rows = 4000 / tui_cols < 24 ? 24 : 4000 / tui_cols;
 }
 
 int tui_init(int flags)
@@ -423,6 +427,12 @@ int tui_init(int flags)
 	probe();
 	front = calloc(tui_rows * tui_cols, sizeof *front);
 	back = calloc(tui_rows * tui_cols, sizeof *back);
+	if ((!front || !back) && (tui_rows > 24 || tui_cols > 80)) {	/* no room: the old size */
+		free(front), free(back);
+		tui_rows = 24, tui_cols = 80;
+		front = calloc(tui_rows * tui_cols, sizeof *front);
+		back = calloc(tui_rows * tui_cols, sizeof *back);
+	}
 	if (!front || !back) {
 		stty(0, saved);
 		saved = -1;
