@@ -70,7 +70,8 @@ The pictures are of the BBS running in simh, as a terminal with the PC's charact
 | `term.c` | keys, lines of input, colour, text a screenful at a time |
 | `bbs.c` | login, the node's record, time limits, doors, the main menu |
 | `msg.c`, `files.c`, `chat.c` | messages and mail, file areas, the chat room |
-| `bbsadm.c` | the sysop's screens, `-i` and `-m` |
+| `bbsadm.c`, `bbsadm.h` | the sysop's screen: the pages, the menu bar, the keys; built with `libtui` (`docs/tui.md`) |
+| `adpages.c`, `adfiles.c`, `adsetup.c` | what `bbsadm` does for each page, for the file areas, and `-i` and `-m`: overlays, so that the program has room to grow |
 | `art/mkart.py` | draws the pictures, `data/*.ans` |
 | `data/` | the texts as shipped, in `/lib/bbs`; the sysop's own are in `/bbs/text` |
 
