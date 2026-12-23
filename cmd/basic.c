@@ -3,11 +3,11 @@
  * software even on a machine with an FP11. */
 #include "../lib/basic/basic.h"
 
-#define MAXLINES 1500
 #define MAXTEXT 256
 
-static struct line progspace[MAXLINES];
-struct line *prog = progspace;
+/* the lines grow with the program, as far as memory goes */
+struct line *prog;
+static int linecap;
 int nlines;
 jmp_buf failed;
 static const char *message;
@@ -104,11 +104,18 @@ static void enter(const char *s)
 		delete(i, 1);
 	if (!*end)
 		return;
-	if (nlines == MAXLINES)
-		fail(11, "Maximum memory exceeded");
 	text = strdup(end);
 	if (!text)
 		fail(11, "Maximum memory exceeded");
+	if (nlines == linecap) {
+		struct line *p = realloc(prog, (linecap + 64) * sizeof *prog);
+		if (!p) {
+			free(text);
+			fail(11, "Maximum memory exceeded");
+		}
+		prog = p;
+		linecap += 64;
+	}
 	memmove(&prog[i + 1], &prog[i], (nlines - i) * sizeof *prog);
 	prog[i].num = num;
 	prog[i].text = text;

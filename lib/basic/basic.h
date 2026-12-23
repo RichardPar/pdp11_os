@@ -27,7 +27,7 @@ struct var {
 /* result: the variable a multi-line DEF assigns, or -1 */
 struct fn { char name[16]; int entry, nparams, params[MAXPARAMS], result; char type; };
 
-extern struct var vars[MAXVARS];
+extern struct var *vars;		/* nvars of them, up to MAXVARS: grown as the program names them */
 extern int nvars;
 extern struct fn fns[MAXFNS];
 extern int nfns;

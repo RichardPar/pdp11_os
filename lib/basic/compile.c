@@ -10,7 +10,8 @@ int *datapc;
 unsigned *dataline;
 int ndata;
 static int datasize;
-struct var vars[MAXVARS];
+struct var *vars;
+static int varcap;
 int nvars;
 struct fn fns[MAXFNS];
 int nfns;
@@ -216,6 +217,13 @@ static int variable(const char *name, int array)
 			return i;
 	if (nvars == MAXVARS)
 		fail(11, "Too many variables");
+	if (nvars == varcap) {
+		struct var *v = realloc(vars, (varcap + 16) * sizeof *vars);
+		if (!v)
+			fail(11, "Maximum memory exceeded");
+		vars = v;
+		varcap += 16;
+	}
 	memset(&vars[nvars], 0, sizeof vars[0]);
 	strcpy(vars[nvars].name, name);
 	vars[nvars].type = nametype(name);
