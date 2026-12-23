@@ -112,7 +112,6 @@ static void sgr(int at)
 	if ((at & 15) >= 8)
 		os("1;");
 	oc('3'), oc(ansi[at & 7]), os(";4"), oc(ansi[(at >> 4) & 7]), oc('m');
-	acs_on = 0;			/* SGR 0 does not end it, but we track our own */
 }
 /* The unicode of the PC's characters 0xb0 to 0xdf */
 static const unsigned short uni[48] = {
@@ -373,7 +372,7 @@ void tui_redraw(void)
 		front[i].ch = 0;
 	curat = curx = cury = -1;
 	acs_on = 0;
-	os("\033[0m\033[2J");
+	os("\033(B\033[0m\033[2J");
 	tui_refresh();
 }
 
