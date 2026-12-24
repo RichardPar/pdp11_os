@@ -28,7 +28,6 @@ const char *pagetitle(void);
 int field(const char *label, char *v, int max);	/* 1 if changed */
 long numfield(const char *label, long v, long lo, long hi);
 int sure(const char *q);
-char *fdat(int a);
 int pending(int area);
 int nch(int i);
 

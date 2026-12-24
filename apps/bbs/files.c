@@ -6,9 +6,7 @@ static int area;
 
 static char *dat(void)
 {
-	static char p[16];
-	sprintf(p, "files/%02d.dat", area);
-	return p;
+	return fdat(area);
 }
 static int entry(int n, struct fent *f)
 {
@@ -16,7 +14,7 @@ static int entry(int n, struct fent *f)
 }
 static char *path(const struct fent *f)
 {
-	static char p[90];
+	static char p[PATHSZ];
 	sprintf(p, "%s/%s", fa.path, f->name);
 	return p;
 }
@@ -70,7 +68,13 @@ static int fline(int i, const struct fent *f, char *text)
 		if (!below)
 			text = 0;
 	}
-	out("|15%3d|07  %-14s %5s  %.9s %5u  %.34s\n", i, f->name, size(f->size), dstr(f->date, d), f->downs, first);
+	if (strlen(f->name) > 14) {		/* a long name has the line to itself; the rest is under it */
+		out("|15%3d|07  %s\n", i, f->name);
+		if (!more())
+			return 0;
+		out("     %-14s %5s  %.9s %5u  %.34s\n", "", size(f->size), dstr(f->date, d), f->downs, first);
+	} else
+		out("|15%3d|07  %-14s %5s  %.9s %5u  %.34s\n", i, f->name, size(f->size), dstr(f->date, d), f->downs, first);
 	if (!more())
 		return 0;
 	for (p = text; p && *p; p = q) {	/* too much for the line: below it */
@@ -255,7 +259,7 @@ static void say(const char *m)
 /* 1 if a transfer was started. */
 static int download(void)
 {
-	static char want[8][90];
+	static char want[8][PATHSZ];
 	struct fent f;
 	char *av[14], b[40], *p, *pr;
 	int no[8], k = 0, n, i, st;
@@ -318,7 +322,7 @@ static void take(int k, const char *name)
 {
 	struct fent f;
 	struct stat st;
-	char tmp[90], b[20];
+	char tmp[90], b[FNAME];
 	const char *why;
 
 	sprintf(tmp, "hold/up%u.%d", (unsigned)getpid(), k);
@@ -334,7 +338,9 @@ static void take(int k, const char *name)
 	b[sizeof b - 1] = 0;
 	for (;;) {
 		if (!fileok(b) || special(b))
-			out("%s cannot be its name here: use 1 to 14 letters, digits and . _ -.\n", b);
+			out("%s cannot be its name here: use 1 to 63 letters, digits and . _ - + # ~ = , @ ( ).\n", b);
+		else if (strlen(b) > DIRSIZ && !longnames(fa.path))
+			out("This area's disk keeps names of 14 characters only: give %s a shorter one.\n", b);
 		else {
 			strcpy(f.name, b);
 			if (access(path(&f), F_OK) < 0 && link(tmp, holdpath(area, b)) == 0)
@@ -386,7 +392,7 @@ static void take(int k, const char *name)
 static int upload(void)
 {
 	static struct rd r;
-	char *av[7], room[12], base[90], l[40], name[20], *pr;
+	char *av[7], room[12], base[90], l[FNAME + 8], name[FNAME], *pr;
 	long kb;
 	int k;
 

@@ -12,7 +12,7 @@ static char *listing(const char *dir)
 	int len, top = 1, n;
 	if (!infile(p, dir, "FILES.BBS") || rdopen(&r, p) < 0)
 		return 0;
-	if (!(out = malloc(4096))) {
+	if (!(out = malloc(8192))) {
 		rdclose(&r);
 		return 0;
 	}
@@ -24,7 +24,7 @@ static char *listing(const char *dir)
 		if ((q = strchr(l, ' ')))
 			*q = 0;
 		n = strlen(l);
-		if (!fileok(l) || top + n + 1 >= 4096)
+		if (!fileok(l) || top + n + 1 >= 8192)
 			continue;
 		for (q = l; *q; q++)
 			out[top++] = *q >= 'A' && *q <= 'Z' ? *q + 32 : *q;
@@ -41,13 +41,13 @@ static int scandir(int area, const char *dir)
 	struct fent f, x;
 	struct stat st;
 	DIR *d;
-	char p[110], key[18], *only;
+	char p[PATHSZ], key[FNAME + 2], *only;
 	int k, new = 0;
 	if (!(d = opendir(dir)))
 		return -1;
 	only = listing(dir);
 	while ((de = readdir(d))) {	/* also an NFS mount's long names */
-		if (de->d_namlen > DIRSIZ)
+		if (de->d_namlen >= FNAME)
 			continue;
 		memset(&f, 0, sizeof f);
 		memcpy(f.name, de->d_name, de->d_namlen);
@@ -139,7 +139,7 @@ static int filesbbs(int area, const char *dir)
 	static struct rd r;
 	static char l[256], text[ABOUTSZ];
 	struct fent f;
-	char p[90], *q;
+	char p[PATHSZ], *q;
 	int n = -1, len, lines = 0, done = 0;
 
 	if (!infile(p, dir, "FILES.BBS") || rdopen(&r, p) < 0)
@@ -181,7 +181,7 @@ static int filesbbs(int area, const char *dir)
 static void areafiles(int c)
 {
 	struct fent f;
-	char p[90];
+	char p[PATHSZ];
 	const char *why;
 	int n, d;
 	if (c == 's') {

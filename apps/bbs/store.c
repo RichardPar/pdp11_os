@@ -137,10 +137,13 @@ static const struct { const char *key; void *v; char type; } keys[] = {
 };
 #define NKEY ((int)(sizeof keys / sizeof keys[0]))
 
+static void fmigrate(void);
+
 void cfgload(void)
 {
 	char b[80], *p;
 	int fd, i;
+	fmigrate();
 	strcpy(cfg.name, "TeleHog 2");
 	strcpy(cfg.sysop, "Sysop");
 	cfg.newusers = 1, cfg.newlevel = 10, cfg.mins = 60, cfg.idle = 5, cfg.maxfail = 5;
@@ -633,9 +636,26 @@ int fileok(const char *s)
 		return 0;
 	for (n = 0; s[n]; n++)
 		if (!((s[n] >= 'a' && s[n] <= 'z') || (s[n] >= 'A' && s[n] <= 'Z') ||
-		      (s[n] >= '0' && s[n] <= '9') || strchr("._-", s[n])))
+		      (s[n] >= '0' && s[n] <= '9') || strchr("._-+#~=,@()", s[n])))
 			return 0;
-	return n >= 1 && n <= DIRSIZ;
+	return n >= 1 && n < FNAME;
+}
+
+/* Does the disk dir is on keep names of more than 14 characters?  The system's
+ * own does not: it cuts them, so two names that differ later are one file.  A
+ * file is made there and asked for by another name that agrees to 14. */
+int longnames(const char *dir)
+{
+	char a[PATHSZ], b[PATHSZ];
+	int fd, ok;
+	snprintf(a, sizeof a, "%s/.longname-test-0", dir);
+	snprintf(b, sizeof b, "%s/.longname-test-1", dir);
+	if ((fd = open(a, O_WRONLY | O_CREAT | O_EXCL, 0600)) < 0)
+		return 0;
+	close(fd);
+	ok = access(b, F_OK) < 0;
+	unlink(a);
+	return ok;
 }
 
 int copy(const char *from, const char *to)
@@ -657,13 +677,20 @@ int copy(const char *from, const char *to)
 char *holdpath(int area, const char *name)
 {
 	static char p[32];
+	u32 h = 2166136261UL;
+	if (strlen(name) > DIRSIZ) {	/* this disk keeps 14: a long name waits under a short one */
+		for (; *name; name++)
+			h = (h ^ (u8)*name) * 16777619UL;
+		sprintf(p, "hold/%02d/h%08lx", area, h);
+		return p;
+	}
 	sprintf(p, "hold/%02d%s%.14s", area, *name ? "/" : "", name);
 	return p;
 }
 
 const char *release(int area, const char *dir, const char *name)
 {
-	char to[90], *from = holdpath(area, name);
+	char to[PATHSZ], *from = holdpath(area, name);
 	if (access(from, R_OK) < 0)
 		return "it is not in the holding directory";
 	sprintf(to, "%s/%s", dir, name);
@@ -720,8 +747,60 @@ void plain(char *s, int max)
 char *aboutdat(int area)
 {
 	static char p[16];
-	sprintf(p, "files/%02d.txt", area);
+	sprintf(p, "files/%02d.ab", area);
 	return p;
+}
+char *fdat(int area)
+{
+	static char p[16];
+	sprintf(p, "files/%02d.fl", area);
+	return p;
+}
+
+/* Before names could be 63 characters, an area's files were in files/NN.dat, 96 bytes
+ * each, and what FILES.BBS said at more length in files/NN.txt, 256: they are made
+ * over, once, into NN.fl and NN.ab, and then a mark is left. */
+static void fmigrate(void)
+{
+	struct { char name[16], by[NAMESZ], desc[44]; u32 size, date; u16 downs; u8 flags, pad; } o;
+	struct { char name[16], text[ABOUTSZ]; } oa;
+	struct fent f;
+	struct about a;
+	char old[16];
+	int area, i, fd;
+
+	if (access("files/v2", F_OK) == 0 || access("files", F_OK) < 0 || !lock("files"))
+		return;
+	if (access("files/v2", F_OK) < 0) {
+		for (area = 0; area < MAXFAREA; area++) {
+			sprintf(old, "files/%02d.dat", area);
+			for (i = 0; rget(old, i, &o, sizeof o); i++) {
+				memset(&f, 0, sizeof f);
+				memcpy(f.name, o.name, sizeof o.name);
+				memcpy(f.by, o.by, sizeof f.by);
+				memcpy(f.desc, o.desc, sizeof f.desc);
+				f.size = o.size, f.date = o.date, f.downs = o.downs, f.flags = o.flags;
+				if (!rput(fdat(area), i, &f, sizeof f))
+					goto out;
+			}
+			if (i)
+				unlink(old);
+			sprintf(old, "files/%02d.txt", area);
+			for (i = 0; rget(old, i, &oa, sizeof oa); i++) {
+				memset(&a, 0, sizeof a);
+				memcpy(a.name, oa.name, sizeof oa.name);
+				memcpy(a.text, oa.text, ABOUTSZ);
+				if (!rput(aboutdat(area), i, &a, sizeof a))
+					goto out;
+			}
+			if (i)
+				unlink(old);
+		}
+		if ((fd = open("files/v2", O_WRONLY | O_CREAT, 0600)) >= 0)
+			close(fd);
+	}
+out:
+	unlock("files");
 }
 int aboutget(int area, int n, const struct fent *f, char *text)
 {
@@ -747,7 +826,7 @@ int fadd(int area, struct fent *f)
 	char path[16];
 	struct fent x;
 	int i;
-	sprintf(path, "files/%02d.dat", area);
+	strcpy(path, fdat(area));
 	if (!lock("files"))
 		return -1;
 	for (i = 0; rget(path, i, &x, sizeof x) && x.flags & F_USED; i++)
@@ -765,7 +844,7 @@ void fcount(int area)
 	struct farea a;
 	struct fent f;
 	unsigned i, n = 0, w = 0;
-	sprintf(path, "files/%02d.dat", area);
+	strcpy(path, fdat(area));
 	if (!lock("files"))
 		return;
 	for (i = 0; rget(path, i, &f, sizeof f); i++)

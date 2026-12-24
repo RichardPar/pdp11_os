@@ -217,9 +217,62 @@ def card(s):
         s = s.replace(a, b)
     return s
 
+class Screen:
+    """What a terminal shows after the bytes a program wrote with cursor addressing, as a
+    full-screen program such as bbsadm draws, redrawing only what changed."""
+    def __init__(self, w=80, h=25):
+        self.w, self.h = w, h
+        self.clear()
+    def clear(self):
+        self.g = [[' '] * self.w for _ in range(self.h)]
+        self.r = self.c = 0
+        self.pend = ''
+    def feed(self, t):
+        t, self.pend, i = self.pend + t, '', 0
+        while i < len(t):
+            ch = t[i]
+            if ch == '\x1b':
+                m = re.match(r'\x1b\[([0-9;?]*)([A-Za-z])', t[i:])
+                if m:
+                    a = [int(x) if x.isdigit() else 0 for x in m.group(1).replace('?', '').split(';')] or [0]
+                    f, n = m.group(2), (a[0] or 1)
+                    i += m.end()
+                    if f in 'Hf':
+                        self.r = min(self.h - 1, (a[0] or 1) - 1)
+                        self.c = min(self.w - 1, ((a[1] if len(a) > 1 else 0) or 1) - 1)
+                    elif f == 'A': self.r = max(0, self.r - n)
+                    elif f == 'B': self.r = min(self.h - 1, self.r + n)
+                    elif f == 'C': self.c = min(self.w - 1, self.c + n)
+                    elif f == 'D': self.c = max(0, self.c - n)
+                    elif f == 'G': self.c = min(self.w - 1, n - 1)
+                    elif f == 'K':
+                        for x in range(self.c if a[0] == 0 else 0, self.w if a[0] != 1 else self.c + 1):
+                            self.g[self.r][x] = ' '
+                    elif f == 'X':
+                        for x in range(self.c, min(self.w, self.c + n)):
+                            self.g[self.r][x] = ' '
+                    elif f == 'J' and a[0] == 2:
+                        self.clear()
+                    continue
+                if len(t) - i < 24 and not re.match(r'\x1b[()][0-9A-B]', t[i:]) and re.fullmatch(r'\x1b(\[[0-9;?]*)?', t[i:]):
+                    self.pend = t[i:]       # cut off by the end of what was read: the rest is to come
+                    return
+                m = re.match(r'\x1b[()][0-9A-B]', t[i:])
+                i += m.end() if m else 2
+                continue
+            i += 1
+            if ch == '\r': self.c = 0
+            elif ch == '\n': self.r = min(self.h - 1, self.r + 1)
+            elif ch >= ' ' and self.c < self.w:
+                self.g[self.r][self.c] = ch
+                self.c += 1
+    def text(self):
+        return '\n'.join(''.join(r).rstrip() for r in self.g).rstrip()
+
 class Line:
     def __init__(self, name):
         self.name, self.buf, self.log = name, b'', b''
+        self.scr = Screen()
     def expect(self, pat, timeout=30):
         end = time.time() + timeout
         while True:
@@ -233,6 +286,21 @@ class Line:
             if verbose and d:
                 print(self.name, d)
             self.buf += d
+            self.scr.feed(d.decode('latin1'))
+            time.sleep(0.01)
+    def sexpect(self, pat, timeout=30):
+        """Wait until the screen, as a terminal shows it, has pat (a regex, . taking a newline too)."""
+        end = time.time() + timeout
+        while True:
+            t = self.scr.text()
+            m = re.search(pat, t, re.S)
+            if m:
+                return m
+            if time.time() > end:
+                raise AssertionError(f'{self.name}: no {pat!r} on the screen:\n{t}')
+            d = self.recv()
+            self.buf += d
+            self.scr.feed(d.decode('latin1'))
             time.sleep(0.01)
     def cmd(self, c, pat=None, timeout=60):
         """Run a command; return its output up to the next prompt."""
@@ -1772,9 +1840,11 @@ def nfstest():
         return print(f'skip  NFS: no NFS server here exporting {share} to us')
     run = tempfile.mkdtemp(dir=share, prefix='t')
     name = os.path.basename(run)
+    os.chmod(run, 0o755)				# the BBS (user bbs) reads it
     try:
         open(f'{run}/hello.txt', 'w').write('Hello from the host\n')
         open(f'{run}/a_rather_long_name.text', 'w').write('long\n')
+        open(f'{run}/FILES.BBS', 'w').write('a_rather_long_name.text  Said at length\n')
         open(f'{run}/{"n" * 196}.txt', 'w').write('two hundred\n')
         os.mkdir(f'{run}/sub')
         open(f'{run}/sub/inner', 'w').write('inner\n')
@@ -1915,6 +1985,68 @@ def nfstest():
         con.cmd('umount /mnt/nfs; mount', r'(?s)^(?!.*nfs)')
         con.cmd('ls /mnt/nfs', '^$')
         check('nfsmount: umount', True)
+        # the BBS, with names this long (up to 63 characters), by FILES.BBS or not; last, as nfsmount's name pool is nearly full before
+        bbsinstall(con)
+        con.cmd(f'mkdir /mnt/bbsnfs; mount -o owner=bbs,uid={os.getuid()},gid={os.getgid()} 10.0.2.2:{share} /mnt/bbsnfs',
+                '^$', timeout=120)
+        lp = f'/mnt/bbsnfs/{name}'
+        con.cmd(f"echo 'D | Long names | | {lp} | 0 | 0' | bbsadm -a", r'added area: Long names: 1 files added, 1 described')
+        con.cmd('ls -l /bbs/files', r'(?s)-rw------- +1 bbs +144 .* 01\.fl')
+        check('bbsadm -a: a file name of 23 characters is listed from FILES.BBS, and only what it names', True)
+        # callers: the list, a download and an upload, long names whole
+        con.cmd('telnetd -b -u bbs -l /bin/bbs 8080', '^$')
+        a = Caller('ann', web2port)
+        bbsjoin(a, 'Ann')
+        out = a.do('', 'f', 'Number to open', '2\r', r'Long names.*\): \S*$', 'l', r'Long names.*\): \S*$', None).string
+        plain = re.sub(rb'\x1b\[[\d;]*m', b'', out).replace(b'\r', b'')
+        check('the BBS lists a long name on a line of its own, with what FILES.BBS says under it',
+              re.search(rb'  1  a_rather_long_name\.text\n +\d+ .*\n? *Said at length', plain) or
+              re.search(rb'  1  a_rather_long_name\.text\n.*Said at length', plain), plain)
+        a.do('', 'd', 'Download which', '1\r', 'none:', 'y', 'Start receiving now.*\n', None)
+        got = yrecv(a)
+        check('a long name is sent whole by YMODEM', got == [('a_rather_long_name.text', b'long\n')], got)
+        a.do('Done', None, r'Long names.*\): \S*$', 'q', MAIN, None)
+        up = os.urandom(3000)
+        o = Caller('op', web2port)
+        o.do('or NEW:', 'operator\r', 'Password:', 'secret\r', 'Press a key', ' ', MAIN, None)
+        o.do('', 'f', 'Number to open', '2\r', r'Long names.*\): \S*$', 'u', 'none:', 'y', 'Start sending now.*\n', None)
+        ysend(o, 'an_uploaded_file_with_a_long_name_of_forty.bin', up)
+        o.do('Received', None, 'Describe it:', 'Sent at length\r', r'Long names.*\): \S*$', 'q', MAIN, None)
+        time.sleep(2)
+        check('an upload with a long name goes to a disk that keeps it, whole',
+              open(f'{run}/an_uploaded_file_with_a_long_name_of_forty.bin', 'rb').read() == up)
+        con.cmd('ls /bbs/hold/01', r'^(?!(?s:.*)\.bin)')
+        a.do('', 'f', 'Number to open', '2\r', r'Long names.*\): \S*$', 'd', 'Download which', '2\r', 'none:', 'y', 'Start receiving now.*\n', None)
+        got = yrecv(a)
+        check('and a caller takes it back', got == [('an_uploaded_file_with_a_long_name_of_forty.bin', up)], [(n, len(x)) for n, x in got])
+        a.do('Done', None, r'Long names.*\): \S*$', 'q', MAIN, None)
+        a.close()
+        o.close()
+        # an area's list as it was kept before names could be long (96-byte records, in NN.dat and NN.txt)
+        # is made over once: NN.fl and NN.ab, and a mark
+        def l32(v):
+            return struct.pack('<HH', v >> 16, v & 0xffff)        # the PDP-11 keeps the high word first
+        def old(name, by, desc, size, date, downs, flags):
+            return (name.encode().ljust(16, b'\0') + by.encode().ljust(24, b'\0') + desc.encode().ljust(44, b'\0') +
+                    l32(size) + l32(date) + struct.pack('<HBB', downs, flags, 0))
+        open(f'{run}/05.dat', 'wb').write(old('old1.bin', 'Sysop', 'first one', 1234, 1700000000, 3, 1) + bytes(96) +
+                                          old('old3.txt', 'Ann', 'third', 77, 1700000001, 0, 3))
+        open(f'{run}/05.txt', 'wb').write(b'old1.bin'.ljust(16, b'\0') + b'more about the first'.ljust(240, b'\0'))
+        time.sleep(4)
+        con.cmd(f'cp {lp}/05.dat {lp}/05.txt /bbs/files; chown bbs /bbs/files/05.dat /bbs/files/05.txt; rm /bbs/files/v2; bbsadm -m', '^$', timeout=120)
+        con.cmd(f'ls -l /bbs/files', r'(?s)^(?!.*05\.(dat|txt))(?=.*432 .* 05\.fl)(?=.*304 .* 05\.ab)(?=.* v2)')
+        con.cmd(f'cp /bbs/files/05.fl /bbs/files/05.ab {lp}', '^$')
+        fl, ab = open(f'{run}/05.fl', 'rb').read(), open(f'{run}/05.ab', 'rb').read()
+        def new(r):
+            n, by, desc = r[:64].rstrip(b'\0'), r[64:88].rstrip(b'\0'), r[88:132].rstrip(b'\0')
+            hi, lo, dhi, dlo, downs, flags = struct.unpack('<HHHHHB', r[132:143])
+            return n, by, desc, hi << 16 | lo, dhi << 16 | dlo, downs, flags
+        recs = [new(fl[i:i + 144]) for i in range(0, len(fl), 144)]
+        check('an area\'s list is made over from the old records, whole', len(fl) == 432 and recs == [
+            (b'old1.bin', b'Sysop', b'first one', 1234, 1700000000, 3, 1), (b'', b'', b'', 0, 0, 0, 0),
+            (b'old3.txt', b'Ann', b'third', 77, 1700000001, 0, 3)], recs)
+        check('and what FILES.BBS said at more length', len(ab) == 304 and ab[:8] == b'old1.bin' and ab[64:84] == b'more about the first', ab[:100])
+        con.cmd('umount /mnt/bbsnfs', '^$')
         con.send('halt\r')
         con.expect(rb'system halted')
     finally:
@@ -3747,7 +3879,8 @@ class Caller(Tel):
         self.raw = d[i:]
         if b'\x1b[6n' in out and self.kind != 'plain':
             self.asked += 1
-            self.s.sendall(b'\x1b[24;%dR' % (80 if self.asked % 2 else 2 if self.kind == 'utf8' else 4))
+            # the far corner; then a half block and an e acute, each one column in UTF-8, three or two in the PC's characters
+            self.s.sendall(b'\x1b[24;%dR' % (80 if self.asked == 1 else 2 if self.kind == 'utf8' else 4))
         if b'\x1b[c' in out and self.kind == 'vt':
             self.s.sendall(b'\x1b[?62;1;6c')
         return bytes(out)
@@ -3986,7 +4119,7 @@ def bbstest():
     a.do(r'\): \S*$', 'n', r'answers #1(?s:.*)Ann wrote:(?s:.*)> A first(?s:.*)I agree \|12 \|15', '\r', 'the last', 'q', MAIN, None)
     check('and answered, with the text quoted', True)
     # mail, which a third caller cannot see
-    a.do('', 'e', r'Mail.*\): \S*$', 'w', 'To:', 'bob\r', 'Subject:', 'Secret\r', ' 1\x1b.* ', 'psst\r', ' 2', '/s\r', 'Sent: mail 1',
+    a.do('', 'e', r'Mail.*\): \S*$', 'w', r'commas\):', 'bob\r', 'Subject:', 'Secret\r', ' 1\x1b.* ', 'psst\r', ' 2', '/s\r', 'Sent: mail 1',
          'q', MAIN, None)
     b.do('', 'e', r'\): \S*$', 'n', 'Secret(?s:.*)psst(?s:.*)uit:', 'q', r'\): \S*$', 'q', MAIN, None)
     c = call('cat')
@@ -4020,32 +4153,32 @@ def bbstest():
     out = con.cmd('ps -u bbs')
     check('hanging up ends the door and frees the node', 'snake' not in out and len(re.findall(r' bbs\r*\n', out)) == 2, out)
     # the sysop's screens
-    con.send('bbsadm\r')
-    con.expect(rb'\[Nodes\](?s:.*)Ann (?s:.*)Bob ')
+    con.scr.clear(); con.send('bbsadm\r')
+    con.sexpect(r': Nodes(?s:.*)Ann (?s:.*)Bob ')
     con.send('2')
-    con.expect(rb'\[Users\](?s:.*)> Operator(?s:.*)Cat ')
+    con.sexpect(r': Users(?s:.*)Operator(?s:.*)Cat ')
     con.send('\x1b[B')
-    con.expect(rb'> Ann ')
+    con.sexpect(r'Ann ')
     con.send('\r')
-    con.expect(rb'Level.*: \S*0')
+    con.sexpect(r'Level \(200 and up')
     con.send('\x7f\x7f\x7f210\r')
-    con.expect(rb'Minutes')
+    con.sexpect(r'Minutes')
     con.send('\r')
-    con.expect(rb'Ann changed')
+    con.sexpect(r'Ann changed')
     con.send('5')
-    con.expect(rb'\[Doors\](?s:.*)Snake')
+    con.sexpect(r': Doors(?s:.*)Snake')
     con.send('a')
-    con.expect(rb'Name:')
+    con.sexpect(r'Name')
     con.send('Slow\r')
-    con.expect(rb'Command:')
+    con.sexpect(r'Command')
     con.send('sleep 500\r')
-    con.expect(rb'Level:')
+    con.sexpect(r'Level')
     con.send('\r')
-    con.expect(rb'Minutes')
+    con.sexpect(r'Minutes')
     con.send('\x7f\x7f1\r')
-    con.expect(rb'Saved')
+    con.sexpect(r'Saved')
     con.send('1')
-    con.expect(rb'\[Nodes\](?s:.*)> +1 +Ann(?s:.*) 2 +Bob ')
+    con.sexpect(r': Nodes(?s:.*)1 +Ann(?s:.*)2 +Bob ')
     con.send('q')
     con.expect(rb'# $')
     check('bbsadm: levels and doors', True)
@@ -4054,11 +4187,11 @@ def bbstest():
     b.do('Press a key', ' ', 'Which one', '\r', MAIN, None)
     check('a door is stopped when its time is up', True)
     # the sysop's menu from the BBS: Ann has the level now
-    a.do('', 'y', 'level 210', 'q', MAIN, 's', r'\[Nodes\]', '7', r'\[Settings\](?s:.*)Minutes a day', 'q', MAIN, None)
+    a.do('', 'y', 'level 210', 'q', MAIN, 's', r': Nodes', '7', r': Settings(?s:.*)Minutes a day', 'q', MAIN, None)
     check('a sysop manages it from the BBS', True)
     # files: every byte value, and runs of what telnet might change
     odd = bytes(range(256)) * 9 + b'\r\r\0\r\n\xff\xff\0\r' * 300 + os.urandom(3000)
-    b.do('', 'f', r'Which area\?', '1\r', r'General.*\): \S*$', 'u', 'none:', 'y', 'Start sending now.*\n', None)
+    b.do('', 'f', 'Number to open', '1\r', r'General.*\): \S*$', 'u', 'none:', 'y', 'Start sending now.*\n', None)
     ysend(b, 'odd.bin', odd, spoil=True)
     b.do('Received', None, 'Describe it:', 'All the bytes\r', 'Thank you', None, r'General.*\): \S*$', 'l', 'No files here yet', None)
     check('an upload waits for the sysop', True)
@@ -4067,24 +4200,28 @@ def bbstest():
     b.do('Received', None, 'Describe it:', '\r', r'General.*\): \S*$', 'u', 'none:', 'y', 'Start sending now.*\n', None)
     ysend(b, '.hid den', b'y' * 5)
     b.do('cannot be its name', None, 'Name for it', '\r', r'General.*\): \S*$', None)
+    b.do('', 'u', 'none:', 'y', 'Start sending now.*\n', None)
+    ysend(b, 'a_name_longer_than_14.bin', b'z' * 5)
+    b.do('keeps names of 14 characters only', None, 'Name for it', '\r', r'General.*\): \S*$', None)
+    check('a name of more than 14 characters is refused where the disk would cut it', True)
     con.cmd('ls /bbs/files/area1', '^$')
     con.cmd('ls -a /bbs/hold /bbs/hold/00', r'^(?!(?s:.*)(up\d|hid))(?s:.*)odd\.bin(?s:.*)passwd')
-    con.send('bbsadm\r')
-    con.expect(rb'\[Nodes\]')
+    con.scr.clear(); con.send('bbsadm\r')
+    con.sexpect(r': Nodes')
     con.send('4')
-    con.expect(rb'\[Files\](?s:.*)General .* 0 +2 +/bbs/files/area1')
+    con.sexpect(r': Files(?s:.*)General .* 0 +2 +/bbs/files/area')
     con.send('f')
-    con.expect(rb'files in General(?s:.*)odd\.bin +%d\* Bob ' % len(odd))
+    con.sexpect(r'files in General(?s:.*)odd\.bin +%d\* +Bob ' % len(odd))
     con.send('y')
-    con.expect(rb'odd\.bin is in the list now')
+    con.sexpect(r'odd\.bin is in the list now')
     con.send('\x1b[B')
-    con.expect(rb'> passwd')
+    con.sexpect(r'passwd')
     con.send('d')
-    con.expect(rb'Delete the file')
+    con.sexpect(r'Delete the file')
     con.send('y')
-    con.expect(rb'passwd deleted')
+    con.sexpect(r'passwd deleted')
     con.send('q')
-    con.expect(rb'General .* 1 +0 +/bbs')
+    con.sexpect(r'General .* 1 +0 +/bbs')
     con.send('q')
     con.expect(rb'# $')
     con.cmd('ls /bbs/hold/00', '^$')
@@ -4141,30 +4278,34 @@ def bbstest():
     check('a download is cancelled', True)
     # a file bigger than memory allows a program, by way of a directory elsewhere on the disk
     con.cmd('mkdir /pub; cat /bin/netd /bin/basic /bin/fald /bin/dnetd /bin/xedit > /pub/big; cp /etc/motd /pub/motd; wc /pub/big', None)
-    con.send('bbsadm\r')
-    con.expect(rb'\[Nodes\]')
+    con.scr.clear(); con.send('bbsadm\r')
+    con.sexpect(r': Nodes')
     con.send('4')
-    con.expect(rb'\[Files\]')
+    con.sexpect(r': Files')
     con.send('a')
-    con.expect(rb'Name:')
+    con.sexpect(r'hold other areas')
+    con.send('n')
+    con.sexpect(r'Put it under')
+    con.send('\r')
+    con.sexpect(r'Name')
     con.send('Big\r')
-    con.expect(rb'Directory:')
+    con.sexpect(r'Directory')
     con.send('\x15/pub\r')
-    con.expect(rb'Level to see')
+    con.sexpect(r'Level to see')
     con.send('\r')
-    con.expect(rb'Level to upload')
+    con.sexpect(r'Level to upload')
     con.send('\r')
-    con.expect(rb'may not write in it')
+    con.sexpect(r'Nobody can upload there')
     con.send('\x1b[B')
-    con.expect(rb'> +2 Big')
+    con.sexpect(r'Big')
     con.send('f')
-    con.expect(rb'files in Big')
+    con.sexpect(r'files in Big')
     con.send('s')
-    con.expect(rb'2 files added')
+    con.sexpect(r'2 files added')
     con.send('qq')
     con.expect(rb'# $')
     size = int(con.cmd('wc /pub/big').split()[2])
-    b.do('', 'f', 'Which area', '2\r', r'Big.*\): \S*$', 'd', 'Download which', '1 2\r', 'none:', 'g', 'Start receiving now.*\n', None)
+    b.do('', 'f', 'Number to open', '2\r', r'Big.*\): \S*$', 'd', 'Download which', '1 2\r', 'none:', 'g', 'Start receiving now.*\n', None)
     t = time.time()
     got = yrecv(b, g=True)
     t = time.time() - t
@@ -4181,20 +4322,20 @@ def bbstest():
         shutil.rmtree(zdir)
     b.do('Done', None, r'Big.*\): \S*$', 'u', 'takes no uploads', None, r'Big.*\): \S*$', 'q', MAIN, None)
     # FILE_ID.DIZ in the directory is the list's heading; callers may not send one
-    b.do('', 'f', 'Which area', '1\r', r'General.*\): \S*$', 'u', 'none:', 'y', 'Start sending now.*\n', None)
+    b.do('', 'f', 'Number to open', '1\r', r'General.*\): \S*$', 'u', 'none:', 'y', 'Start sending now.*\n', None)
     ysend(b, 'FILE_ID.DIZ', b'mine now')
     b.do('it is not kept', None, r'General.*\): \S*$', 'q', MAIN, None)
     con.cmd("ls /bbs/files/area1 | grep -i diz; echo 'Programs |12of all kinds\x1b[2J and' > /pub/FILE_ID.DIZ; echo more >> /pub/FILE_ID.DIZ".replace('\x1b', ''), '^$')
-    con.send('bbsadm\r')
-    con.expect(rb'\[Nodes\]')
+    con.scr.clear(); con.send('bbsadm\r')
+    con.sexpect(r': Nodes')
     con.send('4')
-    con.expect(rb'\[Files\](?s:.*)Q quit')
+    con.sexpect(r': Files(?s:.*)Q quit')
     con.send('\x1b[B')
-    con.expect(rb'> +2 Big')
+    con.sexpect(r'Big')
     con.send('f')
-    con.expect(rb'files in Big(?s:.*)Q quit')
+    con.sexpect(r'files in Big(?s:.*)Scan the directory')
     con.send('s')
-    con.expect(rb'0 files added')
+    con.sexpect(r'0 files added')
     con.send('qq')
     con.expect(rb'# $')
     # FILES.BBS describes what is in it
@@ -4202,19 +4343,19 @@ def bbstest():
         con.cmd(f'rm -f /pub/{f}', '^$')
         for x in l:
             con.cmd(f"echo '{x}' >> /pub/{f}", '^$')
-    con.send('bbsadm\r')
-    con.expect(rb'\[Nodes\]')
+    con.scr.clear(); con.send('bbsadm\r')
+    con.sexpect(r': Nodes')
     con.send('4')
-    con.expect(rb'\[Files\](?s:.*)Q quit')
+    con.sexpect(r': Files(?s:.*)Q quit')
     con.send('\x1b[B')
-    con.expect(rb'> +2 Big')
+    con.sexpect(r'Big')
     con.send('f')
-    con.expect(rb'files in Big(?s:.*)Q quit')
+    con.sexpect(r'files in Big(?s:.*)Scan the directory')
     con.send('s')
-    con.expect(rb'0 files added, 2 described')
+    con.sexpect(r'0 files added, 2 described')
     con.send('qq')
     con.expect(rb'# $')
-    out = b.do('', 'f', 'Which area', '2\r', r'Big.*\): \S*$', 'l', r'Big.*\): \S*$', 'q').string
+    out = b.do('', 'f', 'Number to open', '2\r', r'Big.*\): \S*$', 'l', r'Big.*\): \S*$', 'q').string
     b.do(MAIN, None)
     plain = re.sub(rb'\x1b\[[\d;]*m', b'', out).replace(b'\r', b'')
     check('FILE_ID.DIZ heads the list', b'  Programs |12of all kinds[2J and\n  more\n\n No  Name' in plain and b'FILE_ID' not in plain, plain)
@@ -4222,7 +4363,7 @@ def bbstest():
           re.search(rb' motd  .* Short\n', plain) and b'FILES.BBS' not in plain, plain)
     # lrzsz, if this machine has it, for a second opinion
     if shutil.which('sb') and shutil.which('rb'):
-        b.do('', 'f', 'Which area', '1\r', r'General.*\): \S*$', None)
+        b.do('', 'f', 'Number to open', '1\r', r'General.*\): \S*$', None)
         os.mkdir(f'{tmp}/rb')
         with open(f'{tmp}/lr.bin', 'wb') as f:
             f.write(odd[::-1])
@@ -4303,16 +4444,16 @@ def bbstest():
         pass
     check('goodbye hangs up', True)
     # wrong passwords close a name, after as many as the settings say
-    con.send('bbsadm\r')
-    con.expect(rb'\[Nodes\]')
+    con.scr.clear(); con.send('bbsadm\r')
+    con.sexpect(r': Nodes')
     con.send('7')
-    con.expect(rb'\[Settings\](?s:.*)Wrong passwords to lock \(0: no\) +5')
+    con.sexpect(r': Settings(?s:.*)Wrong passwords to lock \(0: no\) +5')
     con.send('\x1b[B' * 8)
-    con.expect(rb'> Wrong passwords')
+    con.sexpect(r'Wrong passwords')
     con.send('\r')
-    con.expect(rb'Wrong passwords:\S* \S*5')
+    con.sexpect(r'Enter accepts')
     con.send('\x7f2\r')
-    con.expect(rb'Saved')
+    con.sexpect(r'Saved')
     con.send('q')
     con.expect(rb'# $')
     def bob(*says):
@@ -4328,16 +4469,16 @@ def bbstest():
     bob('or NEW:', 'bob\r', 'Password:', 'no\r', 'too many wrong passwords', None)
     bob('or NEW:', 'bob\r', 'Password:', 'pass\r', 'too many wrong passwords', None)
     con.cmd('tail /bbs/log', 'Bob: closed after 2 wrong passwords')
-    con.send('bbsadm\r')
-    con.expect(rb'\[Nodes\]')
+    con.scr.clear(); con.send('bbsadm\r')
+    con.sexpect(r': Nodes')
     con.send('2')
-    con.expect(rb'\[Users\](?s:.*)Bob +\d+L')
+    con.sexpect(r': Users(?s:.*)Bob +\d+L')
     con.send('/')
-    con.expect(rb'Find:')
+    con.sexpect(r'Find')
     con.send('bob\r')
-    con.expect(rb'> Bob ')
+    con.sexpect(r'Bob ')
     con.send('l')
-    con.expect(rb'Bob unlocked')
+    con.sexpect(r'Bob unlocked')
     con.send('q')
     con.expect(rb'# $')
     bob(*right)

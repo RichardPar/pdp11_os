@@ -1064,6 +1064,15 @@ before the description are left out. What is longer than the list's last column 
 file, up to 8 lines. `Enter` on a file puts your own words in its place; to have it from
 `FILES.BBS` again, make them empty and press `S`.
 
+Where a `FILES.BBS` is, it is the list: `S` adds the files it names (and no others), and callers see
+them in its order. Without one, `S` adds every file in the directory.
+
+A file's name may be up to **63 characters**, of letters, digits and `. _ - + # ~ = , @ ( )`, on a disk
+that keeps them: an NFS, FTP or ext mount, say, where a library with its long names can be offered
+as it is. This system's own disk keeps 14, and cuts a longer name short, so an upload to a directory
+there is refused if its name is longer than that and asks for another. A name over 14 characters has
+a line of the list to itself, with its size, date and description under it.
+
 Neither file is listed itself, and callers cannot upload them.
 
 In the texts `|00` to `|15` set the colour. These codes are filled in, in the texts and in the pictures:

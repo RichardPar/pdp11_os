@@ -289,8 +289,8 @@ static int recvfile(const char *path, int proto, char *name, u32 *room)
 		}
 		blk[3 + n - 1] = 0;
 		p = strrchr((char *)blk + 3, '/');
-		strncpy(name, p ? p + 1 : (char *)blk + 3, 30);
-		name[30] = 0;
+		strncpy(name, p ? p + 1 : (char *)blk + 3, 63);
+		name[63] = 0;
 		for (p = name; *p; p++)
 			if (*p < ' ' || *p > '~')
 				*p = '_';
@@ -756,7 +756,7 @@ static int zdata(int *n)
 /* A batch, into base.0, base.1...; the names to list as they come whole. */
 static void zrecv(const char *base, int list, u32 room)
 {
-	char path[100], name[32], *p;
+	char path[100], name[64], *p;
 	int fd = -1, k = 0, n, bad = 0, end, type, resync = 0;
 	u32 got = 0, size;
 
@@ -816,8 +816,8 @@ static void zrecv(const char *base, int list, u32 room)
 			}
 			zb[n < (int)sizeof zb ? n : (int)sizeof zb - 1] = 0;
 			p = strrchr((char *)zb, '/');
-			strncpy(name, p ? p + 1 : (char *)zb, 30);
-			name[30] = 0;
+			strncpy(name, p ? p + 1 : (char *)zb, 63);
+			name[63] = 0;
 			for (p = name; *p; p++)
 				if (*p < ' ' || *p > '~')
 					*p = '_';
@@ -899,7 +899,7 @@ static void zrecv(const char *base, int list, u32 room)
 
 int main(int argc, char **argv)
 {
-	char path[100], name[32];
+	char path[100], name[64];
 	int i, fd, proto;
 	u32 room;
 

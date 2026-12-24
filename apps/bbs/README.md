@@ -99,7 +99,11 @@ shared memory, so:
 - **Messages:** `msg/NN.idx` has a header and one record for each message, in order of number;
   `msg/NN.tG` has the text. A purge writes both anew with the next G and then replaces the index,
   so a crash leaves the old pair or the new.
-- **Uploads** arrive as `hold/upPID.K` and wait as `hold/NN/NAME`, with an entry in area NN's list
+- **Files:** `files/NN.fl` has a 144-byte record for each file of area NN (a name of 63 characters),
+  and `files/NN.ab` what FILES.BBS says of it at more length. (They were `NN.dat` and `NN.txt`, with
+  names of 14, until 2026-12-24: `store.c` makes those over, once, and leaves `files/v2`.)
+- **Uploads** arrive as `hold/upPID.K` and wait as `hold/NN/NAME` (a name over 14 characters, as
+  `hold/NN/hHASH`, for this disk cuts them), with an entry in area NN's list
   that only the sysop sees. Approving one links or copies it to the area's directory.
 - **Nodes:** `nodes.dat` has a record for each. Others set flags in it (disconnect, page, chat),
   which the node sees within a second, as it looks whenever it waits for a key. A node is free if

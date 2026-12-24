@@ -14,6 +14,8 @@
 #define BBSUSER "bbs"
 
 #define NAMESZ 24
+#define FNAME 64			/* a file's name here: 63 characters (the system's own disk keeps 14) */
+#define PATHSZ 140			/* an area's path (63), a slash and a file's name */
 #define MAXAREA 20			/* message areas; 0 is private mail */
 #define MAXFAREA 200			/* a parent is a u8: up to 254 */
 #define MAXDOOR 20
@@ -68,9 +70,10 @@ struct farea {
 	u8 kind, pend;			/* FA_SECT: holds other areas, not files; uploads that wait */
 };
 #define FA_SECT 1
-/* files/NN.dat: 96 bytes each */
+/* files/NN.fl: 144 bytes each (before names grew to 63 characters it was NN.dat, 96 bytes: store.c
+ * makes those over once) */
 struct fent {
-	char name[16], by[NAMESZ], desc[44];
+	char name[FNAME], by[NAMESZ], desc[44];
 	u32 size, date;
 	u16 downs;
 	u8 flags, pad;
@@ -78,10 +81,10 @@ struct fent {
 #define F_USED 1
 #define F_NEW 2				/* waits for the sysop, in hold/NN */
 
-/* files/NN.txt: for the same entry in NN.dat, what FILES.BBS says when it is
- * more than fits there, or nothing; it is for a file of this name.  256 bytes. */
+/* files/NN.ab: for the same entry in NN.fl, what FILES.BBS says when it is
+ * more than fits there, or nothing; it is for a file of this name.  304 bytes. */
 #define ABOUTSZ 240
-struct about { char name[16], text[ABOUTSZ]; };
+struct about { char name[FNAME], text[ABOUTSZ]; };
 
 /* doors.dat: 128 bytes each */
 struct door { char name[32], cmd[88]; u8 level, used; u16 mins; u8 spare[4]; };
@@ -108,8 +111,8 @@ struct cfg {
 _Static_assert(sizeof(struct user) == 256, "user");
 _Static_assert(sizeof(struct area) == 64, "area");
 _Static_assert(sizeof(struct msg) == 128 && sizeof(struct mhead) == 128, "msg");
-_Static_assert(sizeof(struct farea) == 96 && sizeof(struct fent) == 96, "file");
-_Static_assert(sizeof(struct about) == 256, "about");
+_Static_assert(sizeof(struct farea) == 96 && sizeof(struct fent) == 144, "file");
+_Static_assert(sizeof(struct about) == 304, "about");
 _Static_assert(sizeof(struct door) == 128, "door");
 _Static_assert(sizeof(struct node) == 64, "node");
 
@@ -151,6 +154,8 @@ int infile(char *path, const char *dir, const char *name);	/* name in capitals o
 void plain(char *s, int max);		/* no control characters or escape sequences */
 char *fbdesc(char *l);		/* a FILES.BBS line: the name ended, the description returned */
 char *aboutdat(int area);
+char *fdat(int area);			/* files/NN.fl: the records of an area's files */
+int longnames(const char *dir);	/* does the disk dir is on keep long names? */
 int aboutget(int area, int n, const struct fent *f, char *text);	/* text: ABOUTSZ */
 void aboutput(int area, int n, const struct fent *f, const char *text);	/* "": none */
 int fadd(int area, struct fent *f);	/* new entry: its number or -1 */

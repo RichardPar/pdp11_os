@@ -134,12 +134,6 @@ static void setbar(void)
 }
 
 /* ---- the files page can show an area's files instead ---- */
-char *fdat(int a)
-{
-	static char p[16];
-	sprintf(p, "files/%02d.dat", a);
-	return p;
-}
 
 const char *const texts[NTEXTS] = {"welcome.txt", "main.txt", "messages.txt", "mail.txt", "files.txt",
 	"newuser.txt", "goodbye.txt", "bulletin1.txt", "bulletin2.txt", "bulletin3.txt", "bulletin4.txt",
@@ -326,7 +320,7 @@ static void drawrow(int r)
 	case P_FILES:
 		if (inarea >= 0) {
 			if (rget(fdat(inarea), i, &e, sizeof e))
-				sprintf(l, "%-14s %8lu%c %-23s %5u  %s", e.name, e.size, e.flags & F_NEW ? '*' : ' ',
+				sprintf(l, "%-26.26s %8lu%c %-10.10s %5u  %s", e.name, e.size, e.flags & F_NEW ? '*' : ' ',
 					e.by, e.downs, e.desc);
 		} else if (rget("fareas.dat", i, &f, sizeof f)) {
 			char nm[60], pre[28];
