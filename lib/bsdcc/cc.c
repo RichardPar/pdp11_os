@@ -3,14 +3,16 @@
  *	cc [-c] [-S] [-E] [-O] [-v] [-o out] [-Dname[=v]] [-Uname] [-Idir] file ...
  *
  * file.c goes through cpp, c0, c1 and as; file.s through as; file.o and
- * file.a to ld.  -O puts c2, the optimiser, between c1 and as. */
+ * file.a to ld.  -O puts c2, the optimiser, between c1 and as.  A program of
+ * more than 64 KB of code is divided into overlays by ld (-A), by object file,
+ * unless -Z and -Y say where they go. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 #include <sys/wait.h>
 
-#define MAXARG 48
+#define MAXARG 250	/* files and options: a program of many files */
 
 static char *cppflags[MAXARG], *objs[MAXARG], *made[MAXARG];
 static int ncppflags, nobjs, nmade, verbose;
@@ -81,8 +83,9 @@ static char *other(const char *name, int x)
 
 int main(int argc, char **argv)
 {
-	char *out = 0, *a[MAXARG + 8];
-	int cflag = 0, Sflag = 0, Eflag = 0, Oflag = 0, nsrc = 0, i, j, n;
+	static char *a[MAXARG + 10];
+	char *out = 0;
+	int cflag = 0, Sflag = 0, Eflag = 0, Oflag = 0, nsrc = 0, i, j, n, explicit = 0;
 
 	for (i = 0; i < 5; i++)
 		sprintf(tmp[i], "/tmp/cc%d.%c", getpid(), "i12so"[i]);
@@ -100,7 +103,7 @@ int main(int argc, char **argv)
 		case 'O': Oflag = 1; break;
 		case 'D': case 'U': case 'I': add(cppflags, &ncppflags, s); break;
 		case 'l': break;	/* -lname: /lib/libname.a, in its place */
-		case 'Z': case 'Y': break;	/* ld's overlays, in their places */
+		case 'Z': case 'Y': explicit = 1; break;	/* ld's overlays, in their places */
 		case 'o':
 			if (++i >= argc)
 				fail("-o needs a name", 0);
@@ -182,6 +185,8 @@ int main(int argc, char **argv)
 	if (!cflag && !Sflag && !Eflag && nobjs) {
 		n = 0;
 		a[n++] = "ld";
+		if (!explicit)
+			a[n++] = "-A";	/* overlays, if the program needs them */
 		a[n++] = "-o";
 		a[n++] = out ? out : "a.out";
 		a[n++] = "/lib/crt0.o";

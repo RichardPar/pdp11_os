@@ -1400,7 +1400,17 @@ linker. It compiles old (K&R) C: no prototypes.
   `/lib/libname.a`.
 - Examples are in `/usr/examples`; `check.c` there checks the compiler.
 - `as [-o file.o] file.s`, `ld [-o a.out] file.o ... lib.a ...`
-- Overlays, for more than 64 KB of code: `cc -o big main.c -Z a.c b.c -Z
+- A program of more than 64 KB of code needs no more from you than its files:
+  `cc -o big *.o` (or `ld -A`) links the text as one and, if it comes to over
+  64 KB, divides it into overlays itself. The libraries and the first
+  object (`crt0`) stay in the base; the other object files, which are never
+  divided, are packed in the order given into as few overlays as will do,
+  each as big as the room above the base allows (so a single source file
+  of more than about 48 KB of code must be split). A program that fits is
+  linked as ever. `cc` takes up to 250 files, and `ld` links an object of
+  any size a block at a time. Calls between overlays cost a system call's
+  time, so name files that call each other often next to each other.
+- Or place the overlays yourself, which turns that off: `cc -o big main.c -Z
   c.c -Y more.c` (or `ld ... -Z ... -Y ...`). The files after each `-Z` are
   an overlay, up to 15, which take turns at the same addresses; `-Y` goes
   back to the base, where libraries always go. The base and the biggest
