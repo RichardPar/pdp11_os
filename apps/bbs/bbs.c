@@ -434,7 +434,7 @@ static void you(void)
 			color = !(u.flags & U_PLAIN);
 			usave();
 			break;
-		case 'Q': case '\n':
+		case 'Q':
 			return;
 		}
 	}
@@ -714,7 +714,7 @@ int main(void)
 		n = menu(pr);
 		usave();		/* takes up what the sysop has changed */
 		switch (n) {
-		case '?': show("main.txt"); break;
+		case '?': case '\n': show("main.txt"); break;
 		case 'M': messages(); break;
 		case 'E': mail(); break;
 		case 'F': files(); break;

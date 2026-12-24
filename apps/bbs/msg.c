@@ -292,7 +292,8 @@ static void addressbook(void)
 	char a[NAMESZ], list[LISTSZ];
 	for (;;)
 		switch (menu("|14Address book|07 (L A D Q): ")) {
-		case 'Q': case '\n': return;
+		case 'Q': return;
+		case '\n': break;
 		case 'L': blist(); break;
 		case 'A':
 			if (!ask("|14Alias (a short name):|07 ", a, 16, 0))
@@ -629,8 +630,8 @@ void messages(void)
 		}
 		sprintf(pr, "|14%s|07 (A S N R L P Q ?): ", a.name);
 		switch (menu(pr)) {
-		case '?': show("messages.txt"); break;
-		case 'Q': case '\n': return;
+		case '?': case '\n': show("messages.txt"); break;
+		case 'Q': return;
 		case 'A': if ((c = pick())) area = c; break;
 		case 'S': scan(); break;
 		case 'N': reader(&a, area, u.read[area] + 1); break;
@@ -658,8 +659,8 @@ void mail(void)
 	show("mail.txt");
 	for (;;)
 		switch (menu("|14Mail|07 (N R L W B Q ?): ")) {
-		case '?': show("mail.txt"); break;
-		case 'Q': case '\n': return;
+		case '?': case '\n': show("mail.txt"); break;
+		case 'Q': return;
 		case 'N': reader(&a, 0, u.read[0] + 1); break;
 		case 'R':
 			if ((c = number("|14Mail number:|07 ")) > 0)

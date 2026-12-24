@@ -554,8 +554,8 @@ void files(void)
 			return;
 		sprintf(pr, "|14%s|07 (A L V D U Q ?): ", fa.name);
 		switch (c = menu(pr)) {
-		case '?': show("files.txt"); break;
-		case 'Q': case '\n': return;
+		case '?': case '\n': show("files.txt"); break;
+		case 'Q': return;
 		case 'A': if ((n = pick(fa.parent)) >= 0) area = n; break;
 		case 'L': list(); break;
 		case 'V': view(); break;
