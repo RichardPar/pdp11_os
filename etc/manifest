@@ -106,6 +106,7 @@
 /etc/motd 0644 0 0 f:etc/motd
 /etc/issue 0644 0 0 f:etc/issue
 /etc/httpd 0644 0 0 f:etc/httpd
+/etc/cluster 0600 0 0 f:etc/cluster
 /etc/pkg 0755 0 0 d
 /etc/pkg/sources.list.d 0755 0 0 d
 /etc/pkg/sources.list 0644 0 0 f:etc/pkg/sources.list

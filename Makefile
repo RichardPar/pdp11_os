@@ -7,10 +7,10 @@ O := build
 KSRC_C := $(wildcard sys/kern/*.c sys/dev/*.c)
 KOBJ   := $O/sys/machine/low.o $O/lib/libc/mem.o $(KSRC_C:%.c=$O/%.o)	# low.o first
 LIBGCC  = $(shell $(CC) $(CPUFLAGS) -print-libgcc-file-name)
-LIBOBJ := $(patsubst %,$O/lib/libc/%.o,libc pw sys stubs mem jmp rd stdio scanf malloc exit system stdlib str ctype unix dir cpuname sha256 crc32c time time0 assert socket dnet ndbm ovl)
+LIBOBJ := $(patsubst %,$O/lib/libc/%.o,libc pw sys stubs mem jmp rd stdio scanf malloc exit system stdlib str ctype unix dir cpuname sha256 crc32c time time0 assert socket dnet ndbm ovl cluster)
 CMDS   := $(basename $(notdir $(wildcard cmd/*.c)))
 ETCBIN := init getty
-SUID   := passwd su
+SUID   := passwd su crun cpar
 LIBBIN := dnmount nfsmount ftpmount extmount
 # pet: set-user-ID to uid 7, which owns /lib/pets (cmd/pet.c)
 PLAIN  := $(filter-out $(ETCBIN) $(SUID) $(LIBBIN) pet,$(CMDS))

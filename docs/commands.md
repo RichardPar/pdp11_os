@@ -15,6 +15,7 @@ failure. Commands marked *(root)* refuse other users or need root's files.
 | [Disks](#disks) | `mount umount df dd mkfs fsck resizefs part tu58d` |
 | [Network hardware](#network-hardware) | `modload modunload lsmod ether` |
 | [TCP/IP](#tcpip) | `netd telnetd httpd ftpd ftp ifconfig ping host ntpdate nc` |
+| [The cluster](#the-cluster) | `clusterd cluster crun cpar` |
 | [DECnet](#decnet) | `dnetd nmld ncp loop dndir dntype dncopy dndel dnrename sethost ctermd fald` |
 | [The BBS](#the-bbs) | `bbs bbsadm bbsxfer` |
 | [X programs](#x-programs) | `xclock xdesk xedit xfilemanager xfract xterm xviewer` |
@@ -24,7 +25,7 @@ failure. Commands marked *(root)* refuse other users or need root's files.
 | [Test programs](#test-programs) | `stress cctest serseq` |
 
 Alphabetically: [`[`](#test), [`basic`](#basic), [`bbs`](#bbs), [`bbsadm`](#bbsadm), [`bbsxfer`](#bbsxfer), [`cat`](#cat), [`cctest`](#test-programs),
-[`chmod`](#chmod), [`chown`](#chown), [`config`](#config), [`cp`](#cp-mv), [`cron`](#cron), [`cut`](#cut),
+[`chmod`](#chmod), [`cluster`](#cluster), [`clusterd`](#clusterd), [`cpar`](#cpar), [`crun`](#crun), [`chown`](#chown), [`config`](#config), [`cp`](#cp-mv), [`cron`](#cron), [`cut`](#cut),
 [`date`](#date), [`dd`](#dd), [`df`](#df), [`dncopy`](#dncopy), [`dndel`](#dndel), [`dndir`](#dndir), [`dnetd`](#dnetd),
 [`ctermd`](#ctermd), [`dnrename`](#dnrename), [`fald`](#fald), [`nmld`](#nmld), [`dntype`](#dntype), [`echo`](#echo),
 [`edit`](#edit), [`env`](#env), [`ether`](#ether), [`expr`](#expr),
@@ -472,7 +473,7 @@ There is no undo.
 ![edit](images/edit.png)
 
 ### config
-A full-screen editor for the machine's setup, root only. Four pages (Tab, or left and
+A full-screen editor for the machine's setup, root only. Five pages (Tab, or left and
 right, change page; up and down pick a setting; Enter or space change it; `s` saves,
 `q` quits):
 
@@ -489,6 +490,10 @@ right, change page; up and down pick a setting; Enter or space change it; `s` sa
   (`host:/path` for NFS, `ftp://host/path` for FTP, `NODE"user password"::dir` for
   DECnet), the directory to mount it on, and NFS or FTP options. They go in `/etc/mounts`, which only root can read,
   and `mount -a &` in `/etc/rc`.
+- **Cluster:** whether `clusterd` starts (it needs `netd`), this machine's host name
+  (`/etc/hostname`), and the cluster's name, key and whether root may be run as, which are
+  `name`, `key` and `root` in `/etc/cluster` (mode 0600; other lines of it, such as `allow`, are
+  kept). Without a key the machines only see each other; running as root needs one.
 
 The files are edited where they stand, and each is read again just before it is written,
 so comments and lines you have added by hand are kept. `/etc/rc` gets a block between two
@@ -861,6 +866,75 @@ Set the clock from an NTP server. `-q` only shows the difference.
 Netcat: standard input goes out, and what comes in goes to standard output.
 `-u` uses UDP. It ends when both directions are done (with `-u`, at the end of
 input or on ^C).
+
+## The cluster
+
+Machines on one network that share a cluster name find each other, and can run
+programs for one another. `clusterd` does it; start it after `netd`. It
+broadcasts a small beacon every 5 seconds to the network's broadcast address
+(UDP port 4711) with this machine's name, uptime, free memory and processes,
+and listens for the others'. A machine that is silent for 15 seconds is shown
+down, and forgotten after 60. Broadcasts reach only the one subnet.
+
+`/etc/cluster`, read by `clusterd`, `crun` and `cpar`, one setting to a line,
+`#` for comments:
+
+    name pdp11          # the cluster: only the same name join (default pdp11)
+    key  a-secret       # up to 32 characters, the same on every machine
+    allow /bin/         # where programs may be run from (up to 4; default /bin/)
+    root no             # yes: root may be run as, from another machine
+    port 4711           # UDP, the beacons
+    xport 4712          # TCP, programs to run
+
+Without a `key` machines still see each other, but nothing is run: the beacons
+are not signed and the TCP port is not opened. With one, every beacon carries an
+HMAC-SHA-256 of itself, and a machine starting a program proves it knows the key
+by signing a number the other side chose, so a recording cannot be played back.
+The file should be mode 0600. Whoever has the key can run any program in the
+`allow` directories as any user but root on all of them, as with `rsh`: the
+input and output of what is run are not encrypted, so keep it to a network you
+trust. Name the machines with `/etc/hostname`: they all call themselves `pdp11`
+otherwise.
+
+### clusterd
+`clusterd [-f]` *(root)*
+Keeps who is there in `/tmp/cluster` and, if there is a key, runs programs for
+the others, up to four at a time, each as the user who asked for it, in that
+user's home directory with `PATH=/bin`. `-f` stays in the foreground and says
+who comes and goes.
+
+### cluster
+`cluster [-w]`
+Lists the machines, this one first: name, address, state (`self`, `up`, `down`), uptime, free
+memory, processes used of the table, and whether it runs programs. `-w` shows it
+again every 2 seconds.
+
+### crun
+`crun [-n node | -r] command [argument ...]`
+Runs a command on another machine, as you, with your input, output and errors. `node` is a
+name from `cluster`, an address, or `self`. Without it the machine with most free memory
+(`-r`: but not this one). A command with no `/` is taken from `/bin`. Its exit status is the
+command's; 255 if the machine was lost. `crun` is set-user-ID root to read the key, and
+gives that up before it does anything else.
+
+    crun -n lab2 ps
+    crun -r sort < names.txt > sorted.txt
+
+### cpar
+`cpar [-j jobs] [-r] command [argument ...]`
+Runs many commands at once, spread over the machines. Each line of the input is one job; it
+is put where the argument `{}` is, or at the end. Up to `-j` run at a time (default 4, at most 16), each on
+the machine with fewest of this `cpar`'s jobs and then most free memory. What each prints
+comes out whole, in the order of the lines. A job whose machine is lost is run again on
+another, twice at most. The exit status is the number of jobs that failed.
+
+    ls *.txt | cpar -j 6 gzip {}
+
+A program must be on the machine it runs on, at the same path, and reads that machine's
+files: the jobs share nothing but their arguments, input and output. A directory mounted on each
+(`nfsmount`, `ftpmount`) is one way to give them the same files. From a program, `rexec()` in
+`<cluster.h>` is the call under both: `rexec(node, argv, in, out, err)` starts the program and
+returns a process to wait for.
 
 ## DECnet
 

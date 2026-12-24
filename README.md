@@ -17,6 +17,10 @@ is on and what is fitted. It needs split I/D and 22-bit addressing, so not the
   extra KL11s.
 - **Network:** TCP/IP with telnet logins and a small web server, and DECnet
   Phase IV, on a DEUNA/DELUA (Unibus) or DEQNA/DELQA (Q-bus) Ethernet card.
+- **Cluster:** `clusterd` finds the other machines on the network by broadcast, and `cluster`
+  lists them; `crun` runs a program on one, and `cpar` spreads many jobs over all of them
+  (the least loaded first, run again elsewhere if a machine is lost). A shared key in
+  `/etc/cluster` signs it all. See [the cluster](docs/commands.md#the-cluster).
 - **Archives:** `tar`, `gzip`, `zip` and `lha` files, made and read, to and from other systems
 - **Other filesystems:** a disk can be divided (`make part`, `part`), with the
   system's own filesystem in partition 1. An ext2, ext3 or ext4 one elsewhere is
@@ -48,6 +52,42 @@ This project is an AI-assisted creation.
 The [table of tested combinations](#tested-combinations) says what ran where.
 On Q-bus the disks are RLV12 (or an RH70-compatible controller for RP) and
 MSCP, the serial lines DZV11, and an RK05 is used only with 256 KB or less.
+
+## Using the cluster
+
+On every machine: a cluster name and the same key in `/etc/cluster` (or the Cluster page of
+`config`), a name of its own in `/etc/hostname`, and `clusterd` after `netd` in `/etc/rc`.
+
+    # /etc/cluster (mode 0600)           # /etc/hostname
+    name lab                             lab1
+    key  a-long-secret
+
+`cluster` then lists who is there. Ordinary programs need no changes: `crun` and `cpar` start
+them on another machine as you, with your input and output, and give back their exit status.
+
+    cluster                                  # who is up, how much memory and room each has
+    crun -n lab2 ps                          # a command on a named machine
+    crun -r sort < names > sorted            # on the machine with most room, not this one
+    crun -r gzip -c < big.txt > big.txt.gz   # compress elsewhere: the data goes through stdin/stdout
+    crun -r sh -c 'echo $USER; cat /etc/hostname'
+
+Many jobs at once: each line of the input is one job, put where `{}` is (or at the end), and
+they are spread over the machines, each run on the least busy. The output of each comes out
+whole, in the order of the lines.
+
+    ls /mnt/files/*.txt | cpar -j 6 gzip {}   # six at a time over the whole cluster
+    cpar -r -j 2 sh /lib/job.sh {}           # a script of yours, at that path on each machine: only on the others
+
+Two things to know. The program runs on the other machine, in your home directory there, with
+`PATH=/bin`, and sees that machine's files: use full paths, and for files give each machine the
+same directory, such as an NFS export mounted on the same name on each (`nfsmount`, or a
+line in `/etc/mounts`). Or pass the data through standard input and output, as `sort` and
+`gzip` do above. And it only helps for work that takes a good while: a job of a few seconds
+is dominated by starting it somewhere else, so give `cpar` jobs that each run for ten seconds or
+more.
+
+From C, `rexec()` in `<cluster.h>` starts a program on another machine and gives back a
+process to wait for; see the cluster pages of [docs/commands.md](docs/commands.md#the-cluster).
 
 ## Tested combinations
 

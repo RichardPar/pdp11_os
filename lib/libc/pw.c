@@ -81,6 +81,36 @@ static void sha(u8 *out, const u8 *m, int n)
 	}
 }
 
+/* SHA-256 of any length (cluster.c's HMAC): the whole blocks, then the end. */
+void sha256(u8 *out, const u8 *m, u16 n)
+{
+	static const u32 iv[8] = { 0x6a09e667UL, 0xbb67ae85UL, 0x3c6ef372UL, 0xa54ff53aUL,
+		0x510e527fUL, 0x9b05688cUL, 0x1f83d9abUL, 0x5be0cd19UL };
+	u32 h[8], bits = (u32)n << 3;
+	u8 b[128];
+	u16 r = n & 63;
+	int i, len = r < 56 ? 64 : 128;
+	memcpy(h, iv, sizeof h);
+	for (; n >= 64; n -= 64, m += 64)
+		sha256block(h, m, K);
+	memset(b, 0, sizeof b);
+	memcpy(b, m, n);
+	b[n] = 0200;
+	b[len - 4] = bits >> 24;
+	b[len - 3] = bits >> 16;
+	b[len - 2] = bits >> 8;
+	b[len - 1] = bits;
+	sha256block(h, b, K);
+	if (len == 128)
+		sha256block(h, b + 64, K);
+	for (i = 0; i < 8; i++) {
+		out[i * 4] = h[i] >> 24;
+		out[i * 4 + 1] = h[i] >> 16;
+		out[i * 4 + 2] = h[i] >> 8;
+		out[i * 4 + 3] = h[i];
+	}
+}
+
 /* h0 = sha(salt pw); then 100 times h = sha(h pw).  Salt is 8 characters,
  * the password at most 23.  Must match tools/mkfs.py. */
 void pwhash(char *out, const char *salt, const char *pw)

@@ -1,12 +1,13 @@
 /* config - a full-screen editor for the machine's setup: TCP/IP (/etc/net and the
  * network programs started from /etc/rc), DECnet (/etc/decnet and dnetd), and what
  * is attached to each serial line (a login, or the TU58 drive: /etc/ttys and tu58d), and
- * the remote directories mounted at boot (/etc/mounts, which mount -a reads).
+ * the remote directories mounted at boot (/etc/mounts, which mount -a reads), and the
+ * cluster (clusterd at boot, /etc/cluster and /etc/hostname).
  *
  * Up/down pick a setting, Enter or space changes it, Tab or left/right change page,
  * s saves, q quits.  Root only.  The lines config makes in /etc/rc sit between two
  * marker comments; other lines of /etc/rc are kept as they are.  A line that holds
- * only commands config knows (modload of xu or xq, netd, telnetd, httpd, ftpd, dnetd, tu58d
+ * only commands config knows (modload of xu or xq, netd, telnetd, httpd, ftpd, dnetd, clusterd, tu58d
  * with -l and -b, mount -a) is taken over by it.  Changes take effect at the next boot. */
 #include <game.h>
 #include <ctype.h>
@@ -15,10 +16,11 @@
 enum { E_ETH, E_MODE, E_IP, E_MASK, E_GW, E_DNS, E_NETD, E_TELNETD, E_HTTPD, E_BBS, E_FTPD,
        E_DNETD, E_DNADDR, E_DNNAME,
        E_CON, E_TTY0, E_TTY7 = E_TTY0 + 7, E_S1, E_S3 = E_S1 + 2, E_BAUD,
-       E_M0, E_MLAST = E_M0 + 3 * 4 - 1, NR };
+       E_M0, E_MLAST = E_M0 + 3 * 4 - 1,
+       E_CLUSTERD, E_HOST, E_CLNAME, E_CLKEY, E_CLROOT, NR };
 #define NMOUNT 4		/* each: source, directory, options */
 #define NPORT 12
-enum { V_NONE, V_IP, V_IPOPT, V_DNADDR, V_DNNAME, V_BAUD, V_MSRC, V_MDIR, V_MOPT };
+enum { V_NONE, V_IP, V_IPOPT, V_DNADDR, V_DNNAME, V_BAUD, V_MSRC, V_MDIR, V_MOPT, V_HOST, V_CLNAME, V_CLKEY };
 #define BEGIN "# --- config: written by config, edit with it ---"
 #define END "# --- end config ---"
 
@@ -36,10 +38,10 @@ static struct row r[NR];
 static char tu58line[16] = "ttyS3";
 static char out[2048];
 static int nout, dirty, page, sel;
-#define NPAGE 4
-static const char *const pagename[NPAGE] = {"TCP/IP", "DECnet", "Serial lines", "Mounts"};
-static const int plo[NPAGE] = {E_ETH, E_DNETD, E_CON, E_M0},
-		 phi[NPAGE] = {E_FTPD, E_DNNAME, E_BAUD, E_MLAST};
+#define NPAGE 5
+static const char *const pagename[NPAGE] = {"TCP/IP", "DECnet", "Serial lines", "Mounts", "Cluster"};
+static const int plo[NPAGE] = {E_ETH, E_DNETD, E_CON, E_M0, E_CLUSTERD},
+		 phi[NPAGE] = {E_FTPD, E_DNNAME, E_BAUD, E_MLAST, E_CLROOT};
 
 static void def(int i, const char *label, const char *choices, const char *v, int pg, int chk,
 		const char *help)
@@ -237,6 +239,8 @@ static int rcline(char *line, int apply)
 			if (apply) setv(E_FTPD, "on");
 		} else if (!strcmp(seg, "dnetd")) {
 			if (apply) setv(E_DNETD, "on");
+		} else if (!strcmp(seg, "clusterd")) {
+			if (apply) setv(E_CLUSTERD, "on");
 		} else if (!strcmp(seg, "mount -a")) {
 			;		/* written when there are mounts */
 		} else if (!strncmp(seg, "tu58d", 5) && (seg[5] == ' ' || !seg[5])) {
@@ -295,6 +299,36 @@ static void load_ttys(void)
 	setv(E_CON, "getty");
 }
 
+static void load_cluster(void)
+{
+	static char b[1024];
+	char *p = b, *l, *v;
+	setv(E_CLNAME, "pdp11");
+	setv(E_CLKEY, "");
+	setv(E_CLROOT, "off");
+	readfile("/etc/cluster", b, sizeof b);
+	while ((l = nextline(&p)) != NULL) {
+		l = trim(l);
+		if (!*l || *l == '#')
+			continue;
+		if ((v = strpbrk(l, " \t")) != NULL)
+			*v++ = 0, v = trim(v);
+		else
+			v = l + strlen(l);
+		if (!strcmp(l, "name") && *v)
+			setv(E_CLNAME, v);
+		else if (!strcmp(l, "key"))
+			setv(E_CLKEY, v);
+		else if (!strcmp(l, "root"))
+			setv(E_CLROOT, *v == 'y' ? "on" : "off");
+	}
+	p = b;
+	b[0] = 0;
+	readfile("/etc/hostname", b, sizeof b);
+	l = nextline(&p);
+	setv(E_HOST, l ? trim(l) : "");
+}
+
 static void load(void)
 {
 	int i;
@@ -328,11 +362,20 @@ static void load(void)
 		def(E_M0 + 3 * i + 2, "  Mount options", 0, "", 3, V_MOPT,
 		    "optional, as uid=1000,gid=1000 (who to be on the server)");
 	}
+	def(E_CLUSTERD, "clusterd", "on|off", "off", 4, 0,
+	    "finds the other machines on the network; crun and cpar then run programs on them");
+	def(E_HOST, "Host name", 0, "", 4, V_HOST,
+	    "this machine's name in the cluster, in /etc/hostname: each needs its own (empty: unchanged)");
+	def(E_CLNAME, "Cluster name", 0, "pdp11", 4, V_CLNAME, "only machines with the same name join; up to 11 letters, digits, - and _");
+	def(E_CLKEY, "Key", 0, "", 4, V_CLKEY,
+	    "the same on every machine; with it they run programs for each other. Empty: only seen");
+	def(E_CLROOT, "Run as root", "on|off", "off", 4, 0, "let root on another machine run programs here as root; needs a key");
 	load_net();
 	load_decnet();
 	load_rc();
 	load_ttys();
 	load_mounts();
+	load_cluster();
 }
 
 /* ---- checking and writing ---- */
@@ -374,6 +417,22 @@ static int nameok(const char *s)
 	}
 	return i >= 1 && i <= 6 && al;
 }
+static int namechars(const char *s, int min, int max)
+{
+	int i;
+	for (i = 0; s[i]; i++)
+		if (!isalnum((unsigned char)s[i]) && s[i] != '-' && s[i] != '_')
+			return 0;
+	return i >= min && i <= max;
+}
+static int keyok(const char *s)
+{
+	int i;
+	for (i = 0; s[i]; i++)
+		if (s[i] <= ' ' || s[i] >= 127 || s[i] == '#')
+			return 0;
+	return i <= 32;
+}
 static int valid(int i)
 {
 	const char *v = r[i].v;
@@ -386,6 +445,9 @@ static int valid(int i)
 	case V_MSRC: return !*v || strstr(v, "::") || (strstr(v, ":/") && !strpbrk(v, " \t\""));
 	case V_MDIR: return !*v || (*v == '/' && v[1] && !strpbrk(v, " \t\"#"));
 	case V_MOPT: return !strpbrk(v, " \t\"#");
+	case V_HOST: return namechars(v, 0, 15);
+	case V_CLNAME: return namechars(v, 1, 11);
+	case V_CLKEY: return keyok(v);
 	}
 	return 1;
 }
@@ -404,11 +466,17 @@ static const char *problem(int *where)
 	}
 	*where = E_ETH;
 	if (!strcmp(r[E_ETH].v, "none") && (on(E_NETD) || on(E_TELNETD) || on(E_HTTPD) || on(E_BBS) ||
-					    on(E_FTPD) || on(E_DNETD)))
-		return "netd, telnetd, httpd, the BBS, ftpd and dnetd need an Ethernet driver";
+					    on(E_FTPD) || on(E_DNETD) || on(E_CLUSTERD)))
+		return "netd, telnetd, httpd, the BBS, ftpd, dnetd and clusterd need an Ethernet driver";
 	*where = E_NETD;
 	if ((on(E_TELNETD) || on(E_HTTPD) || on(E_BBS) || on(E_FTPD)) && !on(E_NETD))
 		return "telnetd, httpd, the BBS and ftpd need netd";
+	*where = E_CLUSTERD;
+	if (on(E_CLUSTERD) && !on(E_NETD))
+		return "clusterd needs netd (on the TCP/IP page)";
+	*where = E_CLROOT;
+	if (on(E_CLROOT) && !*r[E_CLKEY].v)
+		return "running as root needs a key";
 	*where = E_BBS;
 	if (on(E_BBS) && access("/bbs/users.dat", F_OK) < 0)
 		return "the BBS is not set up yet: run bbsadm -i first";
@@ -529,13 +597,13 @@ static void rcblock(void)
 {
 	char chain[160];
 	int i, tu = -1, first = 1;
-	static const int svc[6] = {E_NETD, E_TELNETD, E_HTTPD, E_BBS, E_FTPD, E_DNETD};
-	static const char *const sn[6] = {"netd", "telnetd", "httpd", BBS, "ftpd", "dnetd"};
+	static const int svc[7] = {E_NETD, E_TELNETD, E_HTTPD, E_BBS, E_FTPD, E_DNETD, E_CLUSTERD};
+	static const char *const sn[7] = {"netd", "telnetd", "httpd", BBS, "ftpd", "dnetd", "clusterd"};
 	ap("%s\n", BEGIN);
 	chain[0] = 0;
 	if (strcmp(r[E_ETH].v, "none"))
 		snprintf(chain, sizeof chain, "modload /lib/%s.mod", r[E_ETH].v), first = 0;
-	for (i = 0; i < 6; i++)
+	for (i = 0; i < 7; i++)
 		if (on(svc[i])) {
 			strcat(chain, first ? "" : " && ");
 			strcat(chain, sn[i]);
@@ -587,6 +655,45 @@ static int edit_rc(void)
 	return writefile("/etc/rc");
 }
 
+/* /etc/cluster: the name, key and root lines are replaced (no key: no line); the others,
+ * and the comments, stay.  Mode 0600: the key is in it. */
+static int edit_cluster(void)
+{
+	static char b[1024];
+	char *p = b, *l, c[120], *t, *e;
+	int hn = 0, hk = 0, hr = 0;
+	nout = 0;
+	if (readfile("/etc/cluster", b, sizeof b) <= 0)
+		ap("# The cluster, for clusterd, crun and cpar.\n");
+	while ((l = nextline(&p)) != NULL) {
+		strncpy(c, l, sizeof c - 1);
+		c[sizeof c - 1] = 0;
+		t = trim(c);
+		e = strpbrk(t, " \t");
+		if (e)
+			*e = 0;
+		if (!strcmp(t, "name"))
+			ap("name %s\n", r[E_CLNAME].v), hn = 1;
+		else if (!strcmp(t, "key")) {
+			if (*r[E_CLKEY].v)
+				ap("key %s\n", r[E_CLKEY].v);
+			hk = 1;
+		} else if (!strcmp(t, "root"))
+			ap("root %s\n", on(E_CLROOT) ? "yes" : "no"), hr = 1;
+		else
+			ap("%s\n", l);
+	}
+	if (!hn)
+		ap("name %s\n", r[E_CLNAME].v);
+	if (!hk && *r[E_CLKEY].v)
+		ap("key %s\n", r[E_CLKEY].v);
+	if (!hr)
+		ap("root %s\n", on(E_CLROOT) ? "yes" : "no");
+	if (writefile_mode("/etc/cluster", 0600) < 0)
+		return -1;
+	return chmod("/etc/cluster", 0600);
+}
+
 static int save(void)
 {
 	const char *v[4];
@@ -617,6 +724,13 @@ static int save(void)
 		return -1;
 	if (edit_mounts() < 0)
 		return -1;
+	if (edit_cluster() < 0)
+		return -1;
+	if (*r[E_HOST].v) {
+		v[0] = r[E_HOST].v;
+		if (edit_data("/etc/hostname", v, 1, "") < 0)
+			return -1;
+	}
 	return edit_rc();
 }
 
@@ -656,6 +770,12 @@ static void drawpage(void)
 		AT(18, 1);
 		fputs(" Mounts: made at boot, once the network is up, by mount -a." NL
 		      " Kept in /etc/mounts, which only root can read.", stdout);
+	}
+	if (page == 4) {
+		AT(18, 1);
+		fputs(" Cluster: machines with the same name find each other by broadcast on" NL
+		      " this network (cluster lists them). With a key, crun and cpar run programs" NL
+		      " on them. Kept in /etc/cluster, which only root can read.", stdout);
 	}
 	AT(23, 1);
 	fputs("\033[2mup/down  enter or space change  tab page  s save  q quit\033[0m", stdout);

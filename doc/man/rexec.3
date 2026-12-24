@@ -1,0 +1,89 @@
+.TH REXEC 3
+.SH NAME
+rexec, cl_members, cl_pick, cl_init \- run a program on another machine of the cluster
+.SH SYNOPSIS
+.B #include <cluster.h>
+.br
+.B int rexec(const char *node, char *const argv[], int in, int out, int err);
+.br
+.B int cl_members(struct clmember *table, int max);
+.br
+.B struct clmember *cl_pick(struct clmember *table, int n, int remote);
+.br
+.B int cl_init(void);
+.SH DESCRIPTION
+.I Rexec
+asks the machine
+.I node
+to run the program
+.IR argv [0],
+a full path, with the arguments
+.IR argv ,
+as the caller.
+.I Node
+is a name from
+.IR cluster (1),
+an address, or
+.BR self ;
+a null pointer or
+.B any
+is the machine with most free memory, and
+.B other
+the same but not this one.
+What can be read from the descriptor
+.I in
+is its standard input; its standard output and errors are written to
+.I out
+and
+.IR err .
+Any of the three may be \-1, for no input and output thrown away.
+.PP
+The value is the number of a process that holds the connection: wait for it with
+.IR waitpid ,
+and its exit status is the program's, or 255 if the machine was lost.
+It exists until the program has ended, so the descriptors need not be left open.
+.PP
+It needs the
+.B key
+of
+.BR /etc/cluster ,
+which only root can read: a program that calls it is run by root or is set-user-ID root,
+as
+.I crun
+is.
+.I Cl_init
+reads the key and then gives up root rights for the real user's, and
+.I rexec
+does it if it has not been done.
+The program is run on the other machine as the calling user, and only from a directory
+named by
+.B allow
+there.
+.PP
+.I Cl_members
+reads the table
+.I clusterd
+keeps in
+.B /tmp/cluster
+into
+.IR table ,
+up to
+.I max
+members (CL_MAX), this machine first, and returns how many, or \-1 if there is none.
+.I Cl_pick
+chooses of them the one with most free memory that runs programs, and has room for
+more processes; with
+.I remote
+not this machine.
+.SH ERRORS
+.I Rexec
+returns \-1 and sets
+.B errno
+to ENOENT (no such machine or program), EACCES (no key, or the other machine does not accept it),
+EPERM (not run there: the directory is not allowed, or the user is root and
+.B root
+is not
+.BR yes ),
+EAGAIN (it is busy), EHOSTUNREACH, ETIMEDOUT or ECONNREFUSED.
+.SH "SEE ALSO"
+clusterd(8), cluster(1), crun(1), cpar(1)

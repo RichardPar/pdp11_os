@@ -1,0 +1,8 @@
+# The cluster, for clusterd, crun and cpar: see docs/commands.md.
+# Machines with the same name find each other.  With a key they also run
+# programs for one another: set the same one on every machine, keep this
+# file mode 0600, and give each its own /etc/hostname.
+name pdp11
+#key a-secret
+#allow /bin/
+#root no
