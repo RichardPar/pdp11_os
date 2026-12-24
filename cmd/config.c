@@ -4,12 +4,14 @@
  * the remote directories mounted at boot (/etc/mounts, which mount -a reads), and the
  * cluster (clusterd at boot, /etc/cluster and /etc/hostname).
  *
- * Up/down pick a setting, Enter or space changes it, Tab or left/right change page,
- * s saves, q quits.  Root only.  The lines config makes in /etc/rc sit between two
+ * Drawn with the tui library (docs/tui.md): up/down pick a setting, Enter changes it
+ * (a list of choices, or a field to type in), space steps through the choices, Tab or
+ * left/right change page, F2 or s saves, Alt-X or q quits; F10 opens the menu.  Root only.  The lines config makes in /etc/rc sit between two
  * marker comments; other lines of /etc/rc are kept as they are.  A line that holds
  * only commands config knows (modload of xu or xq, netd, telnetd, httpd, ftpd, dnetd, clusterd, tu58d
  * with -l and -b, mount -a) is taken over by it.  Changes take effect at the next boot. */
-#include <game.h>
+#include <libc.h>
+#include <tui.h>
 #include <ctype.h>
 #include <strings.h>
 
@@ -736,195 +738,225 @@ static int save(void)
 
 /* ---- the screen ---- */
 
-static void drawrow(int i)
+enum { CMD_SAVE = 1, CMD_QUIT, CMD_PAGE };	/* CMD_PAGE + n: page n */
+
+static const struct tui_item filem[] = {
+	{"~S~ave", CMD_SAVE, TK_F(2), 0},
+	TUI_SEP,
+	{"~Q~uit", CMD_QUIT, TK_ALT('x'), 0},
+};
+static const struct tui_item pagem[] = {
+	{"~1~ TCP/IP", CMD_PAGE, TK_F(3), 0},
+	{"~2~ DECnet", CMD_PAGE + 1, TK_F(4), 0},
+	{"~3~ Serial lines", CMD_PAGE + 2, TK_F(5), 0},
+	{"~4~ Mounts", CMD_PAGE + 3, TK_F(6), 0},
+	{"~5~ Cluster", CMD_PAGE + 4, TK_F(7), 0},
+};
+static const struct tui_menu bar[] = {{"~F~ile", filem, 3}, {"~P~age", pagem, NPAGE}};
+
+static const char *const note[NPAGE] = {
+	0,
+	0,
+	"Serial lines: init starts a login on the lines marked getty.\n"
+	"The TU58 line must not have one: tu58d serves it instead.",
+	"Mounts: made at boot, once the network is up, by mount -a.\n"
+	"Kept in /etc/mounts, which only root can read.",
+	"Cluster: machines with the same name find each other by broadcast on\n"
+	"this network (cluster lists them). With a key, crun and cpar run programs\n"
+	"on them. Kept in /etc/cluster, which only root can read.",
+};
+
+static tui_win *win;
+
+static void draw(void)
 {
-	int row = i - plo[page] + 4;
-	AT(row, 1);
-	printf("%s %-20s %-10s\033[K", i == sel ? "\033[7m>" : " ", r[i].label,
-	       r[i].v[0] ? r[i].v : "-");
-	if (i == sel)
-		fputs("\033[0m", stdout);
-}
-static void status(const char *msg)
-{
-	AT(21, 1);
-	printf("\033[K%s", msg);
-	AT(22, 1);
-	printf("\033[K%s", r[sel].help);
-}
-static void drawpage(void)
-{
-	int i;
-	CLS();
-	printf("config - %s%s" NL, pagename[page], dirty ? " (changed)" : "");
-	for (i = 0; i < NPAGE; i++)
-		printf("%s%s%s ", i == page ? "\033[1m[" : " ", pagename[i], i == page ? "]\033[0m" : " ");
-	for (i = plo[page]; i <= phi[page]; i++)
-		drawrow(i);
-	if (page == 2) {
-		AT(18, 1);
-		fputs(" Serial lines: init starts a login on the lines marked getty." NL
-		      " The TU58 line must not have one: tu58d serves it instead.", stdout);
+	int i, x, y, w = tui_width(win), h = tui_height(win), a;
+	char t[48];
+	const char *p, *e;
+
+	sprintf(t, "config - %s%s", pagename[page], dirty ? " (changed)" : "");
+	tui_retitle(win, t);
+	tui_clear(win);
+	for (i = x = 0; i < NPAGE; i++) {
+		tui_printf(win, x + 1, 0, i == page ? tui_colors.buttonsel : tui_colors.button, " %s ", pagename[i]);
+		x += strlen(pagename[i]) + 3;
 	}
-	if (page == 3) {
-		AT(18, 1);
-		fputs(" Mounts: made at boot, once the network is up, by mount -a." NL
-		      " Kept in /etc/mounts, which only root can read.", stdout);
+	for (i = plo[page]; i <= phi[page]; i++) {
+		a = i == sel ? tui_colors.inputsel : tui_colors.text;
+		y = 2 + i - plo[page];
+		tui_fill(win, 1, y, w - 2, 1, ' ', a);
+		tui_printf(win, 1, y, a, " %-22s %s", r[i].label, r[i].v[0] ? r[i].v : "-");
 	}
-	if (page == 4) {
-		AT(18, 1);
-		fputs(" Cluster: machines with the same name find each other by broadcast on" NL
-		      " this network (cluster lists them). With a key, crun and cpar run programs" NL
-		      " on them. Kept in /etc/cluster, which only root can read.", stdout);
+	for (p = note[page], y = h - 5; p && *p; p = e + (*e != 0), y++) {
+		char l[80];
+		int n;
+		e = strchr(p, '\n');
+		if (!e)
+			e = p + strlen(p);
+		n = e - p < (int)sizeof l - 1 ? e - p : (int)sizeof l - 1;
+		memcpy(l, p, n), l[n] = 0;
+		tui_puts(win, 1, y, l, tui_colors.menudim);
 	}
-	AT(23, 1);
-	fputs("\033[2mup/down  enter or space change  tab page  s save  q quit\033[0m", stdout);
+	tui_puts(win, 1, h - 1, r[sel].help, tui_colors.hot);
 }
 
-/* Edit a text setting on the bottom lines; 0 if cancelled. */
+static void say(const char *title, const char *text)
+{
+	tui_msgbox(title, text, TB_OK);
+}
+
+/* Edit a text setting; 1 if it changed. */
 static int edit(int i)
 {
-	char b[sizeof r[0].v];
-	int n, k;
+	char b[sizeof r[0].v], old[sizeof r[0].v], p[40];
+	sprintf(p, "%s:", r[i].label);
 	strcpy(b, r[i].v);
-	n = strlen(b);
-	for (;;) {
-		AT(20, 1);
-		printf("\033[K%s: %s\033[7m \033[0m", r[i].label, b);
-		k = gm_key();
-		if (k == '\n')
-			break;
-		if (k == 033 || k == 3 || k < 0)
-			return 0;
-		if ((k == 127 || k == 8) && n)
-			b[--n] = 0;
-		else if (k >= ' ' && k < 127 && n < (int)sizeof b - 1)
-			b[n++] = k, b[n] = 0;
+	if (!tui_input("Change setting", p, b, sizeof b) || !strcmp(b, r[i].v))
+		return 0;
+	strcpy(old, r[i].v);
+	strcpy(r[i].v, b);
+	if (!valid(i)) {
+		strcpy(r[i].v, old);
+		say("Not valid", "That value is not valid; the old one is kept.");
+		return 0;
 	}
-	AT(20, 1);
-	printf("\033[K");
-	if (strcmp(b, r[i].v)) {
-		char old[sizeof r[0].v];
-		strcpy(old, r[i].v);
-		strcpy(r[i].v, b);
-		if (!valid(i)) {
-			strcpy(r[i].v, old);
-			status("not valid: " "kept the old value");
-			return 0;
-		}
-		return 1;
-	}
-	return 0;
+	return 1;
 }
 
-static int cycle(int i)
+/* Give a setting a choice; only one serial line may be the TU58's. */
+static void choose(int i, const char *v)
 {
-	const char *c = r[i].choices, *p = c;
-	char cur[16];
-	int len = strlen(r[i].v);
-	while (*p) {
+	setv(i, v);
+	if (!strcmp(v, "tu58")) {
+		int j;
+		for (j = 0; j < NPORT; j++)
+			if (E_CON + j != i && !strcmp(r[E_CON + j].v, "tu58"))
+				setv(E_CON + j, "getty");
+	}
+}
+
+/* The choices of a setting, "a|b|c", one at a time: 0 to 7. */
+static int choices(int i, char c[8][16])
+{
+	const char *p = r[i].choices;
+	int n = 0;
+	while (*p && n < 8) {
 		const char *e = strchr(p, '|');
 		int l = e ? e - p : (int)strlen(p);
-		if (l == len && !strncmp(p, r[i].v, l)) {
-			p = e ? e + 1 : c;
-			e = strchr(p, '|');
-			l = e ? e - p : (int)strlen(p);
-			memcpy(cur, p, l), cur[l] = 0;
-			setv(i, cur);
-			if (!strcmp(cur, "tu58")) {
-				int j;
-				for (j = 0; j < NPORT; j++)
-					if (E_CON + j != i && !strcmp(r[E_CON + j].v, "tu58"))
-						setv(E_CON + j, "getty");
-				drawpage();
-			}
-			return 1;
-		}
+		if (l > 15)
+			l = 15;
+		memcpy(c[n], p, l), c[n++][l] = 0;
 		if (!e)
 			break;
 		p = e + 1;
 	}
-	{
-		const char *e = strchr(c, '|');
-		int l = e ? e - c : (int)strlen(c);
-		memcpy(cur, c, l), cur[l] = 0;
-		setv(i, cur);
+	return n;
+}
+
+/* Space: the next choice.  Enter: a list to pick from. */
+static int change(int i, int step)
+{
+	char c[8][16];
+	const char *v[8];
+	int n = choices(i, c), k, cur = 0;
+
+	for (k = 0; k < n; k++) {
+		v[k] = c[k];
+		if (!strcmp(c[k], r[i].v))
+			cur = k;
 	}
+	if (step)
+		k = (cur + 1) % n;
+	else if ((k = tui_pick(r[i].label, v, n, cur)) < 0)
+		return 0;
+	if (k == cur && !step && !strcmp(c[k], r[i].v))
+		return 0;
+	choose(i, c[k]);
+	return 1;
+}
+
+/* Check and write; 1 if saved. */
+static int dosave(void)
+{
+	int where;
+	const char *why = problem(&where);
+
+	if (why) {
+		for (page = 0; where > phi[page]; page++)
+			;
+		sel = where;
+		draw();
+		say("Cannot save yet", why);
+		return 0;
+	}
+	if (save() < 0) {
+		say("Not saved", "Could not write the files (is the disk full or read-only?)");
+		return 0;
+	}
+	dirty = 0;
+	say("Saved", "The changes take effect at the next boot.");
 	return 1;
 }
 
 int main(void)
 {
-	int k, old, quit = 0;
-	const char *why;
+	int k;
 
 	if (getuid() != 0) {
 		fdprintf(2, "config: only root can change the setup\n");
 		return 1;
 	}
-	if (!gm_begin())
+	if (tui_init(0) < 0) {
+		fdprintf(2, "config: this needs a terminal\n");
 		return 1;
+	}
 	load();
 	sel = plo[0];
-	drawpage();
-	status("");
+	tui_menubar(bar, 2);
+	tui_status(" ~Enter~ Change  ~Space~ Next choice  ~Tab~ Page  ~F2~ Save  ~Alt-X~ Quit  ~F10~ Menu");
+	win = tui_window(0, 1, tui_cols, tui_rows - 2, "config", TW_SINGLE);
 	for (;;) {
-		k = gm_key();
-		old = sel;
-		if (k < 0 || k == 3)
-			break;
-		if (k == K_UP && sel > plo[page])
-			sel--;
-		else if (k == K_DOWN && sel < phi[page])
-			sel++;
-		else if (k == '\t' || k == K_RIGHT || k == K_LEFT) {
-			page = (page + (k == K_LEFT ? NPAGE - 1 : 1)) % NPAGE;
-			sel = plo[page];
-			drawpage();
-			status("");
-			continue;
-		} else if (k == '\n' || k == ' ') {
-			int ch = r[sel].choices ? cycle(sel) : edit(sel);
-			if (ch) {
-				dirty = 1;
-				drawrow(sel);
-				AT(1, 1);
-				printf("config - %s (changed)\033[K", pagename[page]);
-			}
-			status("");
-			quit = 0;
-			continue;
-		} else if (k == 's') {
-			if ((why = problem(&old)) != NULL) {
-				for (page = 0; old > phi[page]; page++)
-					;
-				sel = old;
-				drawpage();
-				status(why);
-			} else if (save() < 0) {
-				status("could not write the files (is the disk full or read-only?)");
-			} else {
-				dirty = 0;
-				drawpage();
-				status("saved; the changes take effect at the next boot");
-			}
-			continue;
-		} else if (k == 'q') {
-			if (dirty && !quit) {
-				quit = 1;
-				status("there are unsaved changes: q again to quit, s to save");
+		draw();
+		k = tui_event(-1);
+		if (k >= TK_CMD) {
+			k -= TK_CMD;
+			if (k == CMD_SAVE)
+				k = 's';
+			else if (k == CMD_QUIT)
+				k = 'q';
+			else {
+				page = k - CMD_PAGE;
+				sel = plo[page];
 				continue;
 			}
+		}
+		if (k < 0)		/* hang-up: nothing to ask */
+			break;
+		if (k == TK_UP && sel > plo[page])
+			sel--;
+		else if (k == TK_DOWN && sel < phi[page])
+			sel++;
+		else if (k == TK_HOME)
+			sel = plo[page];
+		else if (k == TK_END)
+			sel = phi[page];
+		else if (k == '\t' || k == TK_RIGHT || k == TK_LEFT || k == TK_BTAB) {
+			page = (page + (k == TK_LEFT || k == TK_BTAB ? NPAGE - 1 : 1)) % NPAGE;
+			sel = plo[page];
+		} else if (k == '\n' || k == ' ') {
+			if (r[sel].choices ? change(sel, k == ' ') : edit(sel))
+				dirty = 1;
+		} else if (k == 's' || k == 'S')
+			dosave();
+		else if (k == 'q' || k == 'Q' || k == TK_ESC) {
+			if (dirty) {
+				int a = tui_msgbox("Quit", "There are unsaved changes.\nSave them before quitting?", TB_YESNOCANCEL);
+				if (a == TR_CANCEL || (a == TR_YES && !dosave()))
+					continue;
+			}
 			break;
 		}
-		quit = 0;
-		if (sel != old) {
-			drawrow(old);
-			drawrow(sel);
-			status("");
-		}
 	}
-	gm_end();
-	puts("");
+	tui_end();
 	return 0;
 }

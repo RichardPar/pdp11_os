@@ -150,6 +150,11 @@ $O/libtui.a: $(TUIOBJ)
 $O/cmd/tuidemo: $O/cmd/tuidemo.o $O/libtui.a $O/lib/crt/crt0.o $O/libc.a
 	$(LD) -z -Ttext 0 -e _start -s -o $@ $O/lib/crt/crt0.o $< $O/libtui.a $O/libc.a $(LIBGCC)
 
+# config: drawn with the tui library
+$O/cmd/config: $O/cmd/config.o $O/libtui.a $O/lib/crt/crt0.o $O/libc.a
+	$(LD) -z -Ttext 0 -e _start -s -o $@ $O/lib/crt/crt0.o $< $O/libtui.a $O/libc.a $(LIBGCC)
+$O/cmd/config.o: include/tui.h
+
 $(ACMDS:%=$O/cmd/%): $O/cmd/%: $O/cmd/%.o $O/libarc.a $O/lib/crt/crt0.o $O/libc.a
 	$(LD) -z -Ttext 0 -e _start -s -o $@ $O/lib/crt/crt0.o $< $O/libarc.a $O/libc.a $(LIBGCC)
 

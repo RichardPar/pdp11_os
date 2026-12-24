@@ -473,9 +473,11 @@ There is no undo.
 ![edit](images/edit.png)
 
 ### config
-A full-screen editor for the machine's setup, root only. Five pages (Tab, or left and
-right, change page; up and down pick a setting; Enter or space change it; `s` saves,
-`q` quits):
+A full-screen editor for the machine's setup, root only, drawn with the [tui](tui.md)
+library. Five pages (Tab, or left and right, change page; F3 to F7 go to one;
+up and down pick a setting; Enter changes it, by a list of the choices or a field to type
+in, and space steps to the next choice; F2 or `s` saves, Alt-X or `q` quits, asking first if
+there is something unsaved; F10 opens the menu bar):
 
 - **TCP/IP:** the Ethernet driver (`xu` for a Unibus DELUA/DEUNA, `xq` for a Q-bus
   DEQNA/DELQA, or none), dhcp or a static address, netmask, gateway and name server

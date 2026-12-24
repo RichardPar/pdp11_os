@@ -279,8 +279,9 @@ Change them with `passwd`. As root, `halt` shuts down cleanly; then type `quit`
 `config` (root) is a full-screen editor for the three things most machines need set:
 TCP/IP (the Ethernet driver, dhcp or a static address, and whether `netd`, `telnetd`,
 `httpd` and `ftpd` start), DECnet (`dnetd`, this node's address and name) and the serial lines (a
-login, nothing, or the TU58 on each). Tab changes page, Enter changes a setting, `s`
-saves, `q` quits. It edits `/etc/net`, `/etc/decnet`, `/etc/ttys` and a marked block of
+login, nothing, or the TU58 on each). Tab changes page, Enter changes a setting (a list of
+choices, or a field to type in), space steps to the next choice, F2 saves, Alt-X quits and
+F10 opens the menu. It is written with the `tui` library. It edits `/etc/net`, `/etc/decnet`, `/etc/ttys` and a marked block of
 `/etc/rc` in place, so comments and lines you wrote yourself are kept, and you can still
 edit the files by hand. Changes take effect at the next boot. See the
 [command reference](docs/commands.md#config).

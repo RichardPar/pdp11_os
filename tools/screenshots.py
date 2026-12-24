@@ -307,9 +307,9 @@ def nat_session(simh, tmp, disk, scenes):
             s = len(con.log)
             con.send('config\r')
             for name, keys, title in (
-                    ('config-tcpip.png', '\r\x1b[B\r', 'TCP/IP: a card, dhcp, the services'),
-                    ('config-decnet.png', '\t\r\x1b[B\r63.152\r\x1b[B\rpdpos\r', 'DECnet: the node and dnetd'),
-                    ('config-serial.png', '\t' + '\x1b[B' * 11 + '\r\r', 'serial lines: a login or the TU58')):
+                    ('config-tcpip.png', '  \x1b[B ', 'TCP/IP: a card, dhcp, the services'),
+                    ('config-decnet.png', '\t \x1b[B\r63.152\r\x1b[B\rpdpos\r', 'DECnet: the node and dnetd'),
+                    ('config-serial.png', '\t' + '\x1b[B' * 11 + '  ', 'serial lines: a login or the TU58')):
                 time.sleep(2)
                 con.send(keys)
                 time.sleep(2)
@@ -321,7 +321,7 @@ def nat_session(simh, tmp, disk, scenes):
                      os.path.join(OUT, name), fullscreen=True, cursor=None)
             con.send('q')
             time.sleep(1)
-            con.send('q')
+            con.send('\x1b[C\r')	# the unsaved changes: No
             con.expect(rb'# $')
         if 'network' in scenes:
             s = con.mark()
