@@ -381,6 +381,58 @@ In simh, then type `quit`. Always halt before stopping the simulator.
 Shut down as `halt` does, then load the system again from the disk it booted
 from. No boot ROM or console command is needed.
 
+### pkg
+    pkg update                 # fetch the index of each repository
+    pkg install name|file.pkg...   # fetch and install, with what they need
+    pkg remove name...         # delete a package's files
+    pkg upgrade                # install what the index has newer
+    pkg search [text]          # available packages (* marks installed ones)
+    pkg show name              # what the index says; whether installed
+    pkg list                   # installed packages
+    pkg owns /path             # the package a file came from
+    pkg sources                # the repositories read from /etc/pkg
+    pkg clean                  # empty the cache of downloaded packages
+    pkg -f ...                 # go on past a clash, a need, a bad checksum
+A package manager in the way of apt-get. A package is a `tar` archive (gzipped
+or not) whose first member, `+CONTROL`, says `Package:`, `Version:`,
+`Depends:` (names, separated by commas) and `Description:`; then, if it has
+them, `+INSTALL` and `+REMOVE`, shell scripts; the rest are files as they go
+under `/`. `pkg install file.pkg` installs one from a file (what it
+needs is fetched); `pkg install name` takes it from a repository.
+
+`+INSTALL` is run, as `sh +INSTALL install|upgrade name version` with `/` the
+current directory, after the files are in; its failure is reported, and the
+package stays installed. `+REMOVE` (kept in `/lib/pkg/list`) is run as
+`sh +REMOVE remove name version` before `remove` deletes the files; if it fails
+the package stays, unless `-f`. A needed package is always installed before
+one that needs it.
+
+Repositories are listed in `/etc/pkg/sources.list`, as `/etc/apt/sources.list`
+lists them: a line each, `#` starts a comment, and what follows the address
+is a label (the word `repo` or `deb` before it is allowed). More may be put in
+`*.list` files in `/etc/pkg/sources.list.d`. They are tried in order, and when
+more than one has a package the newest version is used. `pkg sources` shows
+what was read.
+
+    http://192.168.10.151:8080/pdp11   local
+    cppnod::pkg
+
+Each holds the packages and an index, `Packages`: the `+CONTROL` of each, with
+`Filename:`, `Size:` and `CRC:` (CRC-32C, in hex) added, divided by blank
+lines. It may be on a web server (HTTP), on a DECnet node (fetched with
+`dncopy`) or in a directory, such as one `mount` has made from an FTP or NFS
+server or a disk. A download is checked against its `Size` and `CRC` before it
+is installed. `tools/mkpkg.py` makes packages and the index on the build
+machine.
+
+Two ndbm data bases in `/lib/pkg` keep it quick: `avail` (the index, made by
+`update`) and `status` (what is installed, and each file's owner). A file that
+belongs to another package stops an install, found by one lookup, and `owns`
+answers at once. A package's file list is `/lib/pkg/list/name`. `remove` and
+an upgrade delete files by it, and directories left empty. `remove` refuses a
+package another needs. `install`, `remove`, `update`, `upgrade` and `clean`
+are for root.
+
 ## Users and logins
 
 ### user

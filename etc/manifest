@@ -6,6 +6,10 @@
 /lib 0755 0 0 d
 /lib/basic 0755 0 0 d
 /lib/pets 0755 7 7 d
+/lib/pkg 0755 0 0 d
+/lib/pkg/list 0755 0 0 d
+/lib/pkg/cache 0755 0 0 d
+/lib/pkg/tmp 0755 0 0 d
 /mnt 0755 0 0 d
 /tmp 1777 0 0 d
 /home 0755 0 0 d
@@ -102,6 +106,9 @@
 /etc/motd 0644 0 0 f:etc/motd
 /etc/issue 0644 0 0 f:etc/issue
 /etc/httpd 0644 0 0 f:etc/httpd
+/etc/pkg 0755 0 0 d
+/etc/pkg/sources.list.d 0755 0 0 d
+/etc/pkg/sources.list 0644 0 0 f:etc/pkg/sources.list
 /etc/ftpusers 0644 0 0 f:etc/ftpusers
 /www 0755 0 0 d
 /www/index.html 0644 0 0 f:www/index.html

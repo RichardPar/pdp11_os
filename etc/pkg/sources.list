@@ -1,0 +1,10 @@
+# pkg's repositories, one a line, tried in this order by pkg update (as
+# /etc/apt/sources.list).  More may go in *.list files in sources.list.d.
+# A repository is a directory holding packages and their index, Packages:
+#	http://host[:port]/dir		a web server
+#	NODE::dir			a DECnet node's files (by dncopy)
+#	/mnt/repo			a directory, mounted from ftp, nfs or a disk
+# What follows the address is a label.
+#
+# http://192.168.10.151:8080/pdp11	rockpi
+# cppnod::pkg

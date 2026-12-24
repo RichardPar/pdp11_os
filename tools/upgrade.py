@@ -14,7 +14,7 @@ import mkfs
 
 BLK, FSBASE = 512, 256
 KEEP = {'/etc/passwd', '/etc/shadow', '/etc/motd', '/etc/issue', '/etc/rc', '/etc/crontab', '/etc/net',
-        '/etc/decnet', '/etc/dnnodes', '/etc/ftpusers'}
+        '/etc/decnet', '/etc/dnnodes', '/etc/ftpusers', '/etc/pkg/sources.list'}
 DROP = {'/etc/utmp'}
 # Settings files as an earlier build shipped them: if unedited, take the new.
 STOCK = {'/etc/net': b'# This machine: address, netmask, gateway.  These suit simh\'s NAT network.\n'

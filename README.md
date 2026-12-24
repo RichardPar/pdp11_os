@@ -28,6 +28,10 @@ is on and what is fitted. It needs split I/D and 22-bit addressing, so not the
 - **Pets:** `pet`, talking pets everyone shares, which hatch, grow, learn
   words and wander onto the terminals of those who welcome them, carrying
   notes.
+- **Packages:** `pkg`, in the way of apt-get: `pkg install name` fetches a package
+  (and what it needs) from a repository on a web server, a DECnet node or a
+  mounted directory, or installs a `.pkg` file; an ndbm data base keeps what is
+  installed and which package owns each file. `tools/mkpkg.py` makes them.
 - **Programming:** 2.11BSD's C compiler on the system itself, with `yacc`,
   and 2.11BSD's `ndbm` and `dbm` hashed key data bases (`cc prog.c -ldbm`);
   programs of more than 64 KB of code in overlays (`cc -Z`); BASIC.
