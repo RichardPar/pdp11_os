@@ -158,7 +158,7 @@ end of a pipeline.
 ## Archives
 
 Names on this system have at most 14 characters, and a longer one is cut (an
-ext or NFS mount holds 255, and cuts nothing). These programs will not let two files
+ext, NFS or FTP mount holds 255, and cuts nothing). These programs will not let two files
 become one that way: the second is reported and
 left out. Nothing is ever extracted outside the current directory (a leading `/`
 is dropped, and a name with `..` refused), and there are no symbolic links.
@@ -434,8 +434,8 @@ right, change page; up and down pick a setting; Enter or space change it; `s` sa
   login, in `/etc/ttys`), `off`, or `tu58` (the TU58 drive: `tu58d -l /dev/ttyS3 -b 38400`
   in `/etc/rc`). Only one line can have the TU58; the console always has a login.
 - **Mounts:** up to four remote directories to mount at boot, each a source
-  (`host:/path` for NFS, `NODE"user password"::dir` for DECnet), the directory to
-  mount it on, and NFS options. They go in `/etc/mounts`, which only root can read,
+  (`host:/path` for NFS, `ftp://host/path` for FTP, `NODE"user password"::dir` for
+  DECnet), the directory to mount it on, and NFS or FTP options. They go in `/etc/mounts`, which only root can read,
   and `mount -a &` in `/etc/rc`.
 
 The files are edited where they stand, and each is read again just before it is written,
@@ -473,6 +473,7 @@ after the disk: `/dev/rootp2`, `/dev/rl1p2`.
     mount -a                               # (root) everything in /etc/mounts
     mount [-t] 'NODE::dir' directory       # (root) another DECnet node's files
     mount [-t] [-o opts] host:/path dir    # (root) a directory exported by NFS
+    mount [-t] [-o opts] ftp://host/path dir  # (root) a directory on an FTP server
     mount [-t] [-r] device[p1-4] directory # (root) an ext2, ext3 or ext4 filesystem
 List what is mounted, or mount a disk on a directory, given by its full path.
 
@@ -499,7 +500,7 @@ unmounted:
 
 ![Another node's files, mounted](images/mount.png)
 
-`mount -a` mounts each line of `/etc/mounts`: `source directory [NFS options]`,
+`mount -a` mounts each line of `/etc/mounts`: `source directory [options]`,
 making the directory if it is not there and leaving what is mounted already.
 What cannot be mounted yet, because the network is still coming up at boot, is
 tried again every 10 seconds for five minutes. `config`'s Mounts page writes the

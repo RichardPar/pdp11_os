@@ -793,7 +793,7 @@ machine stopped and the image copied here and back:
 - Disk: block 0 boot (and an MBR partition table, if divided), 1-255 kernel,
   256 on filesystem (superblock, bitmap, inodes, data; 14-character names;
   1 GB maximum file), ending with partition 1 on a divided disk. Other
-  filesystems (ext, NFS, a DECnet node's) are served by processes through
+  filesystems (ext, NFS, FTP, a DECnet node's) are served by processes through
   `rfs.c`, with names up to 255 characters.
 - Passwords: salted, iterated SHA-256 in `/etc/shadow` (mode 0600).
 

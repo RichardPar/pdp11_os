@@ -325,7 +325,7 @@ static void load(void)
 		    "host:/path (NFS), ftp://host/path or NODE\"user password\"::dir (DECnet); empty: none");
 		def(E_M0 + 3 * i + 1, "  on directory", 0, "", 3, V_MDIR,
 		    "where it appears, a full path such as /mnt/files; made if not there");
-		def(E_M0 + 3 * i + 2, "  NFS options", 0, "", 3, V_MOPT,
+		def(E_M0 + 3 * i + 2, "  Mount options", 0, "", 3, V_MOPT,
 		    "optional, as uid=1000,gid=1000 (who to be on the server)");
 	}
 	load_net();
@@ -508,7 +508,7 @@ static int edit_mounts(void)
 	if (readfile("/etc/mounts", b, sizeof b) < 0) {
 		if (!n)
 			return 0;
-		ap("# Mounted at boot by mount -a: source directory [NFS options]\n");
+		ap("# Mounted at boot by mount -a: source directory [options]\n");
 	}
 	while ((l = nextline(&p)) != NULL) {
 		t = trim(l);
