@@ -791,3 +791,45 @@ long diskfree(const char *path)
 		return 1000000L;	/* a remote mount: its server says when */
 	return d.nfree / 2;
 }
+
+/* A column of a FILES.BBS that is a size or a date, and the blanks after it. */
+static char *column(char *p, int date)
+{
+	char *q = p;
+	int digits = 0, marks = 0;
+	for (; *q && *q != ' '; q++)
+		if (*q >= '0' && *q <= '9')
+			digits++;
+		else if (date && (*q == '-' || *q == '/' || *q == '.'))
+			marks++;
+		else if (date || (*q != ',' && *q != 'K' && *q != 'k'))
+			return 0;
+	if (!digits || (date && marks != 2))
+		return 0;
+	while (*q == ' ')
+		q++;
+	return q;
+}
+
+/* A line of a FILES.BBS that starts with a file's name: "NAME  description", with
+ * perhaps a count of downloads in brackets, or a size and a date, between them.
+ * The name is ended there; the description is what is returned. */
+char *fbdesc(char *l)
+{
+	char *q, *d;
+	if ((q = strchr(l, ' ')))
+		*q++ = 0;
+	else
+		q = l + strlen(l);
+	while (*q == ' ')
+		q++;
+	if (*q == '[' || *q == '(') {
+		for (d = q + 1; *d == ' ' || (*d >= '0' && *d <= '9'); d++)
+			;
+		if (d > q + 1 && (*d == ']' || *d == ')'))
+			for (q = d + 1; *q == ' '; q++)
+				;
+	} else if ((d = column(q, 0)) && (d = column(d, 1)))
+		q = d;
+	return q;
+}

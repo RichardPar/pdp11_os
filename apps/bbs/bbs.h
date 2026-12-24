@@ -149,6 +149,7 @@ const char *release(int area, const char *dir, const char *name);	/* from there 
 int special(const char *name);		/* FILE_ID.DIZ or FILES.BBS, which are about files */
 int infile(char *path, const char *dir, const char *name);	/* name in capitals or small letters */
 void plain(char *s, int max);		/* no control characters or escape sequences */
+char *fbdesc(char *l);		/* a FILES.BBS line: the name ended, the description returned */
 char *aboutdat(int area);
 int aboutget(int area, int n, const struct fent *f, char *text);	/* text: ABOUTSZ */
 void aboutput(int area, int n, const struct fent *f, const char *text);	/* "": none */

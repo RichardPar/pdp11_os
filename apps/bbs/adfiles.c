@@ -111,25 +111,6 @@ static int undescribed(int area, const char *name, struct fent *f)
 	return found;
 }
 
-/* A column of a FILES.BBS that is a size or a date, and the blanks after it. */
-static char *column(char *p, int date)
-{
-	char *q = p;
-	int digits = 0, marks = 0;
-	for (; *q && *q != ' '; q++)
-		if (*q >= '0' && *q <= '9')
-			digits++;
-		else if (date && (*q == '-' || *q == '/' || *q == '.'))
-			marks++;
-		else if (date || (*q != ',' && *q != 'K' && *q != 'k'))
-			return 0;
-	if (!digits || (date && marks != 2))
-		return 0;
-	while (*q == ' ')
-		q++;
-	return q;
-}
-
 /* Keep what FILES.BBS said about a file. */
 static int describe(int area, int n, struct fent *f, char *text)
 {
@@ -158,7 +139,7 @@ static int filesbbs(int area, const char *dir)
 	static struct rd r;
 	static char l[256], text[ABOUTSZ];
 	struct fent f;
-	char p[90], *q, *d;
+	char p[90], *q;
 	int n = -1, len, lines = 0, done = 0;
 
 	if (!infile(p, dir, "FILES.BBS") || rdopen(&r, p) < 0)
@@ -185,22 +166,9 @@ static int filesbbs(int area, const char *dir)
 		if (n >= 0)
 			done += describe(area, n, &f, text);
 		n = -1;
-		if ((q = strchr(l, ' ')))
-			*q++ = 0;
-		else
-			q = l + strlen(l);
+		q = fbdesc(l);
 		if (!fileok(l) || (n = undescribed(area, l, &f)) < 0)
 			continue;
-		while (*q == ' ')
-			q++;
-		if (*q == '[' || *q == '(') {
-			for (d = q + 1; *d == ' ' || (*d >= '0' && *d <= '9'); d++)
-				;
-			if (d > q + 1 && (*d == ']' || *d == ')'))
-				for (q = d + 1; *q == ' '; q++)
-					;
-		} else if ((d = column(q, 0)) && (d = column(d, 1)))
-			q = d;
 		snprintf(text, sizeof text, "%.70s", q);
 		lines = 1;
 	}

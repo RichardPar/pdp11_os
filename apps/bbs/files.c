@@ -54,36 +54,143 @@ static int heading(void)
 	return ok;
 }
 
+/* One file in the list: its number, its line, and what is said below it.  text is
+ * what FILES.BBS says, its lines apart by newlines; 0: what the records keep. */
+static int fline(int i, const struct fent *f, char *text)
+{
+	char d[24], t[ABOUTSZ], *p, *q, *first;
+	int below;
+	if (!text) {
+		below = aboutget(area, i - 1, f, t);
+		first = below ? "" : (char *)f->desc;
+		text = below ? t : 0;
+	} else {
+		below = strchr(text, '\n') || strlen(text) > 34;
+		first = below ? "" : text;
+		if (!below)
+			text = 0;
+	}
+	out("|15%3d|07  %-14s %5s  %.9s %5u  %.34s\n", i, f->name, size(f->size), dstr(f->date, d), f->downs, first);
+	if (!more())
+		return 0;
+	for (p = text; p && *p; p = q) {	/* too much for the line: below it */
+		if ((q = strchr(p, '\n')))
+			*q++ = 0;
+		else
+			q = p + strlen(p);
+		out("       |03");
+		pcline(p);
+		out("|07\n");
+		if (!more())
+			return 0;
+	}
+	return 1;
+}
+
+/* The number in the records of the file this is, looking on from near where the last was: 0 if none. */
+static int find(int *hint, int count, const char *name, struct fent *f)
+{
+	int k, i;
+	for (k = 0; k < count; k++) {
+		i = (*hint + k) % count;
+		if (entry(i + 1, f) && !strcasecmp(f->name, name)) {
+			*hint = i + 1;
+			return i + 1;
+		}
+	}
+	return 0;
+}
+
+/* The directory's own FILES.BBS is the list: its heading, then each file in its order with what it
+ * says of it, and then those it does not name (sent here since).  0: it has none, or it is too long
+ * to go by. */
+static int listbbs(void)
+{
+	static struct rd r;
+	static char l[256], t[ABOUTSZ];
+	static u8 shown[256];
+	struct fent f;
+	struct stat st;
+	char p[90], *q;
+	int n, len, count, i, hint = 0, cur = 0, lines = 0, head = 1;
+	if (!infile(p, fa.path, "FILES.BBS") || stat(dat(), &st) < 0)
+		return 0;
+	count = st.st_size / sizeof f;
+	if (count > (int)sizeof shown * 8 || rdopen(&r, p) < 0)
+		return 0;
+	memset(shown, 0, sizeof shown);
+	t[0] = 0;
+	for (;;) {
+		n = rdline(&r, l, sizeof l);
+		if (n >= 0 && memchr(l, 032, n))
+			n = -1;
+		if (n >= 0)
+			plain(l, sizeof l);
+		if (n >= 0 && strchr(" |+", l[0])) {		/* a heading, or more of the one before */
+			for (q = l; *q == ' '; q++)
+				;
+			if (!cur && head && (*q == '|' || *q == '+')) {
+				out("  |03");
+				pcline(l);
+				out("|07\n");
+				if (!more())
+					goto done;
+			} else if (cur && *q && lines < 8) {
+				if (*q == '|' || *q == '+')
+					for (q++; *q == ' '; q++)
+						;
+				len = strlen(t);
+				snprintf(t + len, sizeof t - len, "\n%.70s", q);
+				lines++;
+			}
+			continue;
+		}
+		if (cur) {					/* the one before is done */
+			if (entry(cur, &f)) {
+				shown[(cur - 1) >> 3] |= 1 << ((cur - 1) & 7);
+				if (!fline(cur, &f, t))
+					goto done;
+			}
+			cur = 0;
+		}
+		if (n < 0)
+			break;
+		if (head) {
+			head = 0;
+			out("\n|11 No  Name            Size  Date       Gets  About|07\n");
+		}
+		q = fbdesc(l);
+		if (fileok(l) && (cur = find(&hint, count, l, &f))) {
+			snprintf(t, sizeof t, "%.70s", q);
+			lines = 1;
+		}
+	}
+	if (head)
+		out("\n|11 No  Name            Size  Date       Gets  About|07\n");
+	for (i = 1; i <= count; i++)			/* those it does not name */
+		if (!(shown[(i - 1) >> 3] & 1 << ((i - 1) & 7)) && entry(i, &f) && !fline(i, &f, 0))
+			goto done;
+done:
+	rdclose(&r);
+	return 1;
+}
+
 static void list(void)
 {
 	struct fent f;
-	char d[24], t[ABOUTSZ], *p, *q;
 	int i, any = 0;
 	nlines = 0;
 	if (!heading())
+		return;
+	if (listbbs())
 		return;
 	out("\n|11 No  Name            Size  Date       Gets  About|07\n");
 	for (i = 1; rget(dat(), i - 1, &f, sizeof f); i++) {
 		if (!entry(i, &f))
 			continue;
 		any = 1;
-		out("|15%3d|07  %-14s %5s  %.9s %5u  %.34s\n", i, f.name, size(f.size), dstr(f.date, d), f.downs,
-		    aboutget(area, i - 1, &f, t) ? "" : f.desc);
-		if (!more())
+		if (!fline(i, &f, 0))
 			return;
-		if (!aboutget(area, i - 1, &f, t))
-			continue;
-		for (p = t; *p; p = q) {	/* too much for the line: below it */
-			if ((q = strchr(p, '\n')))
-				*q++ = 0;
-			else
-				q = p + strlen(p);
-			out("       |03");
-			pcline(p);
-			out("|07\n");
-			if (!more())
-				return;
-		}
 	}
 	if (!any)
 		out("No files here yet.\n");
