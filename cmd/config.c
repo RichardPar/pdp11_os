@@ -322,7 +322,7 @@ static void load(void)
 		static char lab[NMOUNT][12];
 		snprintf(lab[i], sizeof lab[i], "Mount %d", i + 1);
 		def(E_M0 + 3 * i, lab[i], 0, "", 3, V_MSRC,
-		    "host:/path (NFS) or NODE\"user password\"::dir (DECnet); empty: none");
+		    "host:/path (NFS), ftp://host/path or NODE\"user password\"::dir (DECnet); empty: none");
 		def(E_M0 + 3 * i + 1, "  on directory", 0, "", 3, V_MDIR,
 		    "where it appears, a full path such as /mnt/files; made if not there");
 		def(E_M0 + 3 * i + 2, "  NFS options", 0, "", 3, V_MOPT,
@@ -431,9 +431,9 @@ static const char *problem(int *where)
 		if (strstr(s, "::") && !on(E_DNETD))
 			return "a DECnet mount needs dnetd (on the DECnet page)";
 		if (!strstr(s, "::") && !on(E_NETD))
-			return "an NFS mount needs netd (on the TCP/IP page)";
+			return "an NFS or FTP mount needs netd (on the TCP/IP page)";
 		if (strstr(s, "::") && *r[E_M0 + 3 * i + 2].v)
-			return "options are for NFS mounts only";
+			return "options are for NFS and FTP mounts only";
 		for (j = 0; j < i; j++)
 			if (!strcmp(d, r[E_M0 + 3 * j + 1].v))
 				return "two mounts on the same directory";

@@ -4,6 +4,9 @@
  *					/lib/dnmount; -t traces its DAP
  * mount [-t] [-o opts] host:/path dir	a directory another machine exports by
  *					NFS, served by /lib/nfsmount
+ * mount [-t] [-o opts] ftp://[user[:pass]@]host/path dir
+ *					an FTP server's directory, served by
+ *					/lib/ftpmount
  * mount [-t] [-r] device[p1-4] directory	an ext2, ext3 or ext4 filesystem, on a
  *					disk or one of its partitions, served by
  *					/lib/extmount; -r read-only */
@@ -60,7 +63,9 @@ static int one(char *src, char *dir, char *opts, int quiet)
 	if (!pid) {
 		if (quiet && (fd = open("/dev/null", O_WRONLY)) >= 0)
 			dup2(fd, 2), close(fd);
-		if (strstr(src, "::"))
+		if (!strncmp(src, "ftp://", 6))
+			execv("/lib/ftpmount", a);
+		else if (strstr(src, "::"))
 			execv("/lib/dnmount", a);
 		else if (strstr(src, ":/"))
 			execv("/lib/nfsmount", a);
@@ -155,6 +160,12 @@ int main(int argc, char **argv)
 	}
 	if (argc == 2 && !strcmp(argv[1], "-a"))
 		return all();
+	if (argc >= 3 && !strncmp(argv[argc - 2], "ftp://", 6)) {
+		argv[0] = "ftpmount";
+		execv("/lib/ftpmount", argv);
+		perror("/lib/ftpmount");
+		return 1;
+	}
 	if (argc >= 3 && strstr(argv[argc - 2], "::")) {
 		argv[0] = "dnmount";
 		execv("/lib/dnmount", argv);
@@ -178,6 +189,7 @@ int main(int argc, char **argv)
 			    "       mount -a\n"
 			    "       mount 'NODE::dir' directory\n"
 			    "       mount [-o options] host:/path directory\n"
+			    "       mount [-o options] ftp://host/path directory\n"
 			    "       mount [-t] [-r] device[p1-4] directory  (ext2, ext3, ext4)\n");
 		return 1;
 	}

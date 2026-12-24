@@ -1920,6 +1920,252 @@ def nfstest():
     finally:
         shutil.rmtree(run, ignore_errors=True)
 
+class MiniFtp:
+    """A small FTP server on 127.0.0.1 serving a directory, for ftpmount: passive
+    only, MLSD (or, mlsd=False, only a Unix LIST), REST, STOR, APPE, DELE, MKD, RMD,
+    RNFR, RNTO, SIZE and SITE CHMOD.  drop() cuts every control connection."""
+    def __init__(self, root, mlsd=True):
+        import threading
+        self.root, self.mlsd, self.log, self.conns = root, mlsd, [], []
+        self.srv = socket.socket()
+        self.srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self.srv.bind(('127.0.0.1', 0))
+        self.srv.listen(8)
+        self.port = self.srv.getsockname()[1]
+        self.threading = threading
+        threading.Thread(target=self.accept, daemon=True).start()
+
+    def accept(self):
+        while True:
+            try:
+                c, _ = self.srv.accept()
+            except OSError:
+                return
+            self.conns.append(c)
+            self.threading.Thread(target=self.session, args=(c,), daemon=True).start()
+
+    def drop(self):
+        for c in self.conns:
+            try:
+                c.shutdown(socket.SHUT_RDWR)
+                c.close()
+            except OSError:
+                pass
+        self.conns = []
+
+    def close(self):
+        self.drop()
+        self.srv.close()
+
+    def real(self, p):
+        return os.path.normpath(os.path.join(self.root, p.lstrip('/')))
+
+    def listing(self, d):
+        out = []
+        for n in sorted(os.listdir(d)):
+            st = os.stat(os.path.join(d, n))
+            isdir = os.path.isdir(os.path.join(d, n))
+            t = time.gmtime(st.st_mtime)
+            if self.mlsd:
+                out.append(f'type={"dir" if isdir else "file"};size={st.st_size};modify={time.strftime("%Y%m%d%H%M%S", t)};'
+                           f'UNIX.mode={st.st_mode & 0o777:04o}; {n}')
+            else:
+                perm = ''.join('rwx'[i % 3] if st.st_mode >> (8 - i) & 1 else '-' for i in range(9))
+                out.append(f'{"d" if isdir else "-"}{perm}   1 ftp ftp {st.st_size:>10} {time.strftime("%b", t)} '
+                           f'{t.tm_mday:2d} {time.strftime("%H:%M", t)} {n}')
+        return ''.join(l + '\r\n' for l in out).encode('latin1')
+
+    def session(self, c):
+        f = c.makefile('rb')
+        def send(s):
+            c.sendall(s.encode('latin1') + b'\r\n')
+        send('220 mini ready')
+        data = None
+        rest = 0
+        rnfr = None
+        try:
+            while True:
+                l = f.readline()
+                if not l:
+                    return
+                l = l.decode('latin1').rstrip('\r\n')
+                verb, _, arg = l.partition(' ')
+                verb = verb.upper()
+                self.log.append((verb, arg))
+                if verb == 'USER':
+                    send('331 password please')
+                elif verb == 'PASS':
+                    send('230 in')
+                elif verb in ('TYPE', 'NOOP'):
+                    send('200 ok')
+                elif verb == 'FEAT':
+                    send('211-Features:\r\n MLSD\r\n REST STREAM\r\n211 End' if self.mlsd else '211 none')
+                elif verb in ('EPSV', 'PASV'):
+                    if data:
+                        data.close()
+                    data = socket.socket()
+                    data.bind(('127.0.0.1', 0))
+                    data.listen(1)
+                    p = data.getsockname()[1]
+                    send(f'229 Entering Extended Passive Mode (|||{p}|)' if verb == 'EPSV'
+                         else f'227 Entering Passive Mode (127,0,0,1,{p >> 8},{p & 255})')
+                elif verb == 'REST':
+                    rest = int(arg)
+                    send('350 ok')
+                elif verb in ('LIST', 'MLSD', 'RETR', 'STOR', 'APPE'):
+                    path = self.real(arg)
+                    if not data or (verb == 'MLSD' and not self.mlsd):
+                        send('500 no' if not self.mlsd and verb == 'MLSD' else '425 no data connection')
+                        continue
+                    if verb in ('LIST', 'MLSD') and not os.path.isdir(path) or verb == 'RETR' and not os.path.isfile(path):
+                        send('550 not there')
+                        continue
+                    if verb in ('STOR', 'APPE') and not os.path.isdir(os.path.dirname(path)):
+                        send('553 no')
+                        continue
+                    send('150 here it comes')
+                    d, _ = data.accept()
+                    data.close()
+                    data = None
+                    try:
+                        if verb in ('LIST', 'MLSD'):
+                            d.sendall(self.listing(path))
+                        elif verb == 'RETR':
+                            with open(path, 'rb') as fh:
+                                fh.seek(rest)
+                                while True:
+                                    b = fh.read(8192)
+                                    if not b:
+                                        break
+                                    d.sendall(b)
+                        else:
+                            with open(path, 'ab' if verb == 'APPE' else 'r+b' if rest and os.path.exists(path) else 'wb') as fh:
+                                if verb == 'STOR':
+                                    fh.seek(rest)
+                                while True:
+                                    b = d.recv(8192)
+                                    if not b:
+                                        break
+                                    fh.write(b)
+                        d.close()
+                        send('226 done')
+                    except OSError:
+                        send('426 cut short')
+                    rest = 0
+                elif verb == 'DELE':
+                    try:
+                        os.remove(self.real(arg))
+                        send('250 gone')
+                    except OSError:
+                        send('550 no')
+                elif verb == 'RMD':
+                    try:
+                        os.rmdir(self.real(arg))
+                        send('250 gone')
+                    except OSError:
+                        send('550 no')
+                elif verb == 'MKD':
+                    try:
+                        os.mkdir(self.real(arg))
+                        send(f'257 "{arg}" made')
+                    except OSError:
+                        send('550 no')
+                elif verb == 'RNFR':
+                    rnfr = self.real(arg)
+                    send('350 to what')
+                elif verb == 'RNTO':
+                    try:
+                        os.rename(rnfr, self.real(arg))
+                        send('250 renamed')
+                    except (OSError, TypeError):
+                        send('550 no')
+                elif verb == 'SIZE':
+                    send(f'213 {os.path.getsize(self.real(arg))}' if os.path.isfile(self.real(arg)) else '550 no')
+                elif verb == 'SITE' and arg.upper().startswith('CHMOD '):
+                    m, _, n = arg[6:].partition(' ')
+                    os.chmod(self.real(n), int(m, 8))
+                    send('200 done')
+                elif verb == 'QUIT':
+                    send('221 bye')
+                    return
+                else:
+                    send('502 no such command')
+        except OSError:
+            pass
+        finally:
+            c.close()
+
+def ftpmounttest():
+    """ftpmount: a directory a small FTP server of this machine holds, through simh's NAT."""
+    global sim
+    if not wire:
+        return print('skip  ftpmount: this simh has no Ethernet support')
+    run = tempfile.mkdtemp(prefix='ftpm')
+    ftp = MiniFtp(run)
+    try:
+        open(f'{run}/hello.txt', 'w').write('Hello from the host\n')
+        open(f'{run}/{"n" * 196}.txt', 'w').write('two hundred\n')
+        os.mkdir(f'{run}/sub dir')
+        open(f'{run}/sub dir/inner', 'w').write('inner\n')
+        con = sim = Console()
+        con.login('root', 'root')
+        con.expect(rb'# $')
+        con.cmd('modload /lib/xu.mod && netd', '^$')
+        con.cmd(f'mkdir /mnt/ftp; mount ftp://10.0.2.2:{ftp.port}/ /mnt/ftp', '^$', timeout=120)
+        con.cmd('mount', rf'ftp://10\.0\.2\.2:{ftp.port}/ on /mnt/ftp')
+        d = '/mnt/ftp'
+        out = con.cmd(f'ls {d}')
+        check('ftpmount: the server\'s files listed, long names and spaces whole',
+              {'hello.txt', 'n' * 196 + '.txt', 'sub dir'} <= {l.strip() for l in out.splitlines()}, out)
+        con.cmd(f'cat {d}/hello.txt {d}/n*.txt "{d}/sub dir/inner"', r'Hello from the host\r*\ntwo hundred\r*\ninner')
+        con.cmd(f'ls -l {d}/hello.txt', r'^-rw-\S+ +1 root +20 ')
+        basic = open('build/cmd/basic', 'rb').read()
+        t = time.time()
+        con.cmd(f'cp /bin/basic {d}/basic; echo more >> {d}/hello.txt', '^$', timeout=300)
+        t = time.time() - t
+        check(f'ftpmount: a program written there arrives whole, {len(basic) / t / 1000:.1f} KB/s',
+              open(f'{run}/basic', 'rb').read() == basic)
+        check('ftpmount: >> appends', open(f'{run}/hello.txt').read() == 'Hello from the host\nmore\n')
+        t = time.time()
+        con.cmd(f'cp {d}/basic {d}/back', '^$', timeout=300)
+        check(f'ftpmount: read and written again, the same, {len(basic) / (time.time() - t) / 1000:.1f} KB/s',
+              open(f'{run}/back', 'rb').read() == basic)
+        con.cmd(f'rm {d}/back', '^$')
+        con.cmd(f'echo short > {d}/hello.txt; cat {d}/hello.txt', r'^short\r*\n$')
+        check('ftpmount: > truncates', open(f'{run}/hello.txt').read() == 'short\n')
+        con.cmd(f'mkdir {d}/newdir; mv {d}/basic {d}/newdir/basic2; ls {d}/newdir', r'^basic2\r*\n$')
+        check('ftpmount: mkdir, and mv into it', os.path.isfile(f'{run}/newdir/basic2') and not os.path.exists(f'{run}/basic'))
+        con.cmd(f'chmod 600 {d}/hello.txt', '^$')
+        check('ftpmount: chmod', os.stat(f'{run}/hello.txt').st_mode & 0o777 == 0o600)
+        con.cmd(f'rm {d}/newdir/basic2; rmdir {d}/newdir; rm "{d}/sub dir/inner"; rmdir "{d}/sub dir"; ls {d}', r'(?s)^(?!.*(newdir|sub))')
+        check('ftpmount: rm and rmdir', not os.path.exists(f'{run}/newdir') and not os.path.exists(f'{run}/sub dir'))
+        con.cmd(f'cat {d}/nosuch', 'no such file')
+        open(f'{run}/later.txt', 'w').write('made on the host\n')
+        con.cmd(f'cat {d}/later.txt', 'no such file')
+        con.cmd(f'ls {d}', 'later.txt')
+        con.cmd(f'cat {d}/later.txt', 'made on the host')
+        check('ftpmount: a file made on the host meanwhile is found when listed, and not before', True)
+        ftp.drop()
+        con.cmd(f'cat {d}/later.txt', 'made on the host', timeout=120)
+        check('ftpmount: a connection the server dropped is made again', True)
+        con.cmd(f'echo a > {d}/one; echo b > {d}/two; cat {d}/one {d}/two', r'^a\r*\nb')
+        check('ftpmount: two files made one after another', open(f'{run}/one').read() == 'a\n' and open(f'{run}/two').read() == 'b\n')
+        con.cmd('umount /mnt/ftp; mount', r'(?s)^(?!.*ftp)')
+        check('ftpmount: umount', True)
+        # a server with no MLSD: LIST in the Unix form
+        ftp.mlsd = False
+        con.cmd(f'mount -o user=me,pass=secret ftp://10.0.2.2:{ftp.port}/ /mnt/ftp; ls -l /mnt/ftp', r'(?s)hello\.txt.*later\.txt')
+        out = con.cmd('ls /mnt/ftp')
+        check('ftpmount: LIST where there is no MLSD', 'later.txt' in out and ('n' * 196 + '.txt') in out and
+              ('LIST', '/') in ftp.log and ('USER', 'me') in ftp.log and ('PASS', 'secret') in ftp.log, out)
+        con.cmd('umount /mnt/ftp', '^$')
+        con.send('halt\r')
+        con.expect(rb'system halted')
+    finally:
+        ftp.close()
+        shutil.rmtree(run, ignore_errors=True)
+
+
 def ftptest():
     """ftpd from the host through simh's NAT, ftp to it and to a server of the host's."""
     global sim
@@ -4147,7 +4393,7 @@ def bbstest():
 
 
 try:
-    pettest() if '--pets' in sys.argv else cconly() if '--cc' in sys.argv else nfstest() if '--nfs' in sys.argv else bbstest() if '--bbs' in sys.argv else dntest() if '--decnet' in sys.argv else webtest() if '--web' in sys.argv else ftptest() if '--ftp' in sys.argv else telnat() if '--telnet' in sys.argv else socktest() if '--sock' in sys.argv else arctest() if '--arc' in sys.argv else ratest() if '--ra' in sys.argv else writetest() if '--writes' in sys.argv else extprof() if '--extprof' in sys.argv else speedtest() if '--speed' in sys.argv else parttest() if '--part' in sys.argv else rptest() if '--rp' in sys.argv else tcptest() if '--tcp' in sys.argv else iptest() if '--ip' in sys.argv else nettest() if '--net' in sys.argv else fscktest() if '--fsck' in sys.argv else texttools() if '--text' in sys.argv else script() if '--script' in sys.argv else tools() if '--tools' in sys.argv else rlboot3() if '--rlboot3' in sys.argv else badboot() if '--badboot' in sys.argv else rl() if '--rl' in sys.argv else upgrade() if '--upgrade' in sys.argv else serial() if kl or both else main()
+    pettest() if '--pets' in sys.argv else cconly() if '--cc' in sys.argv else nfstest() if '--nfs' in sys.argv else ftpmounttest() if '--ftpmount' in sys.argv else bbstest() if '--bbs' in sys.argv else dntest() if '--decnet' in sys.argv else webtest() if '--web' in sys.argv else ftptest() if '--ftp' in sys.argv else telnat() if '--telnet' in sys.argv else socktest() if '--sock' in sys.argv else arctest() if '--arc' in sys.argv else ratest() if '--ra' in sys.argv else writetest() if '--writes' in sys.argv else extprof() if '--extprof' in sys.argv else speedtest() if '--speed' in sys.argv else parttest() if '--part' in sys.argv else rptest() if '--rp' in sys.argv else tcptest() if '--tcp' in sys.argv else iptest() if '--ip' in sys.argv else nettest() if '--net' in sys.argv else fscktest() if '--fsck' in sys.argv else texttools() if '--text' in sys.argv else script() if '--script' in sys.argv else tools() if '--tools' in sys.argv else rlboot3() if '--rlboot3' in sys.argv else badboot() if '--badboot' in sys.argv else rl() if '--rl' in sys.argv else upgrade() if '--upgrade' in sys.argv else serial() if kl or both else main()
     print(f'login test: all {passed} checks passed')
 except AssertionError as e:
     print('FAIL', e)

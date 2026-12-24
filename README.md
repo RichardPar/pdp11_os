@@ -764,7 +764,7 @@ machine stopped and the image copied here and back:
 | `sys/dev/` | KL11 (console), DZ11/DZV11, RH70 or RH11/RP, RL11/RLV12, RK11, MSCP (`ra.c`), device discovery, terminal line discipline and pseudo-terminals |
 | `sys/mod/` | loadable modules: DEUNA/DELUA (`xu`) and DEQNA/DELQA (`xq`) Ethernet |
 | `sys/kern/sock.c` | sockets, passed to a server process: `netd` for TCP/IP, `dnetd` for DECnet |
-| `sys/kern/rfs.c` | mounts served by a process: inode operations passed to `/lib/dnmount` (a DECnet node's files), `/lib/nfsmount` (NFS) or `/lib/extmount` (ext2/3/4) |
+| `sys/kern/rfs.c` | mounts served by a process: inode operations passed to `/lib/dnmount` (a DECnet node's files), `/lib/nfsmount` (NFS), `/lib/ftpmount` (FTP) or `/lib/extmount` (ext2/3/4) |
 | `apps/` | applications: the BBS (`apps/bbs`) |
 | `lib/`, `include/`, `cmd/` | C library, headers, programs |
 | `lib/xlib/` | the X protocol, and the widgets the X programs share |

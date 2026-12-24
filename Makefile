@@ -11,7 +11,7 @@ LIBOBJ := $(patsubst %,$O/lib/libc/%.o,libc pw sys stubs mem jmp rd stdio scanf 
 CMDS   := $(basename $(notdir $(wildcard cmd/*.c)))
 ETCBIN := init getty
 SUID   := passwd su
-LIBBIN := dnmount nfsmount extmount
+LIBBIN := dnmount nfsmount ftpmount extmount
 # pet: set-user-ID to uid 7, which owns /lib/pets (cmd/pet.c)
 PLAIN  := $(filter-out $(ETCBIN) $(SUID) $(LIBBIN) pet,$(CMDS))
 FSFILES = $(foreach c,$(ETCBIN),/etc/$c:0755=$O/cmd/$c) \

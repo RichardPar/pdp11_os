@@ -530,6 +530,29 @@ A source `host:/path` mounts a directory another machine exports by NFS
       mkdir /mnt/pub
       mount -o uid=1000,gid=1000 192.168.10.151:/srv/pub /mnt/pub
 
+A source `ftp://[user[:password]@]host[:port]/path` mounts a directory on an
+FTP server, served by `/lib/ftpmount` until it is unmounted:
+
+- Directories are listed (MLSD where the server has it, else a Unix `LIST`) when
+  first looked in, and again whenever you list
+  them (`ls`), never by themselves, so a file made on the server meanwhile
+  shows after the next `ls`; names are the server's, whole, up to
+  255 characters. They can be made and removed, and `mv` renames. A connection
+  the server drops, as they do when idle, is made again.
+- A file is read from where the reads begin, and the stream kept open for those
+  that follow. One is written as the writes come, one after another, and is
+  complete on the server when it is closed (so a file is written whole, from
+  its start, or added to with `>>`; it cannot be changed in the middle). `>`
+  empties a file. `chmod` is `SITE CHMOD`, if the server has it.
+- Files belong to root here, or to `-o owner=NAME`. The server decides what may
+  be done.
+- `-o` takes, separated by commas: `user=NAME,pass=WORD` (anonymous if not
+  given; the same may be written in the address), `port=N`, `owner=NAME`.
+  `-t` writes what is done to `/tmp/ftpmount.log`.
+
+      mkdir /mnt/ftp
+      mount -o user=me,pass=secret ftp://192.168.10.151/pub /mnt/ftp
+
 A device holding an ext2, ext3 or ext4 filesystem (Linux's), a whole pack or a
 partition such as `/dev/rootp2`, is served by `/lib/extmount` until it is
 unmounted. The kernel keeps only its own filesystem; the ext one is handled
