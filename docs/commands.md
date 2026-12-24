@@ -1499,6 +1499,15 @@ linker. It compiles old (K&R) C: no prototypes.
   overlay into another may be under way at once. Examples:
   `/usr/examples/ovmain.c`, `ova.c`, `ovb.c`.
 - `yacc [-d] file.y`
+- `make [-f file] [-eiknpqrst] [macro=value ...] [target ...]`: 2.11BSD's make,
+  on `makefile` or `Makefile`. Macros, `$@ $* $< $?`, suffix rules (`make -p`
+  shows the built in ones: `.c.o`, `.y.c`, `.s.o`, `.c.out`), `.SUFFIXES`,
+  `.IGNORE`, `.SILENT`, `.PRECIOUS`, `.DEFAULT`, `::` rules, `*` and `?` in
+  dependencies, `VPATH`, `-` and `@` before a command, and `$(MAKE)`. It has
+  no `include`, `ifdef`, `:=`, `+=` or `%` rules: those are GNU's and
+  4.4BSD's. Commands go to `sh -c`, which does not stop at the first one
+  of a line that fails. No `lib(member)` names: there is no `ar`.
+  Example: `cp /usr/examples/make/* . && make`; `lib/bsdmake/README`.
 - Headers are in `/usr/include`: stdio, stdlib, string, ctype, setjmp,
   signal, errno, fcntl, unistd, and the sockets' (`sock.c` in the examples).
 - `ndbm.h`: 2.11BSD's hashed key data base, in the C library:

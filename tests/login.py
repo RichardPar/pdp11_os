@@ -476,6 +476,17 @@ def cc(con):
     con.cmd("dd if=/tmp/ov bs=2 count=1 | tr '\\031\\001' 'OV'; echo; "
             'cd /tmp; rm ov ovmain.c ova.c ovb.c ovmain.o ova.o ovb.o; cd', r'(?m)^OV\r*$')
     overlays(con)
+    make(con)
+
+def make(con):
+    """2.11BSD's make: a program built from the example, rebuilt when a header is newer, not when nothing is."""
+    con.cmd('mkdir /tmp/mk && cp /usr/examples/make/* /tmp/mk && cd /tmp/mk && make && ./prog',
+            r'(?s)cc -O -c main\.c.*cc -O -c twice\.c.*cc -o prog main\.o twice\.o.*built by make: 42', 300)
+    con.cmd('make prog', r"`prog' is up to date")
+    con.cmd('sleep 2; echo >> msg.h; make -n prog', r'^cc -O -c main\.c\r*\ncc -o prog main\.o twice\.o\r*\n$')
+    con.cmd('make MAKE=x -s clean; ls', r'^Makefile\r*\nmain\.c\r*\nmsg\.h\r*\ntwice\.c')
+    con.cmd('make nosuch', r"Don't know how to make nosuch")
+    con.cmd('cd; rm -r /tmp/mk', '^$')
 
 def overlays(con):
     """ovtest: 113 KB of code in three overlays (tests/ov); the same code built

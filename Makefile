@@ -36,6 +36,7 @@ INI ?= sim/boot.ini
 all: $O/disk.img $O/rlroot.img $O/rl01root.img $O/raroot.img
 
 include lib/bsdcc/bsdcc.mk
+include lib/bsdmake/bsdmake.mk
 include apps/apps.mk
 
 $O/cmd/cctest.o: COMMON += -w

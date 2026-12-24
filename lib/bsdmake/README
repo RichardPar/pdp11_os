@@ -1,0 +1,42 @@
+make for pdp11_os, from 2.11BSD (github.com/RetroBSD/2.11BSD, usr/bin/make):
+the make of Version 7 with Berkeley's changes, K&R C written for the PDP-11.
+Derived from code that is copyright Caldera and the University of California
+(see ../bsdcc/LICENSE).
+
+Build:   make make-cmd        gives build/bsdmake/make
+"make" puts it on every disk image as /bin/make, with a small example in
+/usr/examples/make.  gram.y is turned into C by the yacc built for the build
+machine (../bsdcc/bsdcc.mk), as cpp's parser is.
+
+What it does is what 2.11BSD's does:
+  make [-f file] [-eiknpqrst] [macro=value ...] [target ...]
+  macros ($(X), ${X}, $X), set in the file, on the command line (they win) or
+  in the environment (-e: they win over the file); $@ $* $< $?; suffix rules
+  (.c.o, .y.c, ...: `make -p` lists the built in ones) and .SUFFIXES; the
+  targets .IGNORE, .SILENT, .PRECIOUS and .DEFAULT; `::` rules; names with
+  * ? [ ] in a dependency list matched against the directory; VPATH; a -
+  before a command ignores its failure, a @ stops it being shown; a
+  backslash-newline goes on to the next line.  The file is makefile, then
+  Makefile.
+
+Not there, because 2.11BSD's make has none of it: include, ifdef/ifeq,
+:=, += and ?=, pattern rules with %, $(shell ...), $(wildcard ...).  They
+are GNU's and 4.4BSD's.  A makefile for this system is the old kind.
+
+Changes:
+- libc's headers instead of 2.11BSD's: <libc.h> for the calls, our own
+  opendir (DIR's file descriptor is fd, not dd_fd), no <sys/param.h>.
+- fork, not vfork; commands with shell characters run as `sh -c`, not
+  `sh -ce`: our sh has no -e, so a failing command in a line of several
+  does not stop the rest.
+- The stack is 8 KB: the big buffers of docom, yylex and nextlin are static,
+  doname's two path buffers too (it copies prefix where it recurses),
+  MAXPATHLEN is 128 and a macro's name at most 63 characters.  A chain of 40
+  targets was tried.  Macros nest 20 deep, not 100.
+- ar archives: lib(member) names find nothing, there is no ar here.  The
+  built in .c.a rule is gone, AS is `as`, not `as -`, and MAKE is "make".
+- A signal's name is a table of our own (no sys_siglist), MACHINE (from
+  uname) is copied, not left pointing into a stack frame that has gone, and
+  mkqlist returns "" for an empty $?.
+- Times are the file system's, to the second: a file made in the same second
+  as the one it depends on counts as up to date, as in 2.11BSD.
