@@ -39,19 +39,29 @@ def simh_path():
 # ---- a small VT100: enough for the shell and edit ----
 
 class Screen:
-    def __init__(self, cols=80, rows=24, scroll=True):
-        self.cols, self.rows, self.scroll = cols, rows, scroll
+    def __init__(self, cols=80, rows=24, scroll=True, color=False, enc='latin-1'):
+        self.cols, self.rows, self.scroll, self.enc = cols, rows, scroll, enc
         self.lines = [[' '] * cols for _ in range(rows)]
+        self.color = color      # keep each cell's colours too, as (fg, bg, bold) with ANSI numbers
+        self.at = [[None] * cols for _ in range(rows)]
+        self.sgr = None         # the colours being written with
+        self.gfx = False        # ESC ( 0: the DEC line drawing
+        self.saved = (0, 0)
         self.r = self.c = 0
         self.esc = None
 
+    GFX = dict(zip('qxlkmjtuvwna`', '─│┌┐└┘├┤┴┬┼▒◆'))
+
     def feed(self, data):
-        for ch in data.decode('latin-1'):
+        for ch in data.decode(self.enc, 'replace'):
             if self.esc is not None:
                 self.esc += ch
-                if self.esc == '[' or (self.esc.startswith('[') and not ch.isalpha()):
+                if self.esc in ('(', ')') or self.esc == '[' or (self.esc.startswith('[') and not ch.isalpha()):
                     continue
-                self.escape(self.esc)
+                if self.esc[0] in '()':
+                    self.gfx = self.esc == '(0'
+                else:
+                    self.escape(self.esc)
                 self.esc = None
             elif ch == '\x1b':
                 self.esc = ''
@@ -69,7 +79,8 @@ class Screen:
                 if self.c >= self.cols:
                     self.c = 0
                     self.down()
-                self.lines[self.r][self.c] = ch
+                self.lines[self.r][self.c] = self.GFX.get(ch, ch) if self.gfx else ch
+                self.at[self.r][self.c] = self.sgr
                 self.c += 1
 
     def down(self):
@@ -77,10 +88,13 @@ class Screen:
         if self.r >= self.rows:
             if self.scroll:
                 self.lines.append([' '] * self.cols)
+                self.at.append([None] * self.cols)
                 self.rows += 1
             else:
                 self.lines.pop(0)
+                self.at.pop(0)
                 self.lines.append([' '] * self.cols)
+                self.at.append([None] * self.cols)
                 self.r = self.rows - 1
 
     def escape(self, e):
@@ -90,13 +104,34 @@ class Screen:
         if cmd in 'Hf':
             self.r = (args[0] if args and args[0] else 1) - 1
             self.c = (args[1] if len(args) > 1 and args[1] else 1) - 1
+            if not self.scroll:     # a program finding the screen's size asks for 999;999
+                self.r, self.c = min(self.r, self.rows - 1), min(self.c, self.cols - 1)
             while self.r >= len(self.lines):
                 self.lines.append([' '] * self.cols)
+                self.at.append([None] * self.cols)
         elif cmd == 'J':
             self.lines = [[' '] * self.cols for _ in range(len(self.lines))]
+            self.at = [[None] * self.cols for _ in range(len(self.lines))]
         elif cmd == 'K':
             for i in range(self.c, self.cols):
                 self.lines[self.r][i] = ' '
+                self.at[self.r][i] = self.sgr
+        elif cmd == 's':
+            self.saved = (self.r, self.c)
+        elif cmd == 'u':
+            self.r, self.c = self.saved
+        elif cmd == 'm':
+            fg, bg, bold = self.sgr or (7, 0, 0)
+            for a in args or [0]:
+                if a == 0:
+                    fg, bg, bold = 7, 0, 0
+                elif a == 1:
+                    bold = 1
+                elif 30 <= a <= 37:
+                    fg = a - 30
+                elif 40 <= a <= 47:
+                    bg = a - 40
+            self.sgr = (fg, bg, bold)
         elif cmd == 'A':
             self.r = max(0, self.r - (args[0] if args else 1))
         elif cmd == 'C':
@@ -116,7 +151,11 @@ class Screen:
 BG, FG, CMD, TITLE_BG, TITLE_FG = (16, 20, 26), (214, 218, 222), (255, 196, 92), (44, 50, 60), (170, 178, 190)
 
 
-def draw(lines, title, path, maxrows=46, fullscreen=False, cursor=None):
+ANSI = [(0, 0, 0), (205, 49, 49), (13, 188, 121), (229, 229, 16), (36, 114, 200), (188, 63, 188), (17, 168, 205), (204, 204, 204)]
+BRIGHT = [(102, 102, 102), (241, 76, 76), (35, 209, 139), (245, 245, 67), (59, 142, 234), (214, 112, 214), (41, 184, 219), (255, 255, 255)]
+
+
+def draw(lines, title, path, maxrows=46, fullscreen=False, cursor=None, cells=None):
     if not fullscreen:
         while lines and not lines[0].strip():
             lines.pop(0)
@@ -133,6 +172,16 @@ def draw(lines, title, path, maxrows=46, fullscreen=False, cursor=None):
         d.ellipse([12 + i * 20, 9, 24 + i * 20, 21], fill=col)
     tw = font.getlength(title)
     d.text(((w - tw) / 2, 6), title, font=font, fill=TITLE_FG)
+    if cells:       # a full-screen program's colours: per cell
+        for i, row in enumerate(lines[:24]):
+            for j, ch in enumerate(row):
+                fg, bg, b = cells[i][j] or (7, 0, 0)
+                x, y = pad + j * cw, bar + pad + i * lh
+                if bg:
+                    d.rectangle([x, y, x + cw - 1, y + lh - 1], fill=ANSI[bg])
+                if ch != ' ':
+                    d.text((x, y), ch, font=bold if b else font, fill=(BRIGHT if b else ANSI)[fg])
+        lines = []
     for i, l in enumerate(lines):
         y = bar + pad + i * lh
         m = re.match(r'^([#$] )(.*)$', l) if not fullscreen else None
@@ -306,19 +355,25 @@ def nat_session(simh, tmp, disk, scenes):
             con.read()
             s = len(con.log)
             con.send('config\r')
+            con.expect(rb'Menu', 90)	# up: keys typed while it asks the terminal's size are lost
+            time.sleep(1)
             for name, keys, title in (
-                    ('config-tcpip.png', '  \x1b[B ', 'TCP/IP: a card, dhcp, the services'),
-                    ('config-decnet.png', '\t \x1b[B\r63.152\r\x1b[B\rpdpos\r', 'DECnet: the node and dnetd'),
+                    ('config-tcpip.png', ' \x1b[B ', 'TCP/IP: a card, dhcp, the services'),
+                    ('config-decnet.png', '\t \x1b[B\r\x15' + '63.152\r\x1b[B\r\x15' + 'pdpos\r', 'DECnet: the node and dnetd'),
                     ('config-serial.png', '\t' + '\x1b[B' * 11 + '  ', 'serial lines: a login or the TU58')):
                 time.sleep(2)
                 con.send(keys)
-                time.sleep(2)
-                con.read()
-                scr = Screen(scroll=False)
+                quiet = time.time()     # a redraw takes seconds on simh: wait until it has ended
+                end = time.time() + 90
+                while time.time() - quiet < 5 and time.time() < end:
+                    if con.read():
+                        quiet = time.time()
+                    time.sleep(0.2)
+                scr = Screen(scroll=False, color=True)
                 scr.feed(con.log[s:])
                 if os.environ.get('DBG'): print(name, repr(con.log[s:][-1500:]))
-                draw([''.join(l).rstrip() for l in scr.lines], 'console — config, ' + title,
-                     os.path.join(OUT, name), fullscreen=True, cursor=None)
+                draw([''.join(l) for l in scr.lines], 'console — config, ' + title,
+                     os.path.join(OUT, name), fullscreen=True, cursor=None, cells=scr.at)
             con.send('q')
             time.sleep(1)
             con.send('\x1b[C\r')	# the unsaved changes: No
