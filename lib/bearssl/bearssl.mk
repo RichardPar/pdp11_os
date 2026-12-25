@@ -4,8 +4,8 @@ BSL     := lib/bearssl
 BSLO    := $O/lib/bearssl
 BSLSRC  := $(shell find $(BSL)/src -name '*.c')
 # br_i15_montymul, the inner loop of all the big-integer work, is in assembler (pdp/i15_montmul.s)
-BSLMM   := $(BSLO)/i15_montmul.o
-BSLOBJ  := $(patsubst $(BSL)/%.c,$(BSLO)/%.o,$(filter-out %/i15_montmul.c,$(BSLSRC))) $(BSLMM)
+BSLMM   := $(BSLO)/i15_montmul.o $(BSLO)/i15_addsub.o $(BSLO)/ccopy.o
+BSLOBJ  := $(patsubst $(BSL)/%.c,$(BSLO)/%.o,$(filter-out %/i15_montmul.c %/i15_add.c %/i15_sub.c %/ccopy.c,$(BSLSRC))) $(BSLMM)
 BSLSRC  += $(BSL)/recdev.c $(BSL)/pkdev.c	# in tlsd only: the library has no use for it
 BSLINC  := -I$(BSL)/src -I$(BSL)/inc
 # 16-bit int and no 64-bit multiplies worth having: BR_64=0 and BR_LOMUL=1 keep it all in 32 bits
@@ -30,7 +30,7 @@ $(BSLO)/tget.o: $(BSL)/tget.c $(BSL)/tls.h | check-cross
 	@mkdir -p $(@D)
 	$(CC) $(COMMON) -I$(BSL) -c -o $@ $<
 
-$(BSLMM): $(BSL)/pdp/i15_montmul.s | check-cross
+$(BSLO)/%.o: $(BSL)/pdp/%.s | check-cross
 	@mkdir -p $(@D)
 	$(AS) -o $@ $<
 $O/libbearssl.a: $(BSLOBJ)
@@ -46,11 +46,11 @@ $O/libtls.a: $(BSLO)/tls.o
 # functions that BearSSL's tables point at global, as overlays need.
 BSLOV1 := recdev ssl_hs_client ssl_engine ssl_client prf prf_sha256 ssl_rec_chapol ssl_rec_gcm hmac hmac_drbg \
           multihash sha2small pemdec chacha20_ct ghash_ctmul aes_common aes_small_ctr aes_small_enc \
-          dec32be enc32be dec64be enc64be ccopy sysrng
+          dec32be enc32be dec64be enc64be sysrng
 BSLOV2 := pkdev x509_minimal x509_decoder sha2big ec_prime_i15 ec_secp256r1 ec_secp384r1 ec_secp521r1 ecdsa_atr \
           ecdsa_i15_bits ecdsa_i15_vrfy_asn1 ecdsa_i15_vrfy_raw rsa_i15_pkcs1_vrfy rsa_i15_pub \
-          rsa_pkcs1_sig_unpad poly1305_i15 i15_add i15_bitlen i15_decmod i15_decode i15_encode i15_fmont \
-          i15_iszero i15_modpow i15_modpow2 i15_muladd i15_ninv15 i15_rshift i15_sub i15_tmont
+          rsa_pkcs1_sig_unpad poly1305_i15 i15_bitlen i15_decmod i15_decode i15_encode i15_fmont \
+          i15_iszero i15_modpow i15_modpow2 i15_muladd i15_ninv15 i15_rshift i15_tmont
 define BSLOVRULE
 $$(BSLO)/ov/$(1).c: $$(firstword $$(filter %/$(1).c,$$(BSLSRC))) $$(BSL)/ovfix.py
 	@mkdir -p $$(@D)
@@ -82,12 +82,27 @@ $(BSLO)/tlsmm.o: $(BSL)/tlsmm.c $(BSL)/src/config.h | check-cross
 	$(CC) $(BSLFLAGS) -c -o $@ $<
 $(BSLO)/mmref.o: $(BSL)/src/int/i15_montmul.c $(BSL)/src/config.h | check-cross
 	$(CC) $(BSLFLAGS) -Dbr_i15_montymul=ref_i15_montymul -c -o $@ $<
-$(BSLO)/tlsmm: $(BSLO)/tlsmm.o $(BSLO)/mmref.o $O/libbearssl.a $O/lib/crt/crt0.o $O/libc.a
-	$(LD) -z -Ttext 0 -e _start -s -o $@ $O/lib/crt/crt0.o $(BSLO)/tlsmm.o $(BSLO)/mmref.o $O/libbearssl.a $O/libc.a $(LIBGCC)
+$(BSLO)/addref.o: $(BSL)/src/int/i15_add.c $(BSL)/src/config.h | check-cross
+	$(CC) $(BSLFLAGS) -Dbr_i15_add=ref_i15_add -c -o $@ $<
+$(BSLO)/subref.o: $(BSL)/src/int/i15_sub.c $(BSL)/src/config.h | check-cross
+	$(CC) $(BSLFLAGS) -Dbr_i15_sub=ref_i15_sub -c -o $@ $<
+$(BSLO)/ccref.o: $(BSL)/src/codec/ccopy.c $(BSL)/src/config.h | check-cross
+	$(CC) $(BSLFLAGS) -Dbr_ccopy=ref_ccopy -c -o $@ $<
+TLSMMO := $(BSLO)/tlsmm.o $(BSLO)/mmref.o $(BSLO)/addref.o $(BSLO)/subref.o $(BSLO)/ccref.o
+$(BSLO)/tlsmm: $(TLSMMO) $O/libbearssl.a $O/lib/crt/crt0.o $O/libc.a
+	$(LD) -z -Ttext 0 -e _start -s -o $@ $O/lib/crt/crt0.o $(TLSMMO) $O/libbearssl.a $O/libc.a $(LIBGCC)
+# where the time goes in the software P-256 multiplication (see tlsprof.c)
+$(BSLO)/tlsprof.o: $(BSL)/tlsprof.c $(BSL)/src/config.h | check-cross
+	$(CC) $(BSLFLAGS) -c -o $@ $<
+$(BSLO)/pfec.o: $(BSL)/src/ec/ec_prime_i15.c $(BSL)/src/config.h | check-cross
+	$(CC) $(BSLFLAGS) -Dbr_ec_prime_i15=pf_ec -Dbr_i15_add=pf_add -Dbr_i15_sub=pf_sub -Dbr_i15_montymul=pf_mm \
+		-Dbr_i15_encode=pf_enc -Dbr_i15_decode_mod=pf_dec -Dbr_i15_iszero=pf_isz -Dbr_i15_modpow=pf_mp -c -o $@ $<
+$(BSLO)/tlsprof: $(BSLO)/tlsprof.o $(BSLO)/pfec.o $O/libbearssl.a $O/lib/crt/crt0.o $O/libc.a
+	$(LD) -z -Ttext 0 -e _start -s -o $@ $O/lib/crt/crt0.o $(BSLO)/tlsprof.o $(BSLO)/pfec.o $O/libbearssl.a $O/libc.a $(LIBGCC)
 # the records of recdev.c with the accelerator, against BearSSL's own: root, in kek (see tlsrec.c)
 $(BSLO)/tlsrec: $(BSLO)/tlsrec.o $(BSLO)/recdev.o $(BSLO)/pkdev.o $O/libbearssl.a $O/lib/crt/crt0.o $O/libc.a
 	$(LD) -z -Ttext 0 -e _start -s -o $@ $O/lib/crt/crt0.o $(BSLO)/tlsrec.o $(BSLO)/recdev.o $(BSLO)/pkdev.o $O/libbearssl.a $O/libc.a $(LIBGCC)
-bearssl-bins: $(BSLO)/tlsd $(BSLO)/tget $(BSLO)/tlskat $(BSLO)/tlsrec $(BSLO)/tlsmm $O/libtls.a
+bearssl-bins: $(BSLO)/tlsd $(BSLO)/tget $(BSLO)/tlskat $(BSLO)/tlsrec $(BSLO)/tlsmm $(BSLO)/tlsprof $O/libtls.a
 .PHONY: bearssl-bins
 
 BSLVER  := 0.6

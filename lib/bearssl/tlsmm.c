@@ -46,6 +46,51 @@ static void rndint(uint16_t *a)
 	a[len] = m[len] ? rnd() % m[len] : 0;
 }
 
+uint32_t ref_i15_add(uint16_t *a, const uint16_t *b, uint32_t ctl);
+uint32_t ref_i15_sub(uint16_t *a, const uint16_t *b, uint32_t ctl);
+void ref_ccopy(uint32_t ctl, void *dst, const void *src, size_t len);
+
+/* add, sub and ccopy: random operands (limbs of 15 bits, any length), ctl 0 and 1, results and returns compared */
+static void addsub(void)
+{
+	static uint16_t a1[NL + 2], a2[NL + 2], b[NL + 2];
+	static unsigned char c1[200], c2[200], s[200];
+	unsigned t, i, len, ctl;
+	uint32_t r1, r2;
+	for (t = 0; t < 2000; t++) {
+		len = 1 + rnd() % NL;
+		ctl = rnd() & 1;
+		a1[0] = a2[0] = b[0] = len * 15 - rnd() % 15;
+		for (i = 1; i <= len; i++) {
+			a1[i] = a2[i] = (t % 7 == 0) ? 0x7FFF : rnd() & 0x7FFF;
+			b[i] = (t % 11 == 0) ? 0x7FFF : (t % 13 == 0) ? 0 : rnd() & 0x7FFF;
+		}
+		a1[len + 1] = a2[len + 1] = 0x1234;
+		r1 = br_i15_add(a1, b, ctl);
+		r2 = ref_i15_add(a2, b, ctl);
+		runs++;
+		for (i = 0; i <= len + 1; i++)
+			if (a1[i] != a2[i]) r1 = r2 + 1;
+		if (r1 != r2) { printf("MISMATCH add len %u ctl %u\n", len, ctl); fails++; }
+		r1 = br_i15_sub(a1, b, ctl);
+		r2 = ref_i15_sub(a2, b, ctl);
+		runs++;
+		for (i = 0; i <= len + 1; i++)
+			if (a1[i] != a2[i]) r1 = r2 + 1;
+		if (r1 != r2) { printf("MISMATCH sub len %u ctl %u\n", len, ctl); fails++; }
+		/* ccopy at odd and even addresses and lengths */
+		{
+			unsigned n = rnd() % 130, o1 = rnd() % 3, o2 = rnd() % 3;
+			for (i = 0; i < 200; i++) c1[i] = c2[i] = rnd(), s[i] = rnd();
+			br_ccopy(ctl, c1 + o1, s + o2, n);
+			ref_ccopy(ctl, c2 + o1, s + o2, n);
+			runs++;
+			for (i = 0; i < 200; i++)
+				if (c1[i] != c2[i]) { printf("MISMATCH ccopy n %u %u %u\n", n, o1, o2); fails++; break; }
+		}
+	}
+}
+
 int main(void)
 {
 	unsigned t, i, len, bits, n;
@@ -87,6 +132,7 @@ int main(void)
 		x[1] = y[1] = 0x7FFE;
 		one();
 	}
+	addsub();
 	if (fails) {
 		printf("%d of %d FAILED\n", fails, runs);
 		return 1;
