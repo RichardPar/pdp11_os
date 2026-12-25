@@ -47,7 +47,7 @@ int cryprobe(void)
 
 /* Do the n entries (the last is the GO), wait for DONE, and take the key out of the device whatever came of it.
  * 0, or -1: EACCES if an AEAD tag did not match (status 5), else EIO. */
-static int go(unsigned *e, int n)
+static int go(unsigned *e, int n, int wipe)
 {
 	unsigned i, st, status = 0, k[2 * 16], *p = k;
 	int r = -1;
@@ -65,10 +65,12 @@ static int go(unsigned *e, int n)
 	if (st & DONE && !(st & ERR))
 		r = 0;
 	else
-		errno = status == 5 ? EACCES : EIO;
-	for (i = 0; i < 16; i++)		/* the key does not stay in the device */
-		ENTRY(KEY + 2 * i, 0);
-	ents(k, 16);
+		errno = status == 5 ? EACCES : status == 6 ? EINVAL : EIO;
+	if (wipe) {
+		for (i = 0; i < 16; i++)		/* the key does not stay in the device */
+			ENTRY(KEY + 2 * i, 0);
+		ents(k, 16);
+	}
 	return r;
 }
 
@@ -86,7 +88,7 @@ static int run(unsigned cmd, void *dst, const void *src, unsigned n, const u8 *k
 	ENTRY(LEN, n);
 	ENTRY(CMD, cmd);
 	ENTRY(CSR, 1);
-	if (go(e, 29))
+	if (go(e, 29, 1))
 		return -1;
 	if (iv) {
 		for (i = 0; i < 8; i++)
@@ -133,5 +135,64 @@ int cryaead(int alg, int decrypt, void *dst, const void *src, u16 n, const u8 *k
 	ENTRY(LEN, n);
 	ENTRY(CMD, alg | (decrypt ? 0400 : 0) | (alg == 4 && keylen == 32 ? 01000 : 0));
 	ENTRY(CSR, 1);
-	return go(e, (int)(p - e) / 2);
+	return go(e, (int)(p - e) / 2, 1);
+}
+
+/* Public key arithmetic (algorithms 8 and 9): a parameter block for the device, a result of the size of the modulus
+ * or of one point.  EINVAL is a bad operand (an even modulus, a base not below it, a point off the curve, a result at
+ * infinity), EIO a failure of the device. */
+static u8 blk[4 + 3 * 512];
+
+static int pk(unsigned alg, void *out, unsigned n)
+{
+	unsigned e[2 * 5], *p = e;
+
+	ENTRY(SRC | PHYS, (unsigned)blk);
+	ENTRY(DST | PHYS, (unsigned)out);
+	ENTRY(LEN, n);
+	ENTRY(CMD, alg);
+	ENTRY(CSR, 1);
+	return go(e, 5, 0);
+}
+
+/* out[nlen] = b ^ e mod n, big endian; n odd, up to 4096 bits, b (nlen bytes) below n. */
+int crymodexp(u8 *out, const u8 *n, int nlen, const u8 *e, int elen, const u8 *b)
+{
+	if (nlen < 1 || nlen > 512 || elen < 0 || elen > 512)
+		return errno = EINVAL, -1;
+	blk[0] = nlen;
+	blk[1] = nlen >> 8;
+	blk[2] = elen;
+	blk[3] = elen >> 8;
+	memcpy(blk + 4, n, nlen);
+	memcpy(blk + 4 + nlen, e, elen);
+	memcpy(blk + 4 + nlen + elen, b, nlen);
+	return pk(8, out, 4 + 2 * nlen + elen);
+}
+
+/* out = x * A, or x * A + y * B if B is not 0: P-256, P-384 or P-521 (curve 23, 24, 25), points 04 || X || Y of
+ * flen * 2 + 1 bytes, and scalars of at most 80 bytes. */
+int cryec(int curve, u8 *out, int flen, const u8 *A, const u8 *B, const u8 *x, int xlen, const u8 *y, int ylen)
+{
+	int pl = 2 * flen + 1, n = 6;
+
+	if (xlen > 80 || ylen > 80 || flen > 66 || (!B && ylen))
+		return errno = EINVAL, -1;
+	blk[0] = curve;
+	blk[1] = B != 0;
+	blk[2] = xlen;
+	blk[3] = xlen >> 8;
+	blk[4] = ylen;
+	blk[5] = ylen >> 8;
+	memcpy(blk + n, A, pl);
+	n += pl;
+	if (B) {
+		memcpy(blk + n, B, pl);
+		n += pl;
+	}
+	memcpy(blk + n, x, xlen);
+	n += xlen;
+	memcpy(blk + n, y, ylen);
+	n += ylen;
+	return pk(9, out, n);
 }

@@ -4,7 +4,7 @@ BSL     := lib/bearssl
 BSLO    := $O/lib/bearssl
 BSLSRC  := $(shell find $(BSL)/src -name '*.c')
 BSLOBJ  := $(patsubst $(BSL)/%.c,$(BSLO)/%.o,$(BSLSRC))
-BSLSRC  += $(BSL)/recdev.c	# in tlsd only: the library has no use for it
+BSLSRC  += $(BSL)/recdev.c $(BSL)/pkdev.c	# in tlsd only: the library has no use for it
 BSLINC  := -I$(BSL)/src -I$(BSL)/inc
 # 16-bit int and no 64-bit multiplies worth having: BR_64=0 and BR_LOMUL=1 keep it all in 32 bits
 # The ciphers (TLS_CHACHA, TLS_GCM) and SHA-384 (TLS_SHA384) tlsd offers; the overlays hold them all.
@@ -42,7 +42,7 @@ $O/libtls.a: $(BSLO)/tls.o
 BSLOV1 := recdev ssl_hs_client ssl_engine ssl_client prf prf_sha256 ssl_rec_chapol ssl_rec_gcm hmac hmac_drbg \
           multihash sha2small pemdec chacha20_ct ghash_ctmul aes_common aes_small_ctr aes_small_enc \
           dec32be enc32be dec64be enc64be ccopy sysrng
-BSLOV2 := x509_minimal x509_decoder sha2big ec_prime_i15 ec_secp256r1 ec_secp384r1 ec_secp521r1 ecdsa_atr \
+BSLOV2 := pkdev x509_minimal x509_decoder sha2big ec_prime_i15 ec_secp256r1 ec_secp384r1 ec_secp521r1 ecdsa_atr \
           ecdsa_i15_bits ecdsa_i15_vrfy_asn1 ecdsa_i15_vrfy_raw rsa_i15_pkcs1_vrfy rsa_i15_pub \
           rsa_pkcs1_sig_unpad poly1305_i15 i15_add i15_bitlen i15_decmod i15_decode i15_encode i15_fmont \
           i15_iszero i15_modpow i15_modpow2 i15_montmul i15_muladd i15_ninv15 i15_rshift i15_sub i15_tmont
@@ -70,9 +70,11 @@ $(BSLO)/tlsrec.o: $(BSL)/tlsrec.c $(BSL)/src/config.h | check-cross
 	$(CC) $(BSLFLAGS) -c -o $@ $<
 $(BSLO)/recdev.o: $(BSL)/recdev.c $(BSL)/src/config.h | check-cross
 	$(CC) $(BSLFLAGS) -c -o $@ $<
+$(BSLO)/pkdev.o: $(BSL)/pkdev.c $(BSL)/src/config.h | check-cross
+	$(CC) $(BSLFLAGS) -c -o $@ $<
 # the records of recdev.c with the accelerator, against BearSSL's own: root, in kek (see tlsrec.c)
-$(BSLO)/tlsrec: $(BSLO)/tlsrec.o $(BSLO)/recdev.o $O/libbearssl.a $O/lib/crt/crt0.o $O/libc.a
-	$(LD) -z -Ttext 0 -e _start -s -o $@ $O/lib/crt/crt0.o $(BSLO)/tlsrec.o $(BSLO)/recdev.o $O/libbearssl.a $O/libc.a $(LIBGCC)
+$(BSLO)/tlsrec: $(BSLO)/tlsrec.o $(BSLO)/recdev.o $(BSLO)/pkdev.o $O/libbearssl.a $O/lib/crt/crt0.o $O/libc.a
+	$(LD) -z -Ttext 0 -e _start -s -o $@ $O/lib/crt/crt0.o $(BSLO)/tlsrec.o $(BSLO)/recdev.o $(BSLO)/pkdev.o $O/libbearssl.a $O/libc.a $(LIBGCC)
 bearssl-bins: $(BSLO)/tlsd $(BSLO)/tget $(BSLO)/tlskat $(BSLO)/tlsrec $O/libtls.a
 .PHONY: bearssl-bins
 

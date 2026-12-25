@@ -54,11 +54,26 @@ extern const br_sslrec_in_chapol_class dev_in_chapol_vtable;
 extern const br_sslrec_out_chapol_class dev_out_chapol_vtable;
 #endif
 int cryprobe(void);
+uint32_t dev_rsa_public(unsigned char *x, size_t xlen, const br_rsa_public_key *pk);
+uint32_t dev_rsa_pkcs1_vrfy(const unsigned char *x, size_t xlen, const unsigned char *hash_oid, size_t hash_len,
+			    const br_rsa_public_key *pk, unsigned char *hash_out);
+const br_ec_impl *dev_ec_impl(void);
 
 static void profile(br_ssl_client_context *cc, br_x509_minimal_context *xc)
 {
 	int cap = cryprobe();	/* the accelerator's algorithms (bit n is algorithm n), or -1: none, or not root */
-	(void)cap;
+	const char *no = getenv("TLSNODEV");	/* r: no accelerator for records, p: none for the public key arithmetic */
+	/* and for the public key arithmetic, where a handshake spends its time: modexp (algorithm 8) and curves (9) */
+	br_rsa_public rsapub = &br_rsa_i15_public;
+	br_rsa_pkcs1_vrfy rsavrfy = &br_rsa_i15_pkcs1_vrfy;
+	const br_ec_impl *iec = &br_ec_prime_i15;
+
+	if (cap >= 0 && cap & 0400 && !(no && strchr(no, 'p'))) {
+		rsapub = &dev_rsa_public;
+		rsavrfy = &dev_rsa_pkcs1_vrfy;
+	}
+	if (cap >= 0 && cap & 01000 && !(no && strchr(no, 'p')))
+		iec = dev_ec_impl();
 #ifdef TLS_FULL
 	br_ssl_client_init_full(cc, xc, anchors, nanchors);
 #else
@@ -77,12 +92,12 @@ static void profile(br_ssl_client_context *cc, br_x509_minimal_context *xc)
 	br_ssl_engine_set_versions(&cc->eng, BR_TLS12, BR_TLS12);
 	br_x509_minimal_init(xc, &br_sha256_vtable, anchors, nanchors);
 	br_ssl_engine_set_suites(&cc->eng, suites, sizeof suites / sizeof suites[0]);
-	br_ssl_client_set_rsapub(cc, &br_rsa_i15_public);
-	br_ssl_engine_set_rsavrfy(&cc->eng, &br_rsa_i15_pkcs1_vrfy);
-	br_ssl_engine_set_ec(&cc->eng, &br_ec_prime_i15);
+	br_ssl_client_set_rsapub(cc, rsapub);
+	br_ssl_engine_set_rsavrfy(&cc->eng, rsavrfy);
+	br_ssl_engine_set_ec(&cc->eng, iec);
 	br_ssl_engine_set_ecdsa(&cc->eng, &br_ecdsa_i15_vrfy_asn1);
-	br_x509_minimal_set_rsa(xc, &br_rsa_i15_pkcs1_vrfy);
-	br_x509_minimal_set_ecdsa(xc, &br_ec_prime_i15, &br_ecdsa_i15_vrfy_asn1);
+	br_x509_minimal_set_rsa(xc, rsavrfy);
+	br_x509_minimal_set_ecdsa(xc, iec, &br_ecdsa_i15_vrfy_asn1);
 	br_ssl_engine_set_hash(&cc->eng, br_sha256_ID, &br_sha256_vtable);
 	br_x509_minimal_set_hash(xc, br_sha256_ID, &br_sha256_vtable);
 #ifdef TLS_SHA384
@@ -92,7 +107,7 @@ static void profile(br_ssl_client_context *cc, br_x509_minimal_context *xc)
 	br_ssl_engine_set_x509(&cc->eng, &xc->vtable);
 	br_ssl_engine_set_prf_sha256(&cc->eng, &br_tls12_sha256_prf);
 #ifdef TLS_GCM
-	if (cap >= 0 && cap & 020)	/* the crypto accelerator of kek does a record at a time (recdev.c) */
+	if (cap >= 0 && cap & 020 && !(no && strchr(no, 'r')))	/* the crypto accelerator of kek does a record at a time (recdev.c) */
 		br_ssl_engine_set_gcm(&cc->eng, &dev_in_gcm_vtable, &dev_out_gcm_vtable);
 	else
 		br_ssl_engine_set_gcm(&cc->eng, &br_sslrec_in_gcm_vtable, &br_sslrec_out_gcm_vtable);
@@ -100,7 +115,7 @@ static void profile(br_ssl_client_context *cc, br_x509_minimal_context *xc)
 	br_ssl_engine_set_ghash(&cc->eng, &br_ghash_ctmul);
 #endif
 #ifdef TLS_CHACHA
-	if (cap >= 0 && cap & 040)
+	if (cap >= 0 && cap & 040 && !(no && strchr(no, 'r')))
 		br_ssl_engine_set_chapol(&cc->eng, &dev_in_chapol_vtable, &dev_out_chapol_vtable);
 	else
 		br_ssl_engine_set_chapol(&cc->eng, &br_sslrec_in_chapol_vtable, &br_sslrec_out_chapol_vtable);

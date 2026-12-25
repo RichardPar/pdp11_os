@@ -8,7 +8,9 @@
 #include <stdio.h>
 
 int cryprobe(void);
-extern unsigned devfall;
+extern unsigned devfall, pkfall;
+uint32_t dev_rsa_public(unsigned char *x, size_t xlen, const br_rsa_public_key *pk);
+const br_ec_impl *dev_ec_impl(void);
 extern const br_sslrec_in_gcm_class dev_in_gcm_vtable;
 extern const br_sslrec_out_gcm_class dev_out_gcm_vtable;
 extern const br_sslrec_in_chapol_class dev_in_chapol_vtable;
@@ -114,6 +116,51 @@ static void run(int gcm, const char *name)
 	printf("%s: %s\n", name, fails == bad ? "ok" : "FAILED");
 }
 
+#include "tlsrec_vec.h"
+
+#define CURVE(c, nm) { c, sizeof nm##_g, nm##_x1, nm##_x2, nm##_g, nm##_q, nm##_mulgen, nm##_mul, nm##_muladd }
+static const struct {
+	int curve;
+	size_t plen;
+	const unsigned char *x1, *x2, *g, *q, *mulgen, *mul, *muladd;
+} vec[] = { CURVE(BR_EC_secp256r1, p256), CURVE(BR_EC_secp384r1, p384), CURVE(BR_EC_secp521r1, p521) };
+
+/* The public key arithmetic, on known answers (BearSSL's own code is minutes a time here: that is the point). */
+static void pk(int cap)
+{
+	unsigned char r[133], y[256];
+	const br_ec_impl *dev = dev_ec_impl();
+	int i, bad = fails;
+
+	if (cap & 0400) {
+		br_rsa_public_key key = { (unsigned char *)rsa_n, sizeof rsa_n, (unsigned char *)"\1\0\1", 3 };
+		memcpy(y, rsa_x, sizeof y);
+		check("rsa: x ^ 65537 mod n", dev_rsa_public(y, sizeof y, &key) == 1 && !memcmp(y, rsa_y, sizeof y));
+		memset(y, 0xff, sizeof y);
+		check("rsa: a value not below the modulus is refused", !dev_rsa_public(y, sizeof y, &key));
+		printf("rsa public: %s\n", fails == bad ? "ok" : "FAILED");
+	}
+	bad = fails;
+	if (cap & 01000) {
+		for (i = 0; i < 3; i++) {
+			size_t pl = vec[i].plen, fl = (pl - 1) / 2;
+
+			check("ec: mulgen", dev->mulgen(r, vec[i].x1, fl, vec[i].curve) == pl && !memcmp(r, vec[i].mulgen, pl));
+			memcpy(r, vec[i].q, pl);
+			check("ec: mul", dev->mul(r, pl, vec[i].x2, fl, vec[i].curve) == 1 && !memcmp(r, vec[i].mul, pl));
+			memcpy(r, vec[i].g, pl);
+			check("ec: muladd", dev->muladd(r, vec[i].q, pl, vec[i].x1, fl, vec[i].x2, fl, vec[i].curve) == 1 && !memcmp(r, vec[i].muladd, pl));
+			memcpy(r, vec[i].q, pl);
+			check("ec: muladd with the generator", dev->muladd(r, 0, pl, vec[i].x2, fl, vec[i].x1, fl, vec[i].curve) == 1 && !memcmp(r, vec[i].muladd, pl));
+			memcpy(r, vec[i].g, pl);
+			r[pl - 1] ^= 1;			/* a point off the curve */
+			check("ec: a point off the curve is refused", dev->mul(r, pl, vec[i].x2, fl, vec[i].curve) == 0);
+		}
+		printf("elliptic curves: %s\n", fails == bad ? "ok" : "FAILED");
+	}
+	check("the device did them all", pkfall == 0);
+}
+
 int main(void)
 {
 	unsigned i;
@@ -133,6 +180,7 @@ int main(void)
 		run(0, "chacha20-poly1305 records");
 	else
 		printf("the accelerator has no ChaCha20-Poly1305\n");
+	pk(cap);
 	printf(fails ? "FAILED\n" : "all ok\n");
 	return fails != 0;
 }
