@@ -8,10 +8,12 @@
 extern const br_ec_impl pf_ec;
 static long ms(void) { struct timespec t; clockget(CLOCK_MONOTONIC, &t); return t.tv_sec * 1000L + t.tv_nsec / 1000000L; }
 unsigned long ca, cs, cm, ce, cd, cz, cx;
+static long ms(void);
+long tm, ta, ts, tx;
 
-uint32_t pf_add(uint16_t *a, const uint16_t *b, uint32_t ctl) { ca++; return br_i15_add(a, b, ctl); }
-uint32_t pf_sub(uint16_t *a, const uint16_t *b, uint32_t ctl) { cs++; return br_i15_sub(a, b, ctl); }
-void pf_mm(uint16_t *d, const uint16_t *x, const uint16_t *y, const uint16_t *m, uint16_t m0i) { cm++; br_i15_montymul(d, x, y, m, m0i); }
+uint32_t pf_add(uint16_t *a, const uint16_t *b, uint32_t ctl) { long t0 = ms(); uint32_t r; ca++; r = br_i15_add(a, b, ctl); ta += ms() - t0; return r; }
+uint32_t pf_sub(uint16_t *a, const uint16_t *b, uint32_t ctl) { long t0 = ms(); uint32_t r; cs++; r = br_i15_sub(a, b, ctl); ts += ms() - t0; return r; }
+void pf_mm(uint16_t *d, const uint16_t *x, const uint16_t *y, const uint16_t *m, uint16_t m0i) { long t0 = ms(); cm++; br_i15_montymul(d, x, y, m, m0i); tm += ms() - t0; }
 void pf_enc(void *dst, size_t len, const uint16_t *x) { ce++; br_i15_encode(dst, len, x); }
 uint32_t pf_dec(uint16_t *x, const void *s, size_t l, const uint16_t *m) { cd++; return br_i15_decode_mod(x, s, l, m); }
 uint32_t pf_isz(const uint16_t *x) { cz++; return br_i15_iszero(x); }
@@ -23,17 +25,20 @@ int main(void)
 	size_t glen, i;
 	const unsigned char *g = pf_ec.generator(BR_EC_secp256r1, &glen);
 	long t0, t1;
+	unsigned n;
 	uint16_t a[20], b[20], d[20], p[20], da[20];
 	extern const uint16_t *pf_p256(void);
-	unsigned n;
 
 	memcpy(G, g, glen);
 	for (i = 0; i < 32; i++)
 		k[i] = 0x5A + i * 7;
 	k[0] |= 0x80;
 	t0 = ms();
+	{ long a0 = ms(), a1; for (n = 0; n < 1000; n++) ms(); a1 = ms(); printf("1000 timer reads: %ld ms\n", a1 - a0); }
+	t0 = ms();
 	pf_ec.mul(G, glen, k, 32, BR_EC_secp256r1);
 	t1 = ms();
+	printf("inside montymul %ld ms, add %ld, sub %ld (timer reads included)\n", tm, ta, ts);
 	printf("P-256 mul: %ld ms; calls: montymul %lu add %lu sub %lu encode %lu decode %lu iszero %lu modpow %lu\n",
 		t1 - t0, cm, ca, cs, ce, cd, cz, cx);
 
