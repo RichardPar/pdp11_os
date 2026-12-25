@@ -75,6 +75,12 @@ struct passwd { char name[16], home[40], shell[40]; unsigned uid, gid; };
 int getpwnam(const char *, struct passwd *), getpwuid(unsigned, struct passwd *);
 void pwhash(char *out, const char *salt, const char *pw);
 void sha256(u8 *out, const u8 *m, u16 n);	/* 32 bytes */
+/* The crypto accelerator of kek, through /dev/crypto (lib/libc/cry.c; root).  -1 and errno, ENODEV
+ * when there is none.  The device is given physical addresses, so a buffer is the memory at its address
+ * on to its length, and in the data or the stack. */
+int cryprobe(void);	/* the algorithms it has: bit 1 SHA-256, bit 2 AES-CBC */
+int crysha256(u8 *out, const void *m, u16 n);
+int cryaes(void *out, const void *in, u16 n, const u8 *key, int keybits, u8 *iv, int decrypt);	/* n % 16 == 0; iv becomes the chaining value */
 int pwcheck(const char *user, const char *pw);		/* needs root */
 int pwopen(const char *user);	/* logs in without a password; needs root */
 int pwedit(const char *path, int mode, const char *user, const char *line);

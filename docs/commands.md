@@ -693,6 +693,15 @@ character typed, every disk transfer and every frame received stirs, so what the
 hold depends on how long the machine has run and what it was doing; a write to the
 device stirs the pool with what is written. See [seed](#seed).
 
+### cry
+`cry [-t]` *(root)*
+
+The crypto accelerator that kek (the emulator on the Luckfox) has and nothing else does. With no argument it says
+whether it is there and which algorithms it has; `-t` hashes and encrypts the FIPS test vectors with it and compares
+SHA-256 of 8 KB with the library's own. The driver is `crysha256()` and `cryaes()` in libc (`lib/libc/cry.c`); the
+kernel only gives it the registers, as `/dev/crypto` (root only, `sys/dev/cry.c`), and turns addresses into physical
+ones. On simh `cry` says there is none.
+
 ### seed
 `seed [-s | -t]` *(root)*
 

@@ -331,6 +331,7 @@ void dzxint(int);
 void dzpoll(void);
 void cninit(void);
 void klinit(void);
+int crywrite(u32 pa, u16 n);		/* cry.c: /dev/crypto, kek's crypto accelerator's registers */
 void klstart(int unit);
 void klrint(int unit);
 void klsoft(void);

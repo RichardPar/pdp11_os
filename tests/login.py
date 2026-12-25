@@ -748,6 +748,7 @@ def main():
     con.cmd('dd if=/dev/urandom bs=2k count=1 | tr -d "\\000" | wc', r'\d+ +\d+ +(19\d\d|20[0-4]\d) *\r*\n')   # random bytes
     con.cmd('dd if=/dev/urandom of=/tmp/r1 bs=64 count=1; dd if=/dev/urandom of=/tmp/r2 bs=64 count=1; cat /tmp/r1 /tmp/r2 | sort | uniq -d | wc', r'\n *0 +0 +0 ')   # two reads differ
     con.cmd('seed -t', r'(?s)RFC 8439 2.3.2: ok.*two reads differ: ok.*chi-square.*bytes spread evenly: ok', timeout=300)
+    con.cmd('cry', r'no crypto accelerator')   # only kek has one; simh must say so and carry on
     con.cmd('seed; ls -l /etc/random-seed', r'-rw------- +1 root +32 ')
     con.cmd('echo stir > /dev/urandom; echo stir > /dev/random; dd if=/dev/random bs=16 count=1 | wc', r'16')
     con.cmd('dd if=/dev/zero of=/tmp/z4 bs=100 count=3 seek=2; ls -l /tmp/z4', r'3\+0 records out(?s:.*) 500 ')
