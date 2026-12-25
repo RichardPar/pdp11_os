@@ -148,6 +148,26 @@ static void ecsw(void)
 			};
 			unsigned char a1[65], a2[65];
 			unsigned q;
+			/* the signature check's muladd (A and the generator implied) on the known answer, and against the one-bit one */
+			memcpy(a1, vec[0].q, 65);
+			runs++;
+			t0 = ms();
+			if (br_ec_prime_i15.muladd(a1, 0, 65, vec[0].x2, 32, vec[0].x1, 32, vec[0].curve) != 1 || memcmp(a1, vec[0].muladd, 65)) {
+				printf("MISMATCH muladd with the generator implied\n");
+				fails++;
+			}
+			printf("muladd with the generator implied: %ld ms\n", ms() - t0);
+			for (q = 0; q < 5; q++) {
+				memcpy(a1, vec[0].q, 65);
+				memcpy(a2, vec[0].q, 65);
+				runs++;
+				br_ec_prime_i15.muladd(a1, 0, 65, ks[q], 32, ks[(q + 3) % 7], 32, vec[0].curve);
+				br_ec_prime_i15.muladd(a2, vec[0].g, 65, ks[q], 32, ks[(q + 3) % 7], 32, vec[0].curve);
+				if (memcmp(a1, a2, 65)) {
+					printf("MISMATCH wnaf muladd %u\n", q);
+					fails++;
+				}
+			}
 			for (q = 0; q < sizeof ks / sizeof ks[0]; q++) {
 				br_ec_prime_i15.mulgen(a1, ks[q], 32, vec[0].curve);
 				memcpy(a2, vec[0].g, 65);

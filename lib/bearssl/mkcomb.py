@@ -34,3 +34,20 @@ for v in range(1, 64):
     out.append("\t{ " + ",".join("0x%02x" % b for b in S[0].to_bytes(32, "big") + S[1].to_bytes(32, "big")) + " },")
 out.append("};")
 open("p256comb.h", "w").write("\n".join(out) + "\n")
+
+# p256gw.h: the odd multiples G, 3G, ... 31G for the width-5 wNAF of a signature check (ecdsa verify's u1 * G), as Montgomery
+# 15-bit limbs of the form BearSSL's i15 code takes (a header word of 0x0111, then 18 limbs), and the Montgomery 1
+R = pow(2, 270, p)
+
+def limbs(v):
+    return ["0x%04X" % 0x0111] + ["0x%04X" % ((v >> (15 * i)) & 0x7FFF) for i in range(18)]
+
+out = ["/* made by mkcomb.py: see there and ec_prime_i15.c */", "static const uint16_t p256_gw[16][2][19] = {"]
+G2 = add(G, G)
+S = G
+for i in range(16):
+    out.append("\t{ { " + ",".join(limbs(S[0] * R % p)) + " }, { " + ",".join(limbs(S[1] * R % p)) + " } },")
+    S = add(S, G2)
+out.append("};")
+out.append("static const uint16_t p256_one[19] = { " + ",".join(limbs(R)) + " };")
+open("p256gw.h", "w").write("\n".join(out) + "\n")

@@ -125,4 +125,4 @@ bearssl-pkg: $(BSLPKG)
 clean-bearssl:
 	rm -rf $(BSLO) $O/libbearssl.a $O/libtls.a
 .PHONY: clean-bearssl
-$(BSLO)/ov/ec_prime_i15.o $(BSLO)/ec_prime_i15.o $(BSLO)/pfec.o: $(BSL)/p256comb.h
+$(BSLO)/ov/ec_prime_i15.o $(BSLO)/ec_prime_i15.o $(BSLO)/pfec.o: $(BSL)/p256comb.h $(BSL)/p256gw.h

@@ -848,7 +848,7 @@ getbit(const unsigned char *x, size_t xlen, size_t nbits, size_t i)
 }
 
 static uint32_t
-api_muladd(unsigned char *A, const unsigned char *B, size_t len,
+muladd_shamir(unsigned char *A, const unsigned char *B, size_t len,
 	const unsigned char *x, size_t xlen,
 	const unsigned char *y, size_t ylen, int curve)
 {
@@ -919,6 +919,181 @@ api_muladd(unsigned char *A, const unsigned char *B, size_t len,
 	}
 	point_encode(A, &R, cc);
 	return r;
+}
+
+#include "p256gw.h"
+
+/*
+ * The signature check of P-256, x*A + y*G, with signed windows: both scalars are recoded in width-w NAF (odd digits, none
+ * larger than 2^w, at least w zeros after every one that is not, so one digit in w + 1 is), and one chain of doublings
+ * picks up the multiples of A (1, 3 .. 15 times it, from a table made first, w = 4) and of G (1, 3 .. 31 times, from
+ * p256gw.h, w = 5) as it passes, negated where the digit is.  About 94 additions where one bit at a time takes 192, and
+ * the same 256 doublings: 3700 field multiplications against 5100.  Not constant time, as muladd_shamir is not.
+ */
+static size_t
+wnaf(signed char *d, const unsigned char *x, size_t xlen, int w)
+{
+	unsigned char k[34];
+	size_t i, j, n;
+
+	memset(k, 0, sizeof k);
+	for (j = 0; j < xlen; j ++) {
+		k[j] = x[xlen - 1 - j];
+	}
+	n = (xlen << 3) + 1;
+	for (i = 0; i < n; i ++) {
+		int v = 0;
+
+		if (k[0] & 1) {
+			unsigned c;
+
+			v = k[0] & ((2 << w) - 1);
+			if (v >= (1 << w)) {
+				v -= 2 << w;
+			}
+			if (v > 0) {
+				c = v;
+				for (j = 0; j <= xlen && c; j ++) {
+					int t = (int)k[j] - (int)c;
+
+					if (t < 0) {
+						k[j] = (unsigned char)(t + 256);
+						c = 1;
+					} else {
+						k[j] = (unsigned char)t;
+						c = 0;
+					}
+				}
+			} else {
+				c = -v;
+				for (j = 0; j <= xlen && c; j ++) {
+					unsigned t = k[j] + c;
+
+					k[j] = (unsigned char)t;
+					c = t >> 8;
+				}
+			}
+		}
+		d[i] = (signed char)v;
+		for (j = 0; j <= xlen; j ++) {
+			k[j] = (unsigned char)((k[j] >> 1) | (k[j + 1] << 7));
+		}
+	}
+	while (n > 0 && d[n - 1] == 0) {
+		n --;
+	}
+	return n;
+}
+
+static void
+neg_y(jacobian *T, const curve_params *cc)
+{
+	uint16_t y[I15_LEN];
+	size_t plen = ((cc->p[0] + 31) >> 4) * sizeof y[0];
+
+	memcpy(y, cc->p, plen);
+	br_i15_sub(y, T->c[1], 1);
+	memcpy(T->c[1], y, plen);
+}
+
+/* R += T, where R may be the point at infinity (*inf) and the sum may be it or need a doubling */
+static void
+add_into(jacobian *R, int *inf, const jacobian *T, const curve_params *cc)
+{
+	uint32_t t;
+
+	if (*inf) {
+		memcpy(R, T, sizeof *R);
+		*inf = 0;
+		return;
+	}
+	t = point_add(R, T, cc);
+	if (br_i15_iszero(R->c[2])) {
+		if (t) {
+			*inf = 1;
+		} else {
+			memcpy(R, T, sizeof *R);
+			point_double(R, cc);
+		}
+	}
+}
+
+static uint32_t
+muladd_wnaf(unsigned char *A, size_t len, const unsigned char *x, size_t xlen,
+	const unsigned char *y, size_t ylen, const curve_params *cc)
+{
+	jacobian tab[8], D, R, T;
+	signed char dx[265], dy[265];
+	size_t nx, ny, n, i;
+	uint32_t r;
+	int inf, side;
+
+	r = point_decode(&tab[0], A, len, cc);
+	memcpy(&D, &tab[0], sizeof D);
+	point_double(&D, cc);
+	for (i = 1; i < 8; i ++) {
+		memcpy(&tab[i], &tab[i - 1], sizeof D);
+		point_add(&tab[i], &D, cc);
+	}
+	memset(dx, 0, sizeof dx);
+	memset(dy, 0, sizeof dy);
+	nx = wnaf(dx, x, xlen, 4);
+	ny = wnaf(dy, y, ylen, 5);
+	n = nx > ny ? nx : ny;
+	inf = 1;
+	memset(&R, 0, sizeof R);
+	memset(&T, 0, sizeof T);
+	for (i = n; i -- > 0; ) {
+		if (!inf) {
+			point_double(&R, cc);
+		}
+		for (side = 0; side < 2; side ++) {
+			int dg = side ? dy[i] : dx[i];
+			unsigned idx;
+
+			if (dg == 0) {
+				continue;
+			}
+			idx = ((dg < 0 ? -dg : dg) - 1) >> 1;
+			if (side == 0) {
+				memcpy(&T, &tab[idx], sizeof T);
+			} else {
+				memcpy(T.c[0], p256_gw[idx][0], sizeof p256_gw[0][0]);
+				memcpy(T.c[1], p256_gw[idx][1], sizeof p256_gw[0][1]);
+				memcpy(T.c[2], p256_one, sizeof p256_one);
+			}
+			if (dg < 0) {
+				neg_y(&T, cc);
+			}
+			add_into(&R, &inf, &T, cc);
+		}
+	}
+	if (inf) {
+		return 0;
+	}
+	point_encode(A, &R, cc);
+	return r;
+}
+
+static uint32_t
+api_muladd(unsigned char *A, const unsigned char *B, size_t len,
+	const unsigned char *x, size_t xlen,
+	const unsigned char *y, size_t ylen, int curve)
+{
+	if (curve == BR_EC_secp256r1 && B == NULL && len == 65) {
+		while (xlen > 0 && *x == 0) {
+			x ++;
+			xlen --;
+		}
+		while (ylen > 0 && *y == 0) {
+			y ++;
+			ylen --;
+		}
+		if (xlen <= 32 && ylen <= 32) {
+			return muladd_wnaf(A, len, x, xlen, y, ylen, id_to_curve(curve));
+		}
+	}
+	return muladd_shamir(A, B, len, x, xlen, y, ylen, curve);
 }
 
 /* see bearssl_ec.h */
