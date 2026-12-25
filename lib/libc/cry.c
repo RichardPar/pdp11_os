@@ -196,3 +196,29 @@ int cryec(int curve, u8 *out, int flen, const u8 *A, const u8 *B, const u8 *x, i
 	n += ylen;
 	return pk(9, out, n);
 }
+
+/* An ECDSA signature check (algorithm 10) on P-256, P-384 or P-521: Q the public key (a point of flen * 2 + 1 bytes), the
+ * hash of hlen bytes and the signature's r and s of rlen bytes each, big endian.  0 if it verifies; -1 and EACCES if it does
+ * not, EINVAL if the key is no good. */
+int cryecdsa(int curve, int flen, const u8 *Q, const u8 *hash, int hlen, const u8 *r, const u8 *s, int rlen)
+{
+	int pl = 2 * flen + 1, n = 6;
+
+	if (flen > 66 || hlen > 128 || rlen < 1 || rlen > 80)
+		return errno = EINVAL, -1;
+	blk[0] = curve;
+	blk[1] = 0;
+	blk[2] = hlen;
+	blk[3] = hlen >> 8;
+	blk[4] = rlen;
+	blk[5] = rlen >> 8;
+	memcpy(blk + n, Q, pl);
+	n += pl;
+	memcpy(blk + n, hash, hlen);
+	n += hlen;
+	memcpy(blk + n, r, rlen);
+	n += rlen;
+	memcpy(blk + n, s, rlen);
+	n += rlen;
+	return pk(10, blk, n);
+}

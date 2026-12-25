@@ -15,6 +15,9 @@ int crymodexp(unsigned char *out, const unsigned char *n, int nlen, const unsign
 int cryec(int curve, unsigned char *out, int flen, const unsigned char *A, const unsigned char *B,
 	  const unsigned char *x, int xlen, const unsigned char *y, int ylen);
 
+int cryecdsa(int curve, int flen, const unsigned char *Q, const unsigned char *hash, int hlen, const unsigned char *r,
+	     const unsigned char *s, int rlen);
+
 unsigned pkfall;
 
 static void strip(const unsigned char **p, size_t *len)
@@ -128,4 +131,27 @@ const br_ec_impl *dev_ec_impl(void)
 	dev_ec.mulgen = &dev_mulgen;
 	dev_ec.muladd = &dev_muladd;
 	return &dev_ec;
+}
+
+/* ECDSA with a DER signature, as br_ecdsa_i15_vrfy_asn1: the whole check (the inverse of s, the two multiplications and the
+ * comparison) is the device's. */
+uint32_t dev_ecdsa_vrfy_asn1(const br_ec_impl *impl, const void *hash, size_t hash_len, const br_ec_public_key *pk,
+			     const void *sig, size_t sig_len)
+{
+	unsigned char raw[160];
+	size_t rawlen;
+	int fl = flen_of(pk->curve);
+
+	if (fl && pk->qlen == 1 + 2 * (size_t)fl && hash_len <= 128 && sig_len <= sizeof raw) {
+		memcpy(raw, sig, sig_len);
+		rawlen = br_ecdsa_asn1_to_raw(raw, sig_len);
+		if (rawlen == 0)
+			return 0;
+		if (rawlen / 2 <= 80 && !cryecdsa(pk->curve, fl, pk->q, hash, hash_len, raw, raw + rawlen / 2, rawlen / 2))
+			return 1;
+		if (rawlen / 2 <= 80 && (errno == EACCES || errno == EINVAL))
+			return 0;
+	}
+	pkfall++;
+	return br_ecdsa_i15_vrfy_asn1(impl, hash, hash_len, pk, sig, sig_len);
 }

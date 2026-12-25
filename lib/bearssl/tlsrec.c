@@ -11,6 +11,7 @@ int cryprobe(void);
 extern unsigned devfall, pkfall;
 uint32_t dev_rsa_public(unsigned char *x, size_t xlen, const br_rsa_public_key *pk);
 const br_ec_impl *dev_ec_impl(void);
+uint32_t dev_ecdsa_vrfy_asn1(const br_ec_impl *impl, const void *hash, size_t hash_len, const br_ec_public_key *pk, const void *sig, size_t sig_len);
 extern const br_sslrec_in_gcm_class dev_in_gcm_vtable;
 extern const br_sslrec_out_gcm_class dev_out_gcm_vtable;
 extern const br_sslrec_in_chapol_class dev_in_chapol_vtable;
@@ -118,11 +119,14 @@ static void run(int gcm, const char *name)
 
 #include "tlsrec_vec.h"
 
-#define CURVE(c, nm) { c, sizeof nm##_g, nm##_x1, nm##_x2, nm##_g, nm##_q, nm##_mulgen, nm##_mul, nm##_muladd }
+#define CURVE(c, nm) { c, sizeof nm##_g, nm##_x1, nm##_x2, nm##_g, nm##_q, nm##_mulgen, nm##_mul, nm##_muladd, nm##_ecq, nm##_echash, sizeof nm##_echash, nm##_ecsig, sizeof nm##_ecsig }
 static const struct {
 	int curve;
 	size_t plen;
-	const unsigned char *x1, *x2, *g, *q, *mulgen, *mul, *muladd;
+	const unsigned char *x1, *x2, *g, *q, *mulgen, *mul, *muladd, *ecq, *echash;
+	size_t hlen;
+	const unsigned char *ecsig;
+	size_t siglen;
 } vec[] = { CURVE(BR_EC_secp256r1, p256), CURVE(BR_EC_secp384r1, p384), CURVE(BR_EC_secp521r1, p521) };
 
 /* The public key arithmetic, on known answers (BearSSL's own code is minutes a time here: that is the point). */
@@ -155,6 +159,21 @@ static void pk(int cap)
 			memcpy(r, vec[i].g, pl);
 			r[pl - 1] ^= 1;			/* a point off the curve */
 			check("ec: a point off the curve is refused", dev->mul(r, pl, vec[i].x2, fl, vec[i].curve) == 0);
+			if (cap & 02000) {
+				br_ec_public_key key;
+				unsigned char sig[160], h[64];
+
+				key.curve = vec[i].curve;
+				key.q = (unsigned char *)vec[i].ecq;
+				key.qlen = pl;
+				check("ecdsa: a good signature", dev_ecdsa_vrfy_asn1(dev, vec[i].echash, vec[i].hlen, &key, vec[i].ecsig, vec[i].siglen) == 1);
+				memcpy(h, vec[i].echash, vec[i].hlen);
+				h[0] ^= 1;
+				check("ecdsa: a changed hash is refused", dev_ecdsa_vrfy_asn1(dev, h, vec[i].hlen, &key, vec[i].ecsig, vec[i].siglen) == 0);
+				memcpy(sig, vec[i].ecsig, vec[i].siglen);
+				sig[vec[i].siglen - 1] ^= 1;
+				check("ecdsa: a changed signature is refused", dev_ecdsa_vrfy_asn1(dev, vec[i].echash, vec[i].hlen, &key, sig, vec[i].siglen) == 0);
+			}
 		}
 		printf("elliptic curves: %s\n", fails == bad ? "ok" : "FAILED");
 	}

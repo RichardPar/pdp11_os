@@ -85,6 +85,7 @@ int cryaead(int alg, int decrypt, void *dst, const void *src, u16 n, const u8 *k
 	    const void *aad, u16 aadlen, u8 *tag);	/* alg 4 AES-GCM, 5 ChaCha20-Poly1305: a bad tag is EACCES */
 int crymodexp(u8 *out, const u8 *n, int nlen, const u8 *e, int elen, const u8 *b);	/* algorithm 8: b ^ e mod n, nlen bytes */
 int cryec(int curve, u8 *out, int flen, const u8 *A, const u8 *B, const u8 *x, int xlen, const u8 *y, int ylen);	/* 9: x*A + y*B */
+int cryecdsa(int curve, int flen, const u8 *Q, const u8 *hash, int hlen, const u8 *r, const u8 *s, int rlen);	/* 10: 0 if it verifies */
 int pwcheck(const char *user, const char *pw);		/* needs root */
 int pwopen(const char *user);	/* logs in without a password; needs root */
 int pwedit(const char *path, int mode, const char *user, const char *line);

@@ -58,6 +58,8 @@ uint32_t dev_rsa_public(unsigned char *x, size_t xlen, const br_rsa_public_key *
 uint32_t dev_rsa_pkcs1_vrfy(const unsigned char *x, size_t xlen, const unsigned char *hash_oid, size_t hash_len,
 			    const br_rsa_public_key *pk, unsigned char *hash_out);
 const br_ec_impl *dev_ec_impl(void);
+uint32_t dev_ecdsa_vrfy_asn1(const br_ec_impl *impl, const void *hash, size_t hash_len, const br_ec_public_key *pk,
+			     const void *sig, size_t sig_len);
 
 static void profile(br_ssl_client_context *cc, br_x509_minimal_context *xc)
 {
@@ -67,6 +69,7 @@ static void profile(br_ssl_client_context *cc, br_x509_minimal_context *xc)
 	br_rsa_public rsapub = &br_rsa_i15_public;
 	br_rsa_pkcs1_vrfy rsavrfy = &br_rsa_i15_pkcs1_vrfy;
 	const br_ec_impl *iec = &br_ec_prime_i15;
+	br_ecdsa_vrfy ecdsa = &br_ecdsa_i15_vrfy_asn1;
 
 	if (cap >= 0 && cap & 0400 && !(no && strchr(no, 'p'))) {
 		rsapub = &dev_rsa_public;
@@ -74,6 +77,8 @@ static void profile(br_ssl_client_context *cc, br_x509_minimal_context *xc)
 	}
 	if (cap >= 0 && cap & 01000 && !(no && strchr(no, 'p')))
 		iec = dev_ec_impl();
+	if (cap >= 0 && cap & 02000 && !(no && strchr(no, 'p')))
+		ecdsa = &dev_ecdsa_vrfy_asn1;
 #ifdef TLS_FULL
 	br_ssl_client_init_full(cc, xc, anchors, nanchors);
 #else
@@ -95,9 +100,9 @@ static void profile(br_ssl_client_context *cc, br_x509_minimal_context *xc)
 	br_ssl_client_set_rsapub(cc, rsapub);
 	br_ssl_engine_set_rsavrfy(&cc->eng, rsavrfy);
 	br_ssl_engine_set_ec(&cc->eng, iec);
-	br_ssl_engine_set_ecdsa(&cc->eng, &br_ecdsa_i15_vrfy_asn1);
+	br_ssl_engine_set_ecdsa(&cc->eng, ecdsa);
 	br_x509_minimal_set_rsa(xc, rsavrfy);
-	br_x509_minimal_set_ecdsa(xc, iec, &br_ecdsa_i15_vrfy_asn1);
+	br_x509_minimal_set_ecdsa(xc, iec, ecdsa);
 	br_ssl_engine_set_hash(&cc->eng, br_sha256_ID, &br_sha256_vtable);
 	br_x509_minimal_set_hash(xc, br_sha256_ID, &br_sha256_vtable);
 #ifdef TLS_SHA384
