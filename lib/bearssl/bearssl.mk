@@ -6,7 +6,7 @@ BSLSRC  := $(shell find $(BSL)/src -name '*.c')
 # ec_prime_i15.c is a copy of BearSSL's with a one-pass x*A + y*B (ecdsa verifies), in lib/bearssl
 BSLSRC  := $(filter-out %/src/ec/ec_prime_i15.c,$(BSLSRC)) $(BSL)/ec_prime_i15.c
 # br_i15_montymul, the inner loop of all the big-integer work, is in assembler (pdp/i15_montmul.s)
-BSLMM   := $(BSLO)/i15_montmul.o $(BSLO)/i15_addsub.o $(BSLO)/ccopy.o
+BSLMM   := $(BSLO)/i15_montmul.o $(BSLO)/i15_addsub.o $(BSLO)/ccopy.o $(BSLO)/pdouble.o
 BSLOBJ  := $(patsubst $(BSL)/%.c,$(BSLO)/%.o,$(filter-out %/i15_montmul.c %/i15_add.c %/i15_sub.c %/ccopy.c,$(BSLSRC))) $(BSLMM)
 BSLSRC  += $(BSL)/recdev.c $(BSL)/pkdev.c	# in tlsd only: the library has no use for it
 BSLINC  := -I$(BSL)/src -I$(BSL)/inc -I$(BSL)

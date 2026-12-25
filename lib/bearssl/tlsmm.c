@@ -210,8 +210,103 @@ static void ecsw(void)
 	}
 }
 
+void pdp_pdouble(uint16_t *P, const uint16_t *p, uint16_t p0i);
+
+/* the doubling, by BearSSL's formulas on the same calls, in C */
+static const uint16_t P256[] = { 0x0111, 0x7FFF, 0x7FFF, 0x7FFF, 0x7FFF, 0x7FFF, 0x7FFF, 0x003F, 0x0000, 0x0000, 0x0000,
+	0x0000, 0x0000, 0x1000, 0x0000, 0x4000, 0x7FFF, 0x7FFF, 0x0001 };
+static void cadd(uint16_t *d, const uint16_t *a)
+{
+	uint32_t ctl = br_i15_add(d, a, 1);
+	ctl |= NOT(br_i15_sub(d, P256, 0));
+	br_i15_sub(d, P256, ctl);
+}
+static void csub(uint16_t *d, const uint16_t *a) { br_i15_add(d, P256, br_i15_sub(d, a, 1)); }
+static void cmul(uint16_t *d, const uint16_t *a, const uint16_t *b) { br_i15_montymul(d, a, b, P256, 1); }
+static void cdouble(uint16_t *P)
+{
+	uint16_t *Px = P, *Py = P + 37, *Pz = P + 74, t1[37], t2[37], t3[37], t4[37];
+	cmul(t1, Pz, Pz);
+	memcpy(t2, Px, 38); csub(t2, t1); cadd(t1, Px);
+	cmul(t3, t1, t2); memcpy(t1, t3, 38); cadd(t1, t3); cadd(t1, t3);
+	cmul(t3, Py, Py); cadd(t3, t3); cmul(t2, Px, t3); cadd(t2, t2);
+	cmul(Px, t1, t1); csub(Px, t2); csub(Px, t2);
+	cmul(t4, Py, Pz); memcpy(Pz, t4, 38); cadd(Pz, t4);
+	csub(t2, Px); cmul(Py, t1, t2); cmul(t4, t3, t3); csub(Py, t4); csub(Py, t4);
+}
+#include "p256gw.h"
+static void dirty(void)
+{
+	volatile unsigned char junk[2000];
+	unsigned i;
+	for (i = 0; i < sizeof junk; i++)
+		junk[i] = 0x5A + i;
+}
+static void dbltest(void)
+{
+	uint16_t a[111], b[111];
+	unsigned t, i, k;
+	memset(a, 0, sizeof a);
+	a[0] = a[37] = a[74] = 0x0111;
+	memcpy(b, a, sizeof a);
+	cdouble(a);
+	dirty();
+	pdp_pdouble(b, P256, 1);
+	printf("zero: c %x %x asm %x %x\n", a[1], a[2], b[1], b[2]);
+	memset(a, 0, sizeof a);
+	memcpy(a, p256_gw[0][0], 38);
+	memcpy(a + 37, p256_gw[0][1], 38);
+	memcpy(a + 74, p256_one, 38);
+	memcpy(b, a, sizeof a);
+	cdouble(a);
+	pdp_pdouble(b, P256, 1);
+	for (i = 0; i < 111; i++)
+		if (a[i] != b[i] && (i % 37) <= 18) {
+			printf("MISMATCH real G: word %u: c %x asm %x\n", i, a[i], b[i]);
+			fails++;
+			break;
+		}
+	printf("2G x limbs: c %x %x asm %x %x\n", a[1], a[2], b[1], b[2]);
+	for (t = 0; t < 200; t++) {
+		memset(a, 0, sizeof a);
+		for (k = 0; k < 3; k++) {
+			a[37 * k] = 0x0111;
+			for (i = 1; i <= 17; i++)
+				a[37 * k + i] = (t % 5 == 0 && k == 1) ? 0x7FFF : rnd() & 0x7FFF;
+			a[37 * k + 17] %= 0x7FFF;
+		}
+		memcpy(b, a, sizeof a);
+		cdouble(a);
+		pdp_pdouble(b, P256, 1);
+		runs++;
+		for (i = 0; i < 111; i++)
+			if (a[i] != b[i] && (i % 37) <= 18) {
+				printf("MISMATCH pdouble round %u word %u: c %x asm %x\n", t, i, a[i], b[i]);
+				fails++;
+				return;
+			}
+	}
+}
+
 int main(int argc, char **argv)
 {
+	if (argc > 1 && argv[1][0] == 'e' && !argv[1][1]) {
+		unsigned char r[65], k;
+		unsigned i;
+		for (k = 1; k <= 5; k++) {
+			memcpy(r, vec[0].g, 65);
+			br_ec_prime_i15.mul(r, 65, &k, 1, BR_EC_secp256r1);
+			printf("%ux G x = ", k);
+			for (i = 1; i < 9; i++) printf("%02x", r[i]);
+			printf("\n");
+		}
+		return 0;
+	}
+	if (argc > 1 && argv[1][0] == 'd' && !argv[1][1]) {
+		dbltest();
+		printf(fails ? "FAILED\n" : "all ok\n");
+		return fails != 0;
+	}
 	if (argc > 1) {
 		ecsw();
 		printf(fails ? "FAILED\n" : "all ok\n");

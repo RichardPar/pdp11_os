@@ -537,10 +537,14 @@ point_zero(jacobian *P, const curve_params *cc)
 	P->c[0][0] = P->c[1][0] = P->c[2][0] = cc->p[0];
 }
 
+/* pdp/pdouble.s: three elements of 37 words each, as the jacobian type is */
+typedef char pdouble_layout[sizeof(jacobian) == 3 * 37 * sizeof(uint16_t) ? 1 : -1];
+void pdp_pdouble(uint16_t *P, const uint16_t *p, uint16_t p0i);
+
 static inline void
 point_double(jacobian *P, const curve_params *cc)
 {
-	run_code(P, P, cc, code_double);
+	pdp_pdouble((uint16_t *)P, cc->p, cc->p0i);
 }
 
 static inline uint32_t
