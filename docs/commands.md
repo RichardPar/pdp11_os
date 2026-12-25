@@ -22,6 +22,7 @@ failure. Commands marked *(root)* refuse other users or need root's files.
 | [BASIC](#basic) | `basic`, and the BASIC programs in `/lib/basic` |
 | [Compiling C](#compiling-c) | `cc`, with its assembler and linker |
 | [Pascal](#pascal) | `pi px pix`, from the package `pascal` |
+| [HTTPS and TLS](#https-and-tls) | `tget`, `tls.h`, from the package `bearssl` |
 | [Games](#games) | `snake g2048 life blackjack hangman wump` |
 | [Test programs](#test-programs) | `stress cctest serseq` |
 
@@ -41,7 +42,7 @@ Alphabetically: [`[`](#test), [`basic`](#basic), [`bbs`](#bbs), [`bbsadm`](#bbsa
 [`mount`](#mount), [`mv`](#cp-mv), [`nc`](#nc), [`ncp`](#ncp),
 [`netd`](#netd), [`nice`](#nice), [`nohup`](#nohup), [`ntpdate`](#ntpdate), [`part`](#part), [`passwd`](#passwd), [`pi`](#pascal), [`ping`](#ping), [`pix`](#pascal), [`px`](#pascal),
 [`ps`](#ps), [`pwd`](#pwd), [`reboot`](#reboot), [`resizefs`](#resizefs), [`rm`](#rm), [`rmdir`](#mkdir-rmdir),
-[`serseq`](#test-programs), [`sethost`](#sethost), [`sh`](#the-shell), [`sleep`](#sleep), [`sort`](#sort),
+[`seed`](#seed), [`serseq`](#test-programs), [`sethost`](#sethost), [`sh`](#the-shell), [`sleep`](#sleep), [`sort`](#sort),
 [`stress`](#test-programs), [`su`](#su), [`sync`](#sync),
 [`sysinfo`](#sysinfo), [`tail`](#head-tail), [`tar`](#tar), [`telnetd`](#telnetd), [`httpd`](#httpd), [`ftp`](#ftp), [`ftpd`](#ftpd),
 [`test`](#test), [`tr`](#tr), [`tu58d`](#tu58d), [`umount`](#umount), [`uniq`](#uniq),
@@ -685,9 +686,24 @@ signed 32-bit number, so `skip` and `seek` stop at 2 GB. For example
 `dd if=/dev/zero of=/tmp/big bs=1k count=100`.
 
 The devices `/dev/null` (reads end at once, writes are discarded), `/dev/zero`
-(reads give zero bytes) and `/dev/urandom` (reads give pseudo-random bytes, from
-a generator stirred with the clock: good for test data, **not secure**; writes to
-both are discarded) are in `/dev`.
+(reads give zero bytes, writes are discarded) and `/dev/urandom` and `/dev/random`
+(the same: random bytes, never waiting) are in `/dev`. The random bytes come from
+ChaCha20 keyed from a pool that every clock tick (and where the CPU was), every
+character typed, every disk transfer and every frame received stirs, so what they
+hold depends on how long the machine has run and what it was doing; a write to the
+device stirs the pool with what is written. See [seed](#seed).
+
+### seed
+`seed [-s | -t]` *(root)*
+
+Keeps the random number generator's state across a boot: `/etc/rc` runs `seed`,
+which writes the 32 bytes of `/etc/random-seed` into the generator and then
+replaces them with 32 new ones (so a crash does not reuse a seed); `halt` and
+`reboot` save one too. `-s` saves one only. `-t` tests: ChaCha20, built as the kernel
+is, against the RFC 8439 test vector; that two reads differ; that 4096 bytes are
+spread evenly. A machine with no seed file, and no one typing or on the network,
+has little to stir with for a while: a simulator's timing is coarse, so give a new
+system a minute of use (or `seed` after a login) before it makes keys that matter.
 
 ### mkfs
 `mkfs [-f] device` *(root)*
@@ -1496,7 +1512,8 @@ linker. It compiles old (K&R) C: no prototypes.
   call's time; calls within an overlay or into the base cost nothing more.
   Put functions that call each other often in the same overlay, and
   little-used ones elsewhere. A `static` function of an overlay must not be
-  called through a pointer from outside it. At most 64 calls from one
+  called through a pointer from outside it; the address of a global one, taken
+  anywhere, is its stub, so tables of them work. At most 64 calls from one
   overlay into another may be under way at once. Examples:
   `/usr/examples/ovmain.c`, `ova.c`, `ovb.c`.
 - `yacc [-d] file.y`
@@ -1559,6 +1576,28 @@ interpreter, runs.
 - Examples are in `/usr/examples/pascal`. A run-time error says where it
   happened. The sources and the changes made to them are in
   `lib/bsdpascal` and its `README`.
+
+## HTTPS and TLS
+
+TLS 1.2 for the client side, from BearSSL, is a package: `pkg install bearssl`. It is not on the disk
+images.
+
+    $ tget https://example.org/
+    $ tget -c /tmp/my-ca.pem -s intranet.example https://10.0.0.5:8443/status
+
+- `tget [-k] [-c cafile] [-s name] [-i] https://host[:port]/path`: fetch a page to standard output, without
+  its headers (`-i` keeps them). The certificate must lead to one of the CAs in `/etc/ssl/ca.pem` (or
+  `-c`'s file) and be for the host's name (or `-s`'s), and the clock must be right (`ntpdate`). `-k`
+  believes any certificate, which is no protection. `tlsd` keeps every CA of the
+  file in memory: keep it to the CAs you use.
+- `#include <tls.h>` and `cc prog.c -ltls`: `tls_open(fd, "name", 0)` on a connected socket, then
+  `tls_read` and `tls_write` plain text; `tls_close`. Old C will do. The work is done by a process of its
+  own, `/bin/tlsd`, because BearSSL and the socket library do not fit in 64 KB together.
+- `tlskat` checks the cipher code against known answers.
+- `tlsd` is linked in two overlays (see `cc -Z`), which is how it holds both
+  ciphers (ChaCha20-Poly1305 and AES-128-GCM) and SHA-384.
+- ECDHE with ChaCha20-Poly1305 or AES-128-GCM, RSA or ECDSA certificates; no TLS 1.3, no client certificates. The
+  random numbers come from `/dev/urandom` (see [seed](#seed)): `lib/bearssl/README` says what that is good for.
 
 ## Games
 

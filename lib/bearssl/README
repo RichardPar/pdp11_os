@@ -1,0 +1,61 @@
+TLS for pdp11_os: BearSSL (bearssl.org, Thomas Pornin, MIT: LICENSE.txt), as a package.
+
+    pkg install bearssl
+
+What goes in:
+
+    /bin/tget            tget [-k] [-c cafile] [-s name] [-i] https://host[:port]/path
+    /bin/tlsd            the TLS engine, started by libtls: not for typing
+    /bin/tlskat          known-answer tests of the pieces, as built for this machine: "all ok"
+    /lib/libtls.a        cc prog.c -ltls
+    /usr/include/tls.h   the calls (below)
+    /etc/ssl/ca.pem      the CAs believed: ISRG, DigiCert G2, GTS R1/R4, Amazon, USERTrust RSA.
+                         Add your own (PEM): tlsd keeps every one in memory, so keep
+                         the file short (a PC's bundle of 140 has not been tried)
+
+A program that opens a TCP socket (socket, connect) hands it to tls_open and reads and writes plain text:
+
+    t = tls_open(fd, "example.org", 0);        /* checks the certificate against /etc/ssl/ca.pem */
+    tls_write(t, "GET / HTTP/1.0\r\n\r\n", 18);
+    while ((n = tls_read(t, buf, sizeof buf)) > 0) ...
+    tls_close(t);
+
+The third argument is 0, the name of another PEM file, or TLS_INSECURE (believe anything: no protection).
+Old (K&R) C will do: tls.h has no prototypes for the native cc.
+
+How it is built, and why it is a process
+- BearSSL is 73 KB of code with both ciphers and SHA-384 (15-bit integers, no 64-bit multiplies, no malloc but
+  libc's, one 16 KB buffer).  A program has 64 KB of code, so tlsd is linked in two overlays (ld -Z, see
+  docs/commands.md): the handshake, records, PRF, hashes and ciphers in one, certificates, big integers, EC,
+  RSA, ECDSA, SHA-384 and Poly1305 in the other, so each one's heavy work stays inside it.  A call from one
+  into the other costs about a system call; a handshake and a small page take the same 12 seconds as they did
+  with one image and one cipher.
+- Overlays need what BearSSL does not give: tables of pointers to static functions that the engine calls from
+  another overlay.  ovfix.py makes a copy of each source with those static functions global (named after the
+  file; the sources in src/ stay as released), and our ld (lib/bsdcc/ld.c) takes the address of a global
+  function of an overlay, wherever it is taken, as its stub.
+- It is still a process of its own, started by libtls: reads and writes plain text on files 0 and 1, the
+  socket on file 3, news of the handshake on file 4.  The callers need no BearSSL: tget is 30 KB.
+- "make bearssl-pkg" builds it (bearssl.mk, included by the top Makefile).  All the BearSSL sources compile for
+  the pdp11 as they are, with -DBR_64=0 -DBR_LOMUL=1; gcc 14 crashes on sha2big.c at -Os, so that file has -O1.
+- What it does: TLS 1.2 only, ECDHE_{ECDSA,RSA}_WITH_{CHACHA20_POLY1305_SHA256,AES_128_GCM_SHA256},
+  certificates signed with SHA-256 or SHA-384 (RSA or ECDSA), P-256, P-384 or P-521.  No TLS 1.3, no client
+  certificates, no session resumption.
+- BearSSL assumes a 32-bit int in places, and gcc 14 for the pdp11 gets two of its routines wrong.  Poly1305 for 32-bit
+  machines (poly1305_ctmul32.c) keeps 32-bit values in "unsigned" and shifts bytes by 11: on the pdp11 it gives a
+  wrong tag, and every record is then refused (alert 20); tlsd uses the 15-bit one (poly1305_i15.c).  GHASH
+  (ghash_ctmul32.c) gives wrong answers without our having found why (the 32-bit multiply, 64-bit shifts and
+  adds all check); ghash_ctmul, the plain one, is right.  kat.c checks what tlsd calls against answers made by
+  python's cryptography (kat_vec.h): SHA-256, HMAC, ChaCha20, ChaCha20-Poly1305, AES-CTR, AES-GCM, GHASH,
+  P-256 and ECDH.  Anything changed here, or any other cipher put in, wants the same check; "make check"'s
+  --tls does it, and fetches from TLS 1.2 servers with ECDSA, RSA, AES-GCM and SHA-384 certificates, and refuses
+  a wrong name, an unknown CA and an expired certificate.
+
+Limits to know
+- Randomness: tlsd seeds BearSSL's generator from /dev/urandom (32 bytes) and the time.  The kernel's generator
+  is ChaCha20 keyed from a pool that ticks, keystrokes, disk transfers and received frames stir (sys/kern/rand.c;
+  "seed" keeps it across boots), which is as much as a machine with nothing but timing can have.  A simulator's
+  timing is coarse and a freshly installed system's first minutes are much alike: let it run before it makes keys
+  that matter, and do not take it as a hardware source.
+- The clock must be right (ntpdate): certificates are checked against it.
+- Speed: in simh, a handshake and a small page take about 12 seconds.  A real 11/70 is slower: not measured.

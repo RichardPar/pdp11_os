@@ -747,6 +747,9 @@ def main():
     con.cmd('cp -v /tmp/z /tmp/z2; dd if=/tmp/z of=/tmp/z3 bs=512 skip=1 count=2; ls -l /tmp/z3', r'/tmp/z -> /tmp/z2(?s:.*)1024 bytes copied(?s:.*) 1024 ')
     con.cmd('dd if=/dev/urandom bs=2k count=1 | tr -d "\\000" | wc', r'\d+ +\d+ +(19\d\d|20[0-4]\d) *\r*\n')   # random bytes
     con.cmd('dd if=/dev/urandom of=/tmp/r1 bs=64 count=1; dd if=/dev/urandom of=/tmp/r2 bs=64 count=1; cat /tmp/r1 /tmp/r2 | sort | uniq -d | wc', r'\n *0 +0 +0 ')   # two reads differ
+    con.cmd('seed -t', r'(?s)RFC 8439 2.3.2: ok.*two reads differ: ok.*chi-square.*bytes spread evenly: ok', timeout=300)
+    con.cmd('seed; ls -l /etc/random-seed', r'-rw------- +1 root +32 ')
+    con.cmd('echo stir > /dev/urandom; echo stir > /dev/random; dd if=/dev/random bs=16 count=1 | wc', r'16')
     con.cmd('dd if=/dev/zero of=/tmp/z4 bs=100 count=3 seek=2; ls -l /tmp/z4', r'3\+0 records out(?s:.*) 500 ')
     # config: dhcp, DECnet name, the TU58 on ttyS3 and no login on tty7
     con.send('config\r')
@@ -2308,6 +2311,108 @@ def ftpmounttest():
         ftp.close()
         shutil.rmtree(run, ignore_errors=True)
 
+
+def tlstest():
+    """The bearssl package: pkg install it from a web server here, then tget https from a TLS server here
+    (a CA and a certificate made by openssl): good, a wrong name, an untrusted CA, and -k."""
+    global sim
+    import http.server, ssl, threading, functools
+    if not wire:
+        return print('skip  tls: this simh has no Ethernet support')
+    if not os.path.exists('build/pkg/bearssl-0.6.pkg'):
+        return print('skip  tls: make bearssl-pkg first')
+    d = f'{tmp}/tls'
+    os.makedirs(d)
+    def ossl(*a):
+        subprocess.run(['openssl', *a], cwd=d, check=True, capture_output=True)
+    open(f'{d}/ext', 'w').write('subjectAltName=DNS:tls.test\nbasicConstraints=CA:FALSE\nkeyUsage=digitalSignature\n')
+    seen, names = [], []
+    def sni(sock, name, c):
+        names.append(name)
+    def server(kind, cipher, digest='sha256', tag=None):
+        """A CA and a server certificate of this kind (ec or rsa), a TLS 1.2 server here; its port."""
+        tag = tag or kind
+        genkey = ['ecparam', '-name', 'prime256v1', '-genkey', '-noout', '-out'] if kind == 'ec' else ['genrsa', '-out']
+        tail = [] if kind == 'ec' else ['2048']
+        ossl(*genkey, f'{tag}-ca.key', *tail)
+        ossl('req', '-new', '-x509', '-key', f'{tag}-ca.key', '-' + digest, '-days', '30', '-subj', '/CN=Test CA', '-out', f'{tag}-ca.pem',
+             '-addext', 'basicConstraints=critical,CA:TRUE', '-addext', 'keyUsage=critical,keyCertSign')
+        ossl(*genkey, f'{tag}-srv.key', *tail)
+        ossl('req', '-new', '-key', f'{tag}-srv.key', '-subj', '/CN=tls.test', '-out', f'{tag}-srv.csr')
+        ossl('x509', '-req', '-in', f'{tag}-srv.csr', '-CA', f'{tag}-ca.pem', '-CAkey', f'{tag}-ca.key', '-CAcreateserial', '-days', '30',
+             '-' + digest, '-extfile', 'ext', '-out', f'{tag}-srv.pem')
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.minimum_version = ctx.maximum_version = ssl.TLSVersion.TLSv1_2
+        ctx.set_ciphers(cipher)
+        ctx.load_cert_chain(f'{d}/{tag}-srv.pem', f'{d}/{tag}-srv.key')
+        ctx.sni_callback = sni
+        ls = socket.socket()
+        ls.bind(('127.0.0.1', 0))
+        ls.listen(4)
+        def serve():
+            while True:
+                try:
+                    c, _ = ls.accept()
+                    c = ctx.wrap_socket(c, server_side=True)
+                    req = c.recv(2000)
+                    seen.append((c.cipher(), c.version(), names[-1] if names else None, req.split(b'\r\n')[0]))
+                    c.sendall(b'HTTP/1.0 200 OK\r\nContent-Type: text/plain\r\n\r\nhello over tls\n' + b'x' * 3000 + b'\n')
+                    c.close()
+                except (ssl.SSLError, OSError):
+                    continue
+        threading.Thread(target=serve, daemon=True).start()
+        return ls.getsockname()[1]
+    tlsport = server('ec', 'ECDHE-ECDSA-CHACHA20-POLY1305')
+    rsaport = server('rsa', 'ECDHE-RSA-CHACHA20-POLY1305')
+    gcmport = server('ec', 'ECDHE-ECDSA-AES128-GCM-SHA256', tag='ecgcm')
+    s384port = server('ec', 'ECDHE-ECDSA-CHACHA20-POLY1305', digest='sha384', tag='ec384')
+    class Q(http.server.SimpleHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+    hs = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(Q, directory='build/pkg'))
+    threading.Thread(target=hs.serve_forever, daemon=True).start()
+    con = sim = Console()
+    con.login('root', 'root')
+    con.expect(rb'# $')
+    con.cmd('modload /lib/xu.mod && netd', '^$')
+    con.cmd('date ' + time.strftime('%Y%m%d%H%M%S', time.gmtime()), None)
+    con.cmd(f'echo http://10.0.2.2:{hs.server_address[1]} > /etc/pkg/sources.list', '^$')
+    con.cmd('pkg update && pkg install bearssl', r'(?s)bearssl', timeout=300)
+    con.cmd('ls -l /bin/tget /bin/tlsd /lib/libtls.a /usr/include/tls.h /etc/ssl/ca.pem', r'(?s)tget.*tlsd.*libtls.a.*tls.h.*ca.pem')
+    con.cmd('pkg owns /bin/tlsd', 'bearssl')
+    con.cmd('tlskat', r'(?s)enc64le.*shift right 32: ok.*sha256: ok.*hmac-sha256: ok.*chacha20: ok.*tag: ok.*aes-128 ctr: ok.*gcm text: ok.*gcm tag: ok.*ecdh: ok.*all ok', timeout=600)
+    if os.environ.get('TLSDBG'):         # a command to try by hand, then stop
+        print(con.cmd(os.environ['TLSDBG'], None, timeout=300))
+        return con.send('halt\r')
+    con.cmd('echo > /tmp/ca.pem', '^$')
+    for line in [l for n in ('ec', 'rsa', 'ecgcm', 'ec384') for l in open(f'{d}/{n}-ca.pem').read().splitlines()]:
+        con.cmd(f'echo {line} >> /tmp/ca.pem', '^$')
+    url = f'https://10.0.2.2:{tlsport}/hello'
+    t0 = time.time()
+    out = con.cmd(f'tget -c /tmp/ca.pem -s tls.test {url} | head -3; echo rc=$?', r'(?s)hello over tls', timeout=900)
+    secs = time.time() - t0
+    check('tget: the page, whole headers dropped', 'HTTP/1.0' not in out and 'hello over tls' in out, out)
+    print(f'      first https fetch: {secs:.0f} s')
+    check('the server saw TLS 1.2, ChaCha20, the name asked for, a GET',
+          seen and seen[-1][1] == 'TLSv1.2' and 'CHACHA20' in seen[-1][0][0] and seen[-1][2] == 'tls.test'
+          and seen[-1][3] == b'GET /hello HTTP/1.0', seen)
+    out = con.cmd(f'tget -c /tmp/ca.pem -s tls.test https://10.0.2.2:{rsaport}/rsa | head -1', r'(?s)hello over tls', timeout=900)
+    check('an RSA certificate and key exchange signature', seen[-1][0][0] == 'ECDHE-RSA-CHACHA20-POLY1305' and seen[-1][3] == b'GET /rsa HTTP/1.0', seen)
+    out = con.cmd(f'tget -c /tmp/ca.pem -s tls.test https://10.0.2.2:{gcmport}/gcm | head -1', r'(?s)hello over tls', timeout=900)
+    check('AES-128-GCM', seen[-1][0][0] == 'ECDHE-ECDSA-AES128-GCM-SHA256' and seen[-1][3] == b'GET /gcm HTTP/1.0', seen)
+    out = con.cmd(f'tget -c /tmp/ca.pem -s tls.test https://10.0.2.2:{s384port}/s384 | head -1', r'(?s)hello over tls', timeout=900)
+    check('a certificate signed with SHA-384', seen[-1][3] == b'GET /s384 HTTP/1.0', seen)
+    out = con.cmd(f'tget -c /tmp/ca.pem -s tls.test {url} | wc', r'\d+', timeout=900)
+    check('tget: all of it (3000 bytes and more, in several records)', int(out.split()[-1]) >= 3000 + 14, out)
+    out = con.cmd(f'tget -c /tmp/ca.pem -s other.test {url}; echo rc=$?', r'rc=1', timeout=900)
+    check('a certificate for another name is refused', 'another name' in out and 'hello' not in out, out)
+    out = con.cmd(f'tget -s tls.test {url}; echo rc=$?', r'rc=1', timeout=900)
+    check('an untrusted CA is refused', 'not trusted' in out and 'hello' not in out, out)
+    out = con.cmd(f'tget -k {url}; echo rc=$?', r'hello over tls(?s:.*)rc=0', timeout=900)
+    out = con.cmd('date 203501010000; ' + f'tget -c /tmp/ca.pem -s tls.test {url}; echo rc=$?', r'rc=1', timeout=900)
+    check('an expired certificate is refused', 'expired' in out and 'hello' not in out, out)
+    con.send('halt\r')
+    con.expect(rb'system halted')
 
 def ftptest():
     """ftpd from the host through simh's NAT, ftp to it and to a server of the host's."""
@@ -4545,7 +4650,7 @@ def bbstest():
 
 
 try:
-    pettest() if '--pets' in sys.argv else cconly() if '--cc' in sys.argv else nfstest() if '--nfs' in sys.argv else ftpmounttest() if '--ftpmount' in sys.argv else bbstest() if '--bbs' in sys.argv else dntest() if '--decnet' in sys.argv else webtest() if '--web' in sys.argv else ftptest() if '--ftp' in sys.argv else telnat() if '--telnet' in sys.argv else socktest() if '--sock' in sys.argv else arctest() if '--arc' in sys.argv else ratest() if '--ra' in sys.argv else writetest() if '--writes' in sys.argv else extprof() if '--extprof' in sys.argv else speedtest() if '--speed' in sys.argv else parttest() if '--part' in sys.argv else rptest() if '--rp' in sys.argv else tcptest() if '--tcp' in sys.argv else iptest() if '--ip' in sys.argv else nettest() if '--net' in sys.argv else fscktest() if '--fsck' in sys.argv else texttools() if '--text' in sys.argv else script() if '--script' in sys.argv else tools() if '--tools' in sys.argv else rlboot3() if '--rlboot3' in sys.argv else badboot() if '--badboot' in sys.argv else rl() if '--rl' in sys.argv else upgrade() if '--upgrade' in sys.argv else serial() if kl or both else main()
+    pettest() if '--pets' in sys.argv else cconly() if '--cc' in sys.argv else nfstest() if '--nfs' in sys.argv else ftpmounttest() if '--ftpmount' in sys.argv else bbstest() if '--bbs' in sys.argv else dntest() if '--decnet' in sys.argv else webtest() if '--web' in sys.argv else ftptest() if '--ftp' in sys.argv else tlstest() if '--tls' in sys.argv else telnat() if '--telnet' in sys.argv else socktest() if '--sock' in sys.argv else arctest() if '--arc' in sys.argv else ratest() if '--ra' in sys.argv else writetest() if '--writes' in sys.argv else extprof() if '--extprof' in sys.argv else speedtest() if '--speed' in sys.argv else parttest() if '--part' in sys.argv else rptest() if '--rp' in sys.argv else tcptest() if '--tcp' in sys.argv else iptest() if '--ip' in sys.argv else nettest() if '--net' in sys.argv else fscktest() if '--fsck' in sys.argv else texttools() if '--text' in sys.argv else script() if '--script' in sys.argv else tools() if '--tools' in sys.argv else rlboot3() if '--rlboot3' in sys.argv else badboot() if '--badboot' in sys.argv else rl() if '--rl' in sys.argv else upgrade() if '--upgrade' in sys.argv else serial() if kl or both else main()
     print(f'login test: all {passed} checks passed')
 except AssertionError as e:
     print('FAIL', e)

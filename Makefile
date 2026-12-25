@@ -38,6 +38,7 @@ all: $O/disk.img $O/rlroot.img $O/rl01root.img $O/raroot.img
 include lib/bsdcc/bsdcc.mk
 include lib/bsdmake/bsdmake.mk
 include lib/bsdpascal/bsdpascal.mk
+include lib/bearssl/bearssl.mk
 include apps/apps.mk
 
 $O/cmd/cctest.o: COMMON += -w
@@ -297,7 +298,7 @@ check-host:
 $O/cctest.host: cmd/cctest.c
 	@mkdir -p $(@D)
 	cc -DHOST -fwrapv -O1 -w -o $@ $<
-check: check-host all $O/cctest.host $O/big.img
+check: check-host all $O/cctest.host $O/big.img $(BSLPKG)
 	python3 tests/login.py $(SIMH)
 	python3 tests/models.py $(SIMH)
 	python3 tests/login.py $(SIMH) --q22
@@ -338,6 +339,7 @@ check: check-host all $O/cctest.host $O/big.img
 	python3 tests/login.py $(SIMH) --net --nat --web
 	python3 tests/login.py $(SIMH) --net --nat --bbs
 	python3 tests/login.py $(SIMH) --net --nat --ftp
+	python3 tests/login.py $(SIMH) --net --nat --tls
 	python3 tests/login.py $(SIMH) --net --nat --sock
 	python3 tests/login.py $(SIMH) --q22 --net
 	python3 tests/login.py $(SIMH) --q22 --net --ip
