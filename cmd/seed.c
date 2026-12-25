@@ -62,8 +62,9 @@ static int test(void)
 	close(f);
 	for (i = 0; i < 256; i++) {
 		d = (long)count[i] - got / 256;
-		chi += d * d * 256 / got;
+		chi += d * d;
 	}
+	chi = got >= 256 ? chi / (got / 256) : 0;	/* the sum first: dividing each term loses about 55 */
 	printf("%d bytes, chi-square %ld of 255 expected (170 to 345 passes)\n", got, chi);
 	report("bytes spread evenly", got == 4096 && chi > 170 && chi < 345);
 	return fails != 0;
