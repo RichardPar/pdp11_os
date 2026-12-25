@@ -570,6 +570,12 @@ TLS 1.2, as a client, is a package, not part of the disk images: `pkg install be
   signed with RSA or ECDSA (P-256, P-384, P-521) and SHA-256 or SHA-384. No TLS 1.3, client
   certificates or session resumption, so some servers will not talk to it. A handshake and a
   small page take about 12 seconds in simh; a real 11/70 has not been timed.
+- In kek on the Luckfox, which has a crypto accelerator (`cry`, `/dev/crypto`, root only), `tlsd` run
+  by root uses it for the records and for the public key arithmetic of the handshake: a handshake and
+  a 20 KB page take about two seconds. Without it, the same in kek takes about 24 seconds, from
+  assembler inner loops, tables for P-256 and an ECDSA check done in one pass; before that it did not
+  finish in minutes. A real PDP-11 has no accelerator and would take a minute and a half or more.
+  `TLSNODEV=r` or `p` in the environment turns the accelerator off for records or for the arithmetic.
 - `tlsd` holds 73 KB of code, so it is linked in two overlays; the details are in
   `lib/bearssl/README`, with what had to be done for 16-bit `int`: two routines of BearSSL that
   gcc gets wrong for the PDP-11 are replaced by others, and `tlskat` checks every piece against

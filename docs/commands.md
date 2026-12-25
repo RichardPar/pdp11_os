@@ -698,7 +698,9 @@ device stirs the pool with what is written. See [seed](#seed).
 
 The crypto accelerator that kek (the emulator on the Luckfox) has and nothing else does. With no argument it says
 whether it is there and which algorithms it has; `-t` hashes and encrypts the FIPS test vectors with it and compares
-SHA-256 of 8 KB with the library's own. The driver is `crysha256()` and `cryaes()` in libc (`lib/libc/cry.c`); the
+SHA-256 of 8 KB with the library's own. The driver is in libc (`lib/libc/cry.c`: `crysha256()`, `cryaes()`, `cryaead()` for
+AES-GCM and ChaCha20-Poly1305 records, `crymodexp()`, `cryec()` and `cryecdsa()` for RSA, elliptic curves and ECDSA checks,
+which `tlsd` uses; `tlsrec` checks them); the
 kernel only gives it the registers, as `/dev/crypto` (root only, `sys/dev/cry.c`), and turns addresses into physical
 ones. On simh `cry` says there is none.
 
