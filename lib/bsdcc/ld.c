@@ -16,7 +16,7 @@
  * overlay gets a stub in the base, which every reference from outside the
  * overlay goes to; the stub maps the overlay (lib/libc/ovl.s).  A static
  * function of an overlay must not be called through a pointer from
- * outside it.  The data of every object is in the one data segment.
+ * outside it.  (The address of a global function, taken anywhere, is its stub.)  The data of every object is in the one data segment.
  *
  * With -A and no -Z, the overlays are made when they are needed: the text
  * is linked as one, and if it comes to more than 64 KB the libraries'
@@ -470,6 +470,20 @@ static void put16(FILE *f, unsigned v)
 	putc(v >> 8 & 0377, f);
 }
 
+/* The function of overlay object o that starts at offset off of its text, if any: the assembler has
+ * already settled a reference to it from the same object, so no symbol is left to put the stub in. */
+static struct global *entry_at(struct object *o, uw off)
+{
+	struct global *g;
+	int i;
+
+	for (i = 0; i < NHASH; i++)
+		for (g = hash[i]; g; g = g->next)
+			if (g->def == N_TEXT && g->ov && g->obj == o && g->off == off)
+				return g;
+	return 0;
+}
+
 /* write one object's text (isdata 0) or data (1), relocated, a block at a
  * time (an object may be most of 64 KB, and ld has 56 KB) */
 #define BLK 512
@@ -501,7 +515,17 @@ static void segment(FILE *out, struct object *o, int isdata)
 
 			switch (r & 016) {
 			case 0: break;
-			case 2: v += dt; break;
+			case 2: {
+				struct global *g;
+
+				/* the address of a function of this overlay, taken here (not a call: that is PC
+				 * relative and may go direct): it may be called from any overlay, so by its stub */
+				if (o->ov && !(r & 1) && (g = entry_at(o, v)))
+					v = g->value;
+				else
+					v += dt;
+				break;
+			}
 			case 4: v += dd; break;
 			case 6: v += db; break;
 			case 010: {
@@ -510,8 +534,8 @@ static void segment(FILE *out, struct object *o, int isdata)
 					die("bad relocation", o->file);
 				g = lookup(symname(&t, r >> 4, o->file));
 				/* within its own overlay a function is called directly; but an
-				 * address in data may be called from anywhere, so by its stub */
-				v += !isdata && g->def == N_TEXT && g->ov && g->ov == o->ov ? g->real : g->value;
+				 * address, in data or taken in code, may be called from anywhere, so by its stub */
+				v += !isdata && (r & 1) && g->def == N_TEXT && g->ov && g->ov == o->ov ? g->real : g->value;
 				break;
 			}
 			default:
