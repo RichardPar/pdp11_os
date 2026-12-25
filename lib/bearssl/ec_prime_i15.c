@@ -554,44 +554,44 @@ point_mul(jacobian *P, const unsigned char *x, size_t xlen,
 	const curve_params *cc)
 {
 	/*
-	 * We do a simple double-and-add ladder with a 2-bit window
-	 * to make only one add every two doublings. We thus first
-	 * precompute 2P and 3P in some local buffers.
+	 * A double-and-add ladder with a 4-bit window (BearSSL's is 2 bits): four doublings and one addition for every four
+	 * bits of the scalar, 3300 field multiplications for P-256 instead of 4100.  The window's value picks one of
+	 * 1*P .. 15*P out of a table by reading the whole table, so what is read does not depend on the scalar; there is
+	 * always an addition, of 0*P (nothing) when the four bits are zero, which is thrown away.
 	 *
-	 * We always perform two doublings and one addition; the
-	 * addition is with P, 2P and 3P and is done in a temporary
-	 * array.
-	 *
-	 * The addition code cannot handle cases where one of the
-	 * operands is infinity, which is the case at the start of the
-	 * ladder. We therefore need to maintain a flag that controls
-	 * this situation.
+	 * The addition code cannot handle the point at infinity, which is where the ladder starts, hence the flag qz.
 	 */
 	uint32_t qz;
-	jacobian P2, P3, Q, T, U;
+	jacobian tab[14], Q, T, U;	/* tab[i] = (i + 2) * P */
+	int i;
 
-	memcpy(&P2, P, sizeof P2);
-	point_double(&P2, cc);
-	memcpy(&P3, P, sizeof P3);
-	point_add(&P3, &P2, cc);
+	memcpy(&tab[0], P, sizeof tab[0]);
+	point_double(&tab[0], cc);
+	for (i = 1; i < 14; i++) {
+		memcpy(&tab[i], &tab[i - 1], sizeof tab[i]);
+		point_add(&tab[i], P, cc);
+	}
 
 	point_zero(&Q, cc);
 	qz = 1;
 	while (xlen -- > 0) {
 		int k;
 
-		for (k = 6; k >= 0; k -= 2) {
+		for (k = 4; k >= 0; k -= 4) {
 			uint32_t bits;
 			uint32_t bnz;
 
 			point_double(&Q, cc);
 			point_double(&Q, cc);
+			point_double(&Q, cc);
+			point_double(&Q, cc);
+			bits = (*x >> k) & (uint32_t)15;
 			memcpy(&T, P, sizeof T);
+			for (i = 0; i < 14; i ++) {
+				CCOPY(EQ(bits, (uint32_t)(i + 2)), &T, &tab[i], sizeof T);
+			}
 			memcpy(&U, &Q, sizeof U);
-			bits = (*x >> k) & (uint32_t)3;
 			bnz = NEQ(bits, 0);
-			CCOPY(EQ(bits, 2), &T, &P2, sizeof T);
-			CCOPY(EQ(bits, 3), &T, &P3, sizeof T);
 			point_add(&U, &T, cc);
 			CCOPY(bnz & qz, &Q, &T, sizeof Q);
 			CCOPY(bnz & ~qz, &Q, &U, sizeof Q);

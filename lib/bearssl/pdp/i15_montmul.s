@@ -10,6 +10,10 @@
  * and then d - m if d >= m or T != 0.  Two passes rather than one because with three arrays and the 32-bit pairs MUL
  * wants there are not enough registers for one.
  *
+ * x == y, the squarings (a third of the work of a point operation), are done differently if the modulus is no more than 40
+ * limbs: the products x[i] * x[j] of i < j once and doubled, plus the squares x[i]^2, in a 2 * len limb product kept on the
+ * stack, then len rows of Montgomery reduction on that, half again as few multiplications as the two passes.
+ *
  * A limb pair is r0:r1 (high, low).  z < 2^31, so z >> 15 and z & 0x7FFF come from ASL r1, ROL r0 (r0 = z >> 15) and
  * ROR r1 (r1 = z & 0x7FFF, the carry being clear). */
 
@@ -20,7 +24,21 @@
 	.equ	L_F, 8
 	.equ	L_N, 10		/* len */
 	.equ	L_XU, 12	/* the limb of x in hand */
-	.equ	FRAME, 14
+	.equ	L_C, 14		/* the squaring's counters */
+	.equ	FRAME, 16
+	.equ	BUF, 164	/* the squaring's product: 2 * 40 + 2 limbs */
+	.equ	SA_D, A_D + BUF
+	.equ	SA_X, A_X + BUF
+	.equ	SA_M, A_M + BUF
+	.equ	SA_M0I, A_M0I + BUF
+	.equ	SL_N, L_N + BUF
+	.equ	SL_T, L_T + BUF
+	.equ	SL_F, L_F + BUF
+	.equ	SL_DEND, L_DEND + BUF
+	.equ	SL_AP, L_X + BUF
+	.equ	SL_TP, L_XEND + BUF
+	.equ	SL_AI, L_XU + BUF
+	.equ	SL_C, L_C + BUF
 	.equ	A_D, FRAME + 10	/* the arguments, over the frame, four saved registers and the return address */
 	.equ	A_X, A_D + 2
 	.equ	A_Y, A_D + 4
@@ -36,7 +54,11 @@ _br_i15_montymul:
 	mov	r4,-(sp)
 	mov	r5,-(sp)
 	sub	$FRAME,sp
-	mov	A_M(sp),r1
+	mov	A_X(sp),r0		/* x == y: a square */
+	cmp	r0,A_Y(sp)
+	bne	gen
+	jmp	sq
+gen:	mov	A_M(sp),r1
 	mov	(r1),r0			/* len = (m[0] + 15) >> 4 */
 	add	$15,r0
 	ash	$-4,r0
@@ -148,7 +170,7 @@ p2end:	add	L_T(sp),r3		/* the top: T + the carry */
 	cmp	L_X(sp),L_XEND(sp)
 	bne	uloop
 
-	tst	L_T(sp)			/* d - m if T != 0 or d >= m */
+fin:	tst	L_T(sp)			/* d - m if T != 0 or d >= m */
 	bne	dosub
 	mov	L_DEND(sp),r4
 	mov	r4,r5
@@ -183,3 +205,139 @@ done:	add	$FRAME,sp
 	mov	(sp)+,r3
 	mov	(sp)+,r2
 	rts	pc
+
+/* the squaring, entered with the frame set up */
+sq:	mov	A_M(sp),r0
+	mov	(r0),r0
+	add	$15,r0
+	ash	$-4,r0
+	cmp	r0,$40
+	blos	sqok
+	jmp	gen
+sqok:	sub	$BUF,sp
+	mov	r0,SL_N(sp)
+	mov	r0,r2
+	asl	r2
+	add	$2,r2
+	mov	sp,r4
+sqz:	clr	(r4)+			/* the product, 2 * len + 2 limbs, to nothing */
+	sob	r2,sqz
+	mov	SL_N(sp),r0		/* the cross products x[i] * x[j], i < j, row by row */
+	dec	r0
+	beq	sqdbl
+	mov	r0,SL_C(sp)		/* the row's length: len - 1 - i */
+	mov	SA_X(sp),r0
+	add	$2,r0
+	mov	r0,SL_AP(sp)
+	mov	sp,r0
+	add	$2,r0
+	mov	r0,SL_TP(sp)		/* t[2 * i + 1] */
+sqrow:	mov	SL_AP(sp),r5
+	mov	(r5)+,SL_AI(sp)
+	mov	SL_TP(sp),r4
+	mov	SL_C(sp),r2
+	clr	r3
+sqin:	mov	SL_AI(sp),r0
+	mul	(r5)+,r0
+	add	(r4),r3
+	add	r3,r1
+	adc	r0
+	asl	r1
+	rol	r0
+	ror	r1
+	mov	r1,(r4)+
+	mov	r0,r3
+	sob	r2,sqin
+	mov	r3,(r4)			/* t[i + len] has had nothing yet */
+	add	$2,SL_AP(sp)
+	add	$4,SL_TP(sp)
+	dec	SL_C(sp)
+	bne	sqrow
+sqdbl:	mov	sp,r4			/* twice that */
+	mov	SL_N(sp),r2
+	asl	r2
+	clr	r3
+sqd:	mov	(r4),r0
+	asl	r0
+	add	r3,r0
+	mov	r0,r3
+	asl	r3
+	mov	$0,r3
+	rol	r3
+	bic	$32768,r0
+	mov	r0,(r4)+
+	sob	r2,sqd
+	mov	SA_X(sp),r5		/* plus the squares x[i]^2 at 2 * i */
+	add	$2,r5
+	mov	sp,r4
+	mov	SL_N(sp),r2
+	clr	r3
+sqs:	mov	(r5)+,r0
+	mul	-2(r5),r0
+	asl	r1
+	rol	r0
+	ror	r1
+	add	r3,r1
+	add	(r4),r1
+	mov	r1,r3
+	asl	r3
+	mov	$0,r3
+	rol	r3
+	bic	$32768,r1
+	mov	r1,(r4)+
+	add	r3,r0
+	add	(r4),r0
+	mov	r0,r3
+	asl	r3
+	mov	$0,r3
+	rol	r3
+	bic	$32768,r0
+	mov	r0,(r4)+
+	sob	r2,sqs
+	mov	sp,SL_TP(sp)		/* Montgomery reduction: len rows, t += f * m at i, f = t[i] * m0i */
+	mov	SL_N(sp),SL_C(sp)
+sqr:	mov	SL_TP(sp),r4
+	mov	(r4),r0
+	mul	SA_M0I(sp),r0
+	bic	$32768,r1
+	mov	r1,SL_F(sp)
+	mov	SA_M(sp),r5
+	add	$2,r5
+	mov	SL_N(sp),r2
+	clr	r3
+sqm:	mov	SL_F(sp),r0
+	mul	(r5)+,r0
+	add	(r4),r3
+	add	r3,r1
+	adc	r0
+	asl	r1
+	rol	r0
+	ror	r1
+	mov	r1,(r4)+
+	mov	r0,r3
+	sob	r2,sqm
+sqc:	add	(r4),r3			/* the carry on up the limbs above */
+	mov	r3,r1
+	bic	$32768,r1
+	mov	r1,(r4)+
+	asl	r3
+	mov	$0,r3
+	rol	r3
+	bne	sqc
+	add	$2,SL_TP(sp)
+	dec	SL_C(sp)
+	bne	sqr
+	mov	SL_N(sp),r0		/* the upper half, t[len..2 * len], is the result and T */
+	mov	r0,r2
+	asl	r0
+	mov	sp,r5
+	add	r0,r5
+	mov	SA_D(sp),r4
+	mov	SA_M(sp),r1
+	mov	(r1),(r4)+
+sqk:	mov	(r5)+,(r4)+
+	sob	r2,sqk
+	mov	(r5),SL_T(sp)
+	mov	r4,SL_DEND(sp)
+	add	$BUF,sp
+	jmp	fin

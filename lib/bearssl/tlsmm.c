@@ -93,11 +93,11 @@ static void addsub(void)
 	}
 }
 
-#define CURVE(c, nm) { c, sizeof nm##_g, nm##_x1, nm##_x2, nm##_g, nm##_q, nm##_muladd, nm##_ecq, nm##_echash, sizeof nm##_echash, nm##_ecsig, sizeof nm##_ecsig }
+#define CURVE(c, nm) { c, sizeof nm##_g, nm##_x1, nm##_x2, nm##_g, nm##_q, nm##_muladd, nm##_mul, nm##_mulgen, nm##_ecq, nm##_echash, sizeof nm##_echash, nm##_ecsig, sizeof nm##_ecsig }
 static const struct {
 	int curve;
 	size_t plen;
-	const unsigned char *x1, *x2, *g, *q, *muladd, *ecq, *echash;
+	const unsigned char *x1, *x2, *g, *q, *muladd, *mul, *mulgen, *ecq, *echash;
 	size_t hlen;
 	const unsigned char *ecsig;
 	size_t siglen;
@@ -114,6 +114,23 @@ static void ecsw(void)
 	for (i = 0; i < 3; i++) {
 		size_t pl = vec[i].plen, fl = (pl - 1) / 2;
 		long t0 = ms();
+		if (i < 2) {
+			memcpy(r, vec[i].q, pl);
+			runs++;
+			if (br_ec_prime_i15.mul(r, pl, vec[i].x2, fl, vec[i].curve) != 1 || memcmp(r, vec[i].mul, pl)) {
+				printf("MISMATCH mul curve %d\n", vec[i].curve);
+				fails++;
+			}
+			printf("mul on curve %d: %ld ms\n", vec[i].curve, ms() - t0);
+			t0 = ms();
+			runs++;
+			if (br_ec_prime_i15.mulgen(r, vec[i].x1, fl, vec[i].curve) != pl || memcmp(r, vec[i].mulgen, pl)) {
+				printf("MISMATCH mulgen curve %d\n", vec[i].curve);
+				fails++;
+			}
+			printf("mulgen on curve %d: %ld ms\n", vec[i].curve, ms() - t0);
+			t0 = ms();
+		}
 		memcpy(r, vec[i].g, pl);
 		runs++;
 		if (br_ec_prime_i15.muladd(r, vec[i].q, pl, vec[i].x1, fl, vec[i].x2, fl, vec[i].curve) != 1 || memcmp(r, vec[i].muladd, pl)) {
@@ -173,6 +190,8 @@ int main(int argc, char **argv)
 		rndint(x);
 		rndint(y);
 		one();
+		memcpy(y, x, sizeof y);	/* x * x */
+		one();
 		if (t % 50 == 0) {
 			for (i = 1; i <= len; i++)
 				x[i] = y[i] = 0;
@@ -195,6 +214,12 @@ int main(int argc, char **argv)
 		x[0] = y[0] = m[0];
 		for (i = 1; i <= len; i++)
 			m[i] = x[i] = y[i] = 0x7FFF;
+		x[1] = y[1] = 0x7FFE;
+		one();
+		memcpy(y, x, sizeof y);
+		one();
+		for (i = 1; i <= len; i++)
+			x[i] = y[i] = m[i];
 		x[1] = y[1] = 0x7FFE;
 		one();
 	}
