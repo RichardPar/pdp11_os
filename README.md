@@ -17,6 +17,7 @@ is on and what is fitted. It needs split I/D and 22-bit addressing, so not the
   extra KL11s.
 - **Network:** TCP/IP with telnet logins and a small web server, and DECnet
   Phase IV, on a DEUNA/DELUA (Unibus) or DEQNA/DELQA (Q-bus) Ethernet card.
+  HTTPS and TLS 1.2 for clients are a package ([below](#https-and-tls)).
 - **Cluster:** `clusterd` finds the other machines on the network by broadcast, and `cluster`
   lists them; `crun` runs a program on one, and `cpar` spreads many jobs over all of them
   (the least loaded first, run again elsewhere if a machine is lost). A shared key in
@@ -37,7 +38,8 @@ is on and what is fitted. It needs split I/D and 22-bit addressing, so not the
   mounted directory, or installs a `.pkg` file; an ndbm data base keeps what is
   installed and which package owns each file. `tools/mkpkg.py` makes them.
   `pkg install pascal` is Berkeley Pascal (`pi`, `px`, `pix`; `make pascal-pkg`).
-  `pkg install bearssl` is TLS 1.2 for clients: `tget https://...` and `tls.h` (`make bearssl-pkg`).
+  `pkg install bearssl` is TLS 1.2 for clients: `tget https://...` and `tls.h`
+  ([HTTPS and TLS](#https-and-tls); `make bearssl-pkg`).
 - **Programming:** 2.11BSD's C compiler on the system itself, with `yacc` and `make`,
   and 2.11BSD's `ndbm` and `dbm` hashed key data bases (`cc prog.c -ldbm`);
   programs of more than 64 KB of code in overlays (`cc -Z`); BASIC.
@@ -546,6 +548,38 @@ PDP-11's connections to this machine itself.
 Network programs' limits: IPv4 only; `int` is 16 bits; a program has 64 KB of code and 56 KB
 of data; no threads, `MSG_PEEK` or close-on-exec; `printf` has no floating
 point. Telnet sends passwords in clear.
+
+## HTTPS and TLS
+
+TLS 1.2, as a client, is a package, not part of the disk images: `pkg install bearssl`. It is
+[BearSSL](https://bearssl.org) (MIT licence), built for the PDP-11 from its own sources.
+
+    # tget https://example.org/
+    # tget -c /tmp/my-ca.pem -s intranet.example https://10.0.0.5:8443/status
+
+- `tget` fetches an `https://` page to standard output. It checks that the server's certificate
+  leads to a CA in `/etc/ssl/ca.pem` (a few common roots come with the package; add your own, but
+  keep the file short: all of it is held in memory), that it is for the name asked for and not
+  expired, so the clock must be right (`ntpdate`). `-k` believes any certificate, which is no
+  protection at all; `-s name` is the name to check when the address is used to connect.
+- A program of your own opens a socket as usual and hands it to `tls_open(fd, "name", 0)`
+  (`#include <tls.h>`, `cc prog.c -ltls`; the old C of the native `cc` will do), then
+  `tls_read` and `tls_write`. The TLS itself is done by `/bin/tlsd`, a process of its own, which
+  is why the program stays small.
+- What it speaks: TLS 1.2, ECDHE key exchange with ChaCha20-Poly1305 or AES-128-GCM, certificates
+  signed with RSA or ECDSA (P-256, P-384, P-521) and SHA-256 or SHA-384. No TLS 1.3, client
+  certificates or session resumption, so some servers will not talk to it. A handshake and a
+  small page take about 12 seconds in simh; a real 11/70 has not been timed.
+- `tlsd` holds 73 KB of code, so it is linked in two overlays; the details are in
+  `lib/bearssl/README`, with what had to be done for 16-bit `int`: two routines of BearSSL that
+  gcc gets wrong for the PDP-11 are replaced by others, and `tlskat` checks every piece against
+  known answers.
+
+The random numbers come from `/dev/urandom` (and `/dev/random`, the same): ChaCha20 keyed from a
+pool that every clock tick, keystroke, disk transfer and received frame stirs. `/etc/rc` runs
+`seed`, which feeds the pool what was saved at the last boot or halt and saves a new seed;
+`seed -t` tests the generator. It has only timing to stir with, and a simulator's is coarse:
+a new system should run a while before it makes keys that matter. `docs/commands.md` has the details.
 
 ## DECnet
 
