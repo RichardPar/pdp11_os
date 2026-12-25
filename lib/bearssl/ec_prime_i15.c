@@ -380,6 +380,37 @@ static const uint16_t code_add[] = {
 };
 
 /*
+ * Mixed addition: P2 is affine (its z is 1, so P2z is not read), which does away with z2^2, z2^3 and the product by z2: 11
+ * multiplications where code_add needs 16.  Same flag and same cases as code_add.  The tables of the comb (mulgen) and of
+ * G (signature checks) are made of such points.
+ */
+static const uint16_t code_add_mixed[] = {
+	MSET(t1, P1x),
+	MSET(t3, P1y),
+	MMUL(t4, P1z, P1z),
+	MMUL(t2, P2x, t4),
+	MMUL(t5, P1z, t4),
+	MMUL(t4, P2y, t5),
+	MSUB(t2, t1),
+	MSUB(t4, t3),
+	MTZ(t4),
+	MMUL(t7, t2, t2),
+	MMUL(t6, t1, t7),
+	MMUL(t5, t7, t2),
+	MMUL(P1x, t4, t4),
+	MSUB(P1x, t5),
+	MSUB(P1x, t6),
+	MSUB(P1x, t6),
+	MSUB(t6, P1x),
+	MMUL(P1y, t4, t6),
+	MMUL(t1, t5, t3),
+	MSUB(P1y, t1),
+	MMUL(t1, P1z, t2),
+	MSET(P1z, t1),
+	ENDCODE
+};
+
+/*
  * Check that the point is on the curve. This code snippet assumes the
  * following conventions:
  * -- Coordinates x and y have been freshly decoded in P1 (but not
@@ -545,6 +576,12 @@ static inline void
 point_double(jacobian *P, const curve_params *cc)
 {
 	pdp_pdouble((uint16_t *)P, cc->p, cc->p0i);
+}
+
+static inline uint32_t
+point_add_mixed(jacobian *P1, const jacobian *P2, const curve_params *cc)
+{
+	return run_code(P1, P2, cc, code_add_mixed);
 }
 
 static inline uint32_t
@@ -797,7 +834,7 @@ comb_mul(jacobian *Q, const unsigned char *k, size_t klen, const curve_params *c
 		memcpy(T.c[1], tmp, plen * sizeof tmp[0]);
 		br_i15_montymul(T.c[2], one, cc->R2, cc->p, cc->p0i);
 		memcpy(&U, Q, sizeof U);
-		point_add(&U, &T, cc);
+		point_add_mixed(&U, &T, cc);
 		bnz = NEQ(v, 0);
 		CCOPY(bnz & qz, Q, &T, sizeof T);
 		CCOPY(bnz & ~qz, Q, &U, sizeof U);
@@ -1002,7 +1039,7 @@ neg_y(jacobian *T, const curve_params *cc)
 
 /* R += T, where R may be the point at infinity (*inf) and the sum may be it or need a doubling */
 static void
-add_into(jacobian *R, int *inf, const jacobian *T, const curve_params *cc)
+add_into(jacobian *R, int *inf, const jacobian *T, const curve_params *cc, int mixed)
 {
 	uint32_t t;
 
@@ -1011,7 +1048,7 @@ add_into(jacobian *R, int *inf, const jacobian *T, const curve_params *cc)
 		*inf = 0;
 		return;
 	}
-	t = point_add(R, T, cc);
+	t = mixed ? point_add_mixed(R, T, cc) : point_add(R, T, cc);
 	if (br_i15_iszero(R->c[2])) {
 		if (t) {
 			*inf = 1;
@@ -1069,7 +1106,7 @@ muladd_wnaf(unsigned char *A, size_t len, const unsigned char *x, size_t xlen,
 			if (dg < 0) {
 				neg_y(&T, cc);
 			}
-			add_into(&R, &inf, &T, cc);
+			add_into(&R, &inf, &T, cc, side);
 		}
 	}
 	if (inf) {
