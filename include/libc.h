@@ -18,6 +18,8 @@
 /* system calls of this system */
 int execv(const char *, char *const *);	/* passes environ */
 int stime(long);
+int rndsave(void);				/* a new seed for the random number generator: /etc/random-seed */
+int rndload(void);				/* and the seed into the generator */
 int sethz(int), linehz(void);				/* the line clock's rate: 50 or 60 */
 int gtty(int), stty(int, int);
 int getproc(int, struct pinfo *), getmem(struct minfo *), machinfo(struct machinfo *);

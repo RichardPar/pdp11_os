@@ -244,6 +244,8 @@ int filewrite(struct file *f, u16 va, u16 n)
 			return netwrite(pa, n);
 		if (dev >> 8 == 5)
 			return ptywrite(f->gen, pa, n);
+		if (dev >> 8 == 2)
+			return (dev & 0377) >= 2 ? rndwrite(pa, n) : (int)n;
 		return dev >> 8 == 1 ? ttywrite(dev & 0377, f, pa, n) : (int)n;
 	}
 	ilock(f->ip);

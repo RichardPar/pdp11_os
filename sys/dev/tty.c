@@ -109,6 +109,7 @@ void ttyinput(int m, int c)
 	struct tty *t = &tty[m];
 	int raw = t->flags & T_RAW;
 
+	rndevent(c << 8 | m);
 	c &= raw ? 0377 : 0177;
 	if (!t->carrier)
 		return;

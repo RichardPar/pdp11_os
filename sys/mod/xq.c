@@ -203,8 +203,10 @@ static void drain(void)
 		if (!(st[0] & ST_LOOP)) {
 			if (st[0] & ST_ERR || len > MAXFRAME)
 				nerr++;
-			else
+			else {
+				rndevent(len);
 				deliver(pa + RXB + rxn * BUFSZ, len);
+			}
 		}
 		arm(rxn, 0);		/* this one now stops the card */
 		arm((rxn + NRX - 1) % NRX, D_VALID);

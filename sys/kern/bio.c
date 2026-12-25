@@ -53,6 +53,7 @@ static void bio(struct buf *b, int write)
  */
 void biodone(struct buf *b)
 {
+	rndevent((u16)b->blk);
 	if ((b->flags & (B_WRITE | B_DIRTY)) != B_WRITE) {
 		wakeup_io(b);
 		return;

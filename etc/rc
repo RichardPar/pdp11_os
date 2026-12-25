@@ -5,4 +5,6 @@
 #	clusterd	(after netd: finds the other machines, see /etc/cluster)
 #	fsck -p /dev/rl0 && mount /dev/rl0 /mnt
 # Commands at set times, from /etc/crontab:
+# The random number generator: what it was told last time, and a new seed saved at once
+seed
 cron

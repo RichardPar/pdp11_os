@@ -24,6 +24,7 @@ void clock(struct frame *f)
 
 	if (!++ticks)
 		tickhi++;
+	rndevent(f->pc);		/* where the CPU was: a little jitter */
 	kltick();
 	ttywake();
 	if (sockpend)		/* socket wakeups wait a tick at most */

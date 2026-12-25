@@ -163,7 +163,11 @@ void cpuboot(u16 click, u16 dev);	/* start the loader staged at click */
 u32 kpa(const void *);
 void pcopy(u32 dst, u32 src, u16 n);
 void pzero(u32 dst, u16 n);
-int devmem(u16 minor, u32 pa, u16 n);	/* read /dev/zero (1), /dev/urandom (2) */
+int devmem(u16 minor, u32 pa, u16 n);	/* read /dev/zero (1), /dev/urandom (2), /dev/random (3) */
+/* rand.c */
+void rndevent(u16 v);				/* an event to stir the pool with */
+int rndread(u32 pa, u16 n);
+int rndwrite(u32 pa, u16 n);
 u16 memalloc(u16 clicks);
 void memfree(u16 click, u16 clicks);
 void meminfo(struct minfo *);

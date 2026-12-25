@@ -198,8 +198,10 @@ static void drain(void)
 		len = (d[3] & 07777) - 4;
 		if (d[2] & ERRS || (d[2] & (STF | ENF)) != (STF | ENF) || len > MAXFRAME)
 			nerr++;
-		else
+		else {
+			rndevent(len);
 			deliver(pa + RXB + rxn * BUFSZ, len);
+		}
 		d[2] = OWN;
 		d[3] = 0;
 		put(at + 6, &d[3], 2);
