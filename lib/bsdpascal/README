@@ -1,0 +1,81 @@
+Berkeley Pascal for pdp11_os, from 2.11BSD (github.com/RetroBSD/2.11BSD, usr/ucb/pascal):
+
+    pi      the compiler: Pascal to p-code
+    px      the interpreter of the p-code
+    pix     pi, then px
+
+It is a package, not part of the disk images: "make pascal-pkg" makes
+build/pkg/pascal-1.0.pkg and the index (Packages) beside it; "pkg install pascal"
+fetches it from a repository (cmd/pkg.c, tools/mkpkg.py).  What goes in:
+
+    /bin/pi /bin/px /bin/pix
+    /lib/pascal/pi1.2strings  pi's error messages (mkstr takes them out of its text)
+    /lib/pascal/npx_header    the first 1024 bytes of every compiled program
+    /lib/pascal/how_pi, how_pix
+    /usr/examples/pascal/*.p
+
+Derived from code that is copyright the University of California (and Caldera, whose
+license is in lib/bsdcc/LICENSE), with changes by us.  pxp, the pretty-printer and
+profiler, is not included.
+
+How it is built (bsdpascal.mk, included by the top Makefile)
+- pi's 37 sources go through mkstr, which writes the error strings to pi1.2strings
+  and leaves the C without them (pi reads the file at run time, to save D space);
+  then the cross compiler.  y.tab.c is made from pi/pas.eyacc.c (below) by gram.py.
+- pi is linked with overlays (ld -Z), as 2.11BSD linked it: the base and six
+  groups of objects, in the order of its Makefile.  Its data is about 28 KB.
+- px is assembled by our as, from the joined sources of px/ (as 2.11BSD's Makefile
+  joined them); px.sed does the few changes the old assembler's source needs.
+- the compiler keeps a global that has no initialiser in .data, not as a common
+  symbol, and pi's headers define their variables in every file: commons.awk turns
+  the assembler's text into .comm lines.
+
+Changes to the 2.11BSD sources
+- as.c (lib/bsdcc) learned numeric labels (1f, 1b), "!" (complement), ldfps, stfps and movei.
+- the old C let any pointer have any member.  0.h's struct nl is one structure with a
+  union (real, range, value, ptr); a few "int *" are cast where a member is used.
+- const() is constdecl() (const is a C keyword), getline() is pigetline(), putline() is
+  piputline(); pi's own strcmp, strcpy and calloc are dropped for libc's; pix has a
+  mktemp of its own.
+- paths: /lib/pascal and /bin, not /usr/share/pascal and /usr/ucb.
+- a compiled program is a 1024-byte header, then the p-code.  2.11BSD's header was a
+  program that piped the p-code to px, with the p-code as its data; our kernel runs only
+  split (0411) programs.  px/stub.s is one that runs "/bin/px argv[0] args": px opens the
+  file itself.  px accepts 0411 as 0407 for its 1024-byte header.  pi no longer
+  patches the header.
+- px's run-time errors were EMT traps, taken by a signal handler that read the error
+  number from _perrno: each "error N" is now a jump to that handler (px.sed).
+- px's own stdio-like routines (fflush, putc, getc, getw, fopen, puts, ferror, free)
+  are renamed px..., to leave libc's alone.  times() is pxcompat.c's (the time since
+  the program began; libc has no times()).
+- px's real number output used ecvt and fcvt, which libc lacks: pfmt.c has them, in
+  double arithmetic.  The functions of libm px called (sin, cos, exp, ln, sqrt, atan)
+  are pmath.c's, which math.s gives px's way of calling: the argument on the stack and
+  the result in fr0.  About 15 digits.
+- pi's overlay grouping, tables and the language are as 2.11BSD's.
+
+The FPU
+- px keeps reals in the FP11's registers.  Without one the machine traps; px asks
+  machinfo() and then takes the trap (SIGILL) for what it is: "Real arithmetic needs
+  an FPU, and this machine has none".  The set-mode instructions (seti, setl, setd)
+  around px's C calls are skipped, and the long div and mod of the FP11 are done by
+  libgcc's (pxldiv, pxlmod in pxcompat.c), so every program that has no reals runs on
+  any machine.  Real arithmetic by software (every real operation of px is an FP11
+  instruction) was not attempted.
+- clock, sysclock and wallclock (34fun.s) still use the FP11.
+
+eyacc
+- pi's parser is made by eyacc, 2.11BSD's yacc with error recovery for pi.  It keeps
+  pointers in ints, so it does not run on a 64-bit build machine (we tried; its tables
+  were different).  pi/pas.eyacc.c is its output on the PDP-11: "make pascal-eyacc"
+  builds it for there; run "eyacc pas.y" on a system that has it and copy y.tab.c.
+  gram.py is what 2.11BSD's gram.ex (an ex script) did to that output.
+- eyacc is not installed; it is only used for this.
+
+Limits
+- Berkeley Pascal's language: no "case" ranges, no "otherwise", file names are given
+  to reset and rewrite (reset(f, 'name')).  It is not Pascal-2 or the Pascal of any RSX system.
+- the p-code of a program may not be larger than what px can keep in memory;
+  the stack is 8 KB at most ("Runtime stack overflow" comes first).
+- "./obj" finds its px file by its own name (argv[0]): a program run through PATH
+  from another directory cannot be found.

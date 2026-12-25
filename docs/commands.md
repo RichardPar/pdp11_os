@@ -21,6 +21,7 @@ failure. Commands marked *(root)* refuse other users or need root's files.
 | [X programs](#x-programs) | `xclock xdesk xedit xfilemanager xfract xterm xviewer` |
 | [BASIC](#basic) | `basic`, and the BASIC programs in `/lib/basic` |
 | [Compiling C](#compiling-c) | `cc`, with its assembler and linker |
+| [Pascal](#pascal) | `pi px pix`, from the package `pascal` |
 | [Games](#games) | `snake g2048 life blackjack hangman wump` |
 | [Test programs](#test-programs) | `stress cctest serseq` |
 
@@ -38,7 +39,7 @@ Alphabetically: [`[`](#test), [`basic`](#basic), [`bbs`](#bbs), [`bbsadm`](#bbsa
 [`modload`](#modload-modunload-lsmod),
 [`modunload`](#modload-modunload-lsmod), [`more`](#more),
 [`mount`](#mount), [`mv`](#cp-mv), [`nc`](#nc), [`ncp`](#ncp),
-[`netd`](#netd), [`nice`](#nice), [`nohup`](#nohup), [`ntpdate`](#ntpdate), [`part`](#part), [`passwd`](#passwd), [`ping`](#ping),
+[`netd`](#netd), [`nice`](#nice), [`nohup`](#nohup), [`ntpdate`](#ntpdate), [`part`](#part), [`passwd`](#passwd), [`pi`](#pascal), [`ping`](#ping), [`pix`](#pascal), [`px`](#pascal),
 [`ps`](#ps), [`pwd`](#pwd), [`reboot`](#reboot), [`resizefs`](#resizefs), [`rm`](#rm), [`rmdir`](#mkdir-rmdir),
 [`serseq`](#test-programs), [`sethost`](#sethost), [`sh`](#the-shell), [`sleep`](#sleep), [`sort`](#sort),
 [`stress`](#test-programs), [`su`](#su), [`sync`](#sync),
@@ -1518,6 +1519,46 @@ linker. It compiles old (K&R) C: no prototypes.
   the examples uses both: `cc -o dbm /usr/examples/dbm.c -ldbm`.
 - `printf` cannot print floating point, and floating-point programs need an
   FPU. Other limits: `lib/bsdcc/README`.
+
+## Pascal
+
+Berkeley Pascal, from 2.11BSD, is a package: `pkg install pascal`. It is
+not on the disk images. The compiler, `pi`, makes p-code, which `px`, an
+interpreter, runs.
+
+    $ cat hello.p
+    program hello(output);
+    begin
+        writeln('Hello')
+    end.
+    $ pix hello.p
+    Execution begins...
+    Hello
+    Execution terminated
+    1 statement executed in 0.01 seconds cpu time
+
+- `pix [options] file.p [args]`: `pi`, then `px` on what it made.
+- `pi [-blnpstuw] [-i file ...] file.p`: compiles to `obj` in the current
+  directory (`pi` alone says how). Errors are listed with the line, and no
+  program is made. `-l` lists the program, `-p` leaves out the run-time
+  counts and the "statements executed" line, `-t` the run-time checks, `-w`
+  the warnings, `-b` buffers the program's output, `-s` is standard Pascal
+  only.
+- `obj` can be run by its name, `./obj args`: it is a small program that
+  starts `px` on its own file, so it must be run by a path that names it
+  (not found through `PATH`). `px obj args` does the same.
+- `integer` is 32 bits. Sets, records, variants, pointers, files, `case`,
+  nested procedures, `argv(n)`, `clock`, `date` and `time` are as
+  Berkeley's. The language and `pi`'s options are in the 2.11BSD *Berkeley
+  Pascal User's Manual*; it is not Pascal-2 or any RSX Pascal: the output is
+  p-code for `px`, not for another system.
+- Reals need an FPU: `px` uses the FP11 for them, and `sin`, `cos`, `exp`,
+  `ln`, `sqrt` and `arctan` are done by our own routines. On a machine
+  without one, a program that uses a real stops with `Real arithmetic needs
+  an FPU`; all the integer programs run, `div` and `mod` too.
+- Examples are in `/usr/examples/pascal`. A run-time error says where it
+  happened. The sources and the changes made to them are in
+  `lib/bsdpascal` and its `README`.
 
 ## Games
 

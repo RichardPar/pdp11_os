@@ -5,7 +5,7 @@
  *
  * Numbers are octal unless they end in "."; "/" starts a comment.  The jXX
  * and jbr jumps become branches where they reach.  Names starting with "~"
- * (debugger symbols) are ignored.  There are no numeric (1f, 1b) labels.
+ * (debugger symbols) are ignored.  Numeric labels (1:, 1f, 1b) are supported.
  *
  * Portable C, so it can also be built and tested on the build machine. */
 #include <stdio.h>
@@ -35,6 +35,15 @@ static int sec;
 static uw dot[5], size[5], base[5];
 static unsigned char *image[5], *reloc[5];
 static const char *p, *infile;
+static int nlab[100];		/* numeric labels seen so far, by number */
+
+/* the name behind numeric label n, its k-th definition; it never reaches the symbol table */
+static char *numname(int n, int k)
+{
+	static char buf[24];
+	sprintf(buf, "%d$%d", n, k);
+	return buf;
+}
 
 static void err(const char *s)
 {
@@ -128,6 +137,25 @@ static struct val term(void)
 		int radix;
 		while (isdig(*q))
 			q++;
+		if ((*q == 'f' || *q == 'b') && !isname(q[1]) && !isdig(q[1])) {
+			int num = atoi(p);	/* 1f: the next 1:, 1b: the last one */
+			char *nm;
+			struct sym *s;
+			if (num >= 100)
+				err("numeric label too big");
+			nm = numname(num % 100, nlab[num % 100] + (*q == 'f'));
+			s = lookup(nm, strlen(nm));
+			s->used = 1;
+			if (s->sec == UNDEF) {
+				r.sec = EXT;
+				r.ext = s;
+			} else {
+				r.v = s->value;
+				r.sec = s->sec;
+			}
+			p = q + 1;
+			return r;
+		}
 		radix = *q == '.' ? 10 : 8;
 		while (isdig(*p))
 			r.v = r.v * radix + (*p++ - '0');
@@ -149,6 +177,10 @@ static struct val term(void)
 		if (r.sec != ABS)
 			err("cannot negate an address");
 		r.v = -r.v;
+	} else if (*p == '!') {		/* the old assembler's ones complement */
+		p++;
+		r = term();
+		r.v = ~r.v;
 	} else if (*p == '[') {
 		struct val expr(void);
 		p++;
@@ -373,6 +405,7 @@ static const struct op { char name[6]; char kind; uw code; } ops[] = {
 	{"rolb", SINGLE, 0106100}, {"asrb", SINGLE, 0106200}, {"aslb", SINGLE, 0106300},
 	{"mfpi", SINGLE, 06500}, {"mtpi", SINGLE, 06600}, {"sxt", SINGLE, 06700},
 	{"mfpd", SINGLE, 0106500}, {"mtpd", SINGLE, 0106600},
+	{"ldfps", SINGLE, 0170100}, {"stfps", SINGLE, 0170200},
 
 	{"br", BRANCH, 0400}, {"bne", BRANCH, 01000}, {"beq", BRANCH, 01400},
 	{"bge", BRANCH, 02000}, {"blt", BRANCH, 02400}, {"bgt", BRANCH, 03000},
@@ -411,7 +444,7 @@ static const struct op { char name[6]; char kind; uw code; } ops[] = {
 	{"addf", FSRCREG, 0172000}, {"subf", FSRCREG, 0173000},
 	{"cmpf", FSRCREG, 0173400}, {"divf", FSRCREG, 0174400},
 	{"movif", FSRCREG, 0177000}, {"movof", FSRCREG, 0177400},
-	{"movfi", REGFDST, 0175400}, {"movfo", REGFDST, 0176000},
+	{"movfi", REGFDST, 0175400}, {"movei", REGFDST, 0175000}, {"movfo", REGFDST, 0176000},
 };
 
 static void instruction(const struct op *op)
@@ -606,7 +639,12 @@ static void statement(void)
 			while (isdig(*q))
 				q++;
 			if (*q == ':') {
-				err("numeric labels are not supported");
+				int num = atoi(p);
+				char *nm;
+				if (num >= 100)
+					err("numeric label too big");
+				nm = numname(num % 100, ++nlab[num % 100]);
+				define(lookup(nm, strlen(nm)), sec, dot[sec]);
 				p = q + 1;
 				continue;
 			}
@@ -677,6 +715,7 @@ static void assemble(FILE *f)
 	rewind(f);
 	sec = TEXT;
 	memset(dot, 0, sizeof dot);
+	memset(nlab, 0, sizeof nlab);
 	njump = 0;
 	lineno = 0;
 	while (fgets(line, sizeof line, f)) {

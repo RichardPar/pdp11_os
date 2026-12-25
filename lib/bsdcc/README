@@ -43,7 +43,7 @@ Limits:
   ndbm.h names dbm_fetch, dbm_firstkey and dbm_nextkey for libc's
   dbm_kfetch, dbm_kfirstkey and dbm_knextkey, which return a datum this
   compiler's way.  No other libc call returns a structure.
-- as has no numeric (1f) labels; ld writes no symbol table (no nm).
+- ld writes no symbol table (no nm).
 - a global called "start" collides with crt0's _start.
 - compiled and tried only on the programs in examples/; old-C code in the
   tools that modern GCC treats differently may still lurk.  c0's outcode()
