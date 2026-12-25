@@ -107,5 +107,25 @@ int main(void)
 		t1 = ms();
 		printf("1000 ccopy of 216 bytes: %ld ms\n", t1 - t0);
 	}
+	{
+		static unsigned char buf[4096], tag[16];
+		unsigned char key[32] = {1}, iv[12] = {2};
+		br_sha256_context sc;
+		long t0, t1;
+		t0 = ms();
+		br_chacha20_ct_run(key, iv, 0, buf, sizeof buf);
+		t1 = ms();
+		printf("chacha20 of 4096 bytes: %ld ms\n", t1 - t0);
+		t0 = ms();
+		br_poly1305_i15_run(key, iv, buf, sizeof buf, buf, 16, tag, br_chacha20_ct_run, 1);
+		t1 = ms();
+		printf("chacha20-poly1305 seal of 4096 bytes: %ld ms\n", t1 - t0);
+		t0 = ms();
+		br_sha256_init(&sc);
+		br_sha256_update(&sc, buf, sizeof buf);
+		br_sha256_out(&sc, tag);
+		t1 = ms();
+		printf("sha256 of 4096 bytes: %ld ms\n", t1 - t0);
+	}
 	return 0;
 }

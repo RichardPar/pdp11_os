@@ -3,6 +3,8 @@
 BSL     := lib/bearssl
 BSLO    := $O/lib/bearssl
 BSLSRC  := $(shell find $(BSL)/src -name '*.c')
+# ec_prime_i15.c is a copy of BearSSL's with a one-pass x*A + y*B (ecdsa verifies), in lib/bearssl
+BSLSRC  := $(filter-out %/src/ec/ec_prime_i15.c,$(BSLSRC)) $(BSL)/ec_prime_i15.c
 # br_i15_montymul, the inner loop of all the big-integer work, is in assembler (pdp/i15_montmul.s)
 BSLMM   := $(BSLO)/i15_montmul.o $(BSLO)/i15_addsub.o $(BSLO)/ccopy.o
 BSLOBJ  := $(patsubst $(BSL)/%.c,$(BSLO)/%.o,$(filter-out %/i15_montmul.c %/i15_add.c %/i15_sub.c %/ccopy.c,$(BSLSRC))) $(BSLMM)
@@ -94,7 +96,7 @@ $(BSLO)/tlsmm: $(TLSMMO) $O/libbearssl.a $O/lib/crt/crt0.o $O/libc.a
 # where the time goes in the software P-256 multiplication (see tlsprof.c)
 $(BSLO)/tlsprof.o: $(BSL)/tlsprof.c $(BSL)/src/config.h | check-cross
 	$(CC) $(BSLFLAGS) -c -o $@ $<
-$(BSLO)/pfec.o: $(BSL)/src/ec/ec_prime_i15.c $(BSL)/src/config.h | check-cross
+$(BSLO)/pfec.o: $(BSL)/ec_prime_i15.c $(BSL)/src/config.h | check-cross
 	$(CC) $(BSLFLAGS) -Dbr_ec_prime_i15=pf_ec -Dbr_i15_add=pf_add -Dbr_i15_sub=pf_sub -Dbr_i15_montymul=pf_mm \
 		-Dbr_i15_encode=pf_enc -Dbr_i15_decode_mod=pf_dec -Dbr_i15_iszero=pf_isz -Dbr_i15_modpow=pf_mp -c -o $@ $<
 $(BSLO)/tlsprof: $(BSLO)/tlsprof.o $(BSLO)/pfec.o $O/libbearssl.a $O/lib/crt/crt0.o $O/libc.a

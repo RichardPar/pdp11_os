@@ -4,6 +4,8 @@
 #include "inner.h"
 #include <stdio.h>
 #include <time.h>
+#include <libc.h>
+#include "tlsrec_vec.h"
 
 void ref_i15_montymul(uint16_t *d, const uint16_t *x, const uint16_t *y, const uint16_t *m, uint16_t m0i);
 
@@ -91,8 +93,72 @@ static void addsub(void)
 	}
 }
 
-int main(void)
+#define CURVE(c, nm) { c, sizeof nm##_g, nm##_x1, nm##_x2, nm##_g, nm##_q, nm##_muladd, nm##_ecq, nm##_echash, sizeof nm##_echash, nm##_ecsig, sizeof nm##_ecsig }
+static const struct {
+	int curve;
+	size_t plen;
+	const unsigned char *x1, *x2, *g, *q, *muladd, *ecq, *echash;
+	size_t hlen;
+	const unsigned char *ecsig;
+	size_t siglen;
+} vec[] = { CURVE(BR_EC_secp256r1, p256), CURVE(BR_EC_secp384r1, p384), CURVE(BR_EC_secp521r1, p521) };
+
+static long ms(void) { struct timespec t; clockget(CLOCK_MONOTONIC, &t); return t.tv_sec * 1000L + t.tv_nsec / 1000L / 1000L; }
+
+/* BearSSL's software EC (here with the one-pass muladd), on the known answers of tlsrec_vec.h: x1*Q + x2*G, with the
+ * generator given and implied, and for P-256 the ECDSA check of a good signature and of a changed hash and signature */
+static void ecsw(void)
 {
+	unsigned char r[133];
+	int i;
+	for (i = 0; i < 3; i++) {
+		size_t pl = vec[i].plen, fl = (pl - 1) / 2;
+		long t0 = ms();
+		memcpy(r, vec[i].g, pl);
+		runs++;
+		if (br_ec_prime_i15.muladd(r, vec[i].q, pl, vec[i].x1, fl, vec[i].x2, fl, vec[i].curve) != 1 || memcmp(r, vec[i].muladd, pl)) {
+			printf("MISMATCH muladd curve %d\n", vec[i].curve);
+			fails++;
+		}
+		printf("muladd on curve %d: %ld ms\n", vec[i].curve, ms() - t0);
+		if (i == 0) {
+			br_ec_public_key key;
+			unsigned char sig[160], h[64];
+			key.curve = vec[i].curve;
+			key.q = (unsigned char *)vec[i].ecq;
+			key.qlen = pl;
+			runs++;
+			t0 = ms();
+			if (br_ecdsa_i15_vrfy_asn1(&br_ec_prime_i15, vec[i].echash, vec[i].hlen, &key, vec[i].ecsig, vec[i].siglen) != 1) {
+				printf("MISMATCH ecdsa good signature refused\n");
+				fails++;
+			}
+			printf("ecdsa verify: %ld ms\n", ms() - t0);
+			memcpy(h, vec[i].echash, vec[i].hlen);
+			h[0] ^= 1;
+			runs++;
+			if (br_ecdsa_i15_vrfy_asn1(&br_ec_prime_i15, h, vec[i].hlen, &key, vec[i].ecsig, vec[i].siglen) != 0) {
+				printf("MISMATCH ecdsa changed hash accepted\n");
+				fails++;
+			}
+			memcpy(sig, vec[i].ecsig, vec[i].siglen);
+			sig[vec[i].siglen - 1] ^= 1;
+			runs++;
+			if (br_ecdsa_i15_vrfy_asn1(&br_ec_prime_i15, vec[i].echash, vec[i].hlen, &key, sig, vec[i].siglen) != 0) {
+				printf("MISMATCH ecdsa changed signature accepted\n");
+				fails++;
+			}
+		}
+	}
+}
+
+int main(int argc, char **argv)
+{
+	if (argc > 1) {
+		ecsw();
+		printf(fails ? "FAILED\n" : "all ok\n");
+		return fails != 0;
+	}
 	unsigned t, i, len, bits, n;
 	for (t = 0; t < 600; t++) {
 		bits = 2 + rnd() % (NL * 15 - 2);
