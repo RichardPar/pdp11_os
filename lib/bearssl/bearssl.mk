@@ -9,7 +9,7 @@ BSLSRC  := $(filter-out %/src/ec/ec_prime_i15.c,$(BSLSRC)) $(BSL)/ec_prime_i15.c
 BSLMM   := $(BSLO)/i15_montmul.o $(BSLO)/i15_addsub.o $(BSLO)/ccopy.o
 BSLOBJ  := $(patsubst $(BSL)/%.c,$(BSLO)/%.o,$(filter-out %/i15_montmul.c %/i15_add.c %/i15_sub.c %/ccopy.c,$(BSLSRC))) $(BSLMM)
 BSLSRC  += $(BSL)/recdev.c $(BSL)/pkdev.c	# in tlsd only: the library has no use for it
-BSLINC  := -I$(BSL)/src -I$(BSL)/inc
+BSLINC  := -I$(BSL)/src -I$(BSL)/inc -I$(BSL)
 # 16-bit int and no 64-bit multiplies worth having: BR_64=0 and BR_LOMUL=1 keep it all in 32 bits
 # The ciphers (TLS_CHACHA, TLS_GCM) and SHA-384 (TLS_SHA384) tlsd offers; the overlays hold them all.
 TLSDEF  ?= -DTLS_CHACHA -DTLS_GCM -DTLS_SHA384
@@ -125,3 +125,4 @@ bearssl-pkg: $(BSLPKG)
 clean-bearssl:
 	rm -rf $(BSLO) $O/libbearssl.a $O/libtls.a
 .PHONY: clean-bearssl
+$(BSLO)/ov/ec_prime_i15.o $(BSLO)/ec_prime_i15.o $(BSLO)/pfec.o: $(BSL)/p256comb.h

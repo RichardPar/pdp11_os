@@ -743,6 +743,64 @@ api_mul(unsigned char *G, size_t Glen,
 	return r;
 }
 
+#include "p256comb.h"
+
+/*
+ * k * G for P-256 from the table of p256comb.h (made by mkcomb.py): k is cut in six chunks of 43 bits, and for each of
+ * the 43 bit positions in a chunk, the six bits there (one from each chunk) pick the sum of the matching multiples of G
+ * to add: 43 doublings and 43 additions, 1200 field multiplications, where the window ladder needs 3300.  Like that
+ * ladder it does the same whatever k is: it reads the whole table for each step, adds always and throws the sum away
+ * when the six bits are zero.  The table has plain affine points, which it turns into Jacobian ones in Montgomery form.
+ */
+static void
+comb_mul(jacobian *Q, const unsigned char *k, size_t klen, const curve_params *cc)
+{
+	unsigned char kk[32], e[64];
+	uint16_t one[I15_LEN], tmp[I15_LEN];
+	jacobian T, U;
+	uint32_t qz;
+	int t;
+	size_t plen = (cc->p[0] + 31) >> 4;
+
+	memset(kk, 0, sizeof kk);
+	memcpy(kk + 32 - klen, k, klen);
+	memset(&T, 0, sizeof T);
+	set_one(one, cc->p);
+	point_zero(Q, cc);
+	qz = 1;
+	for (t = 42; t >= 0; t --) {
+		uint32_t v, bnz;
+		int j, i;
+
+		v = 0;
+		for (j = 0; j < 6; j ++) {
+			unsigned b = 43 * j + t;
+
+			if (b < 256) {
+				v |= (uint32_t)((kk[31 - (b >> 3)] >> (b & 7)) & 1) << j;
+			}
+		}
+		point_double(Q, cc);
+		memset(e, 0, sizeof e);
+		for (i = 1; i < 64; i ++) {
+			CCOPY(EQ(v, (uint32_t)i), e, p256_comb[i - 1], sizeof e);
+		}
+		br_i15_decode_mod(T.c[0], e, 32, cc->p);
+		br_i15_decode_mod(T.c[1], e + 32, 32, cc->p);
+		br_i15_montymul(tmp, T.c[0], cc->R2, cc->p, cc->p0i);
+		memcpy(T.c[0], tmp, plen * sizeof tmp[0]);
+		br_i15_montymul(tmp, T.c[1], cc->R2, cc->p, cc->p0i);
+		memcpy(T.c[1], tmp, plen * sizeof tmp[0]);
+		br_i15_montymul(T.c[2], one, cc->R2, cc->p, cc->p0i);
+		memcpy(&U, Q, sizeof U);
+		point_add(&U, &T, cc);
+		bnz = NEQ(v, 0);
+		CCOPY(bnz & qz, Q, &T, sizeof T);
+		CCOPY(bnz & ~qz, Q, &U, sizeof U);
+		qz &= ~bnz;
+	}
+}
+
 static size_t
 api_mulgen(unsigned char *R,
 	const unsigned char *x, size_t xlen, int curve)
@@ -750,6 +808,20 @@ api_mulgen(unsigned char *R,
 	const unsigned char *G;
 	size_t Glen;
 
+	if (curve == BR_EC_secp256r1) {
+		while (xlen > 0 && *x == 0) {
+			x ++;
+			xlen --;
+		}
+		if (xlen > 0 && xlen <= 32) {
+			const curve_params *cc = id_to_curve(curve);
+			jacobian Q;
+
+			comb_mul(&Q, x, xlen, cc);
+			point_encode(R, &Q, cc);
+			return cc->point_len;
+		}
+	}
 	G = api_generator(curve, &Glen);
 	memcpy(R, G, Glen);
 	api_mul(R, Glen, x, xlen, curve);
