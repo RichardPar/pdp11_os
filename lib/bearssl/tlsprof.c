@@ -3,8 +3,10 @@
 #include "inner.h"
 #include <stdio.h>
 #include <time.h>
+#include <libc.h>
 
 extern const br_ec_impl pf_ec;
+static long ms(void) { struct timespec t; clockget(CLOCK_MONOTONIC, &t); return t.tv_sec * 1000L + t.tv_nsec / 1000000L; }
 unsigned long ca, cs, cm, ce, cd, cz, cx;
 
 uint32_t pf_add(uint16_t *a, const uint16_t *b, uint32_t ctl) { ca++; return br_i15_add(a, b, ctl); }
@@ -21,7 +23,7 @@ int main(void)
 	size_t glen, i;
 	const unsigned char *g = pf_ec.generator(BR_EC_secp256r1, &glen);
 	long t0, t1;
-	uint16_t a[20], b[20], d[20], p[20];
+	uint16_t a[20], b[20], d[20], p[20], da[20];
 	extern const uint16_t *pf_p256(void);
 	unsigned n;
 
@@ -29,10 +31,10 @@ int main(void)
 	for (i = 0; i < 32; i++)
 		k[i] = 0x5A + i * 7;
 	k[0] |= 0x80;
-	t0 = time(0);
+	t0 = ms();
 	pf_ec.mul(G, glen, k, 32, BR_EC_secp256r1);
-	t1 = time(0);
-	printf("P-256 mul: %lds; calls: montymul %lu add %lu sub %lu encode %lu decode %lu iszero %lu modpow %lu\n",
+	t1 = ms();
+	printf("P-256 mul: %ld ms; calls: montymul %lu add %lu sub %lu encode %lu decode %lu iszero %lu modpow %lu\n",
 		t1 - t0, cm, ca, cs, ce, cd, cz, cx);
 
 	/* one call each, on a 256-bit modulus */
@@ -45,18 +47,60 @@ int main(void)
 	for (i = 1; i <= 17; i++) { a[i] = 0x1234 + i; b[i] = 0x2345 + i; }
 	{
 		uint16_t m0i = br_i15_ninv15(p[1]);
-		t0 = time(0);
-		for (n = 0; n < 3000; n++) br_i15_montymul(d, a, b, p, m0i);
-		t1 = time(0);
-		printf("3000 montymul: %lds\n", t1 - t0);
-		t0 = time(0);
-		for (n = 0; n < 3000; n++) br_i15_add(a, b, 1);
-		t1 = time(0);
-		printf("3000 add: %lds\n", t1 - t0);
-		t0 = time(0);
-		for (n = 0; n < 3000; n++) br_i15_sub(a, b, 1);
-		t1 = time(0);
-		printf("3000 sub: %lds\n", t1 - t0);
+		t0 = ms();
+		for (n = 0; n < 500; n++) br_i15_montymul(d, a, b, p, m0i);
+		t1 = ms();
+		printf("500 montymul: %ld ms\n", t1 - t0);
+		t0 = ms();
+		for (n = 0; n < 500; n++) br_i15_add(a, b, 1);
+		t1 = ms();
+		printf("500 add: %ld ms\n", t1 - t0);
+		t0 = ms();
+		for (n = 0; n < 500; n++) br_i15_sub(a, b, 1);
+		t1 = ms();
+		printf("500 sub: %ld ms\n", t1 - t0);
+	}
+	{
+		uint16_t m0i = br_i15_ninv15(p[1]), t1b[20], t2b[20];
+		unsigned char e[32];
+		for (i = 0; i < 32; i++) e[i] = 0xA5 ^ i;
+		t0 = ms();
+		br_i15_modpow(d, e, 32, p, m0i, t1b, t2b);
+		t1 = ms();
+		printf("one modpow, 256-bit exponent: %ld ms\n", t1 - t0);
+	}
+	{
+		unsigned char e[32];
+		uint16_t m0i = br_i15_ninv15(p[1]);
+		for (i = 0; i < 32; i++) e[i] = 0xA5 ^ i;
+		t0 = ms();
+		br_i15_decode_mod(d, e, 32, p);
+		t1 = ms();
+		printf("one decode_mod of 32 bytes: %ld ms\n", t1 - t0);
+		t0 = ms();
+		for (n = 0; n < 100; n++) { memcpy(da, d, 40); }
+		t1 = ms();
+		/* a whole double or add, via the code interpreter: time 20 point multiplications by 2 (xlen 1) */
+		{
+			unsigned char kk = 3;
+			unsigned char P[65];
+			memcpy(P, G, glen);
+			t0 = ms();
+			for (n = 0; n < 3; n++) pf_ec.mul(P, glen, &kk, 1, BR_EC_secp256r1), memcpy(P, G, glen);
+			t1 = ms();
+			printf("3 muls by a 1-byte scalar (4 doublings, 4 adds, set up and inversion): %ld ms\n", t1 - t0);
+		}
+	}
+	{
+		static unsigned char x1[216], x2[216];
+		t0 = ms();
+		for (n = 0; n < 1000; n++) memcpy(x1, x2, 216);
+		t1 = ms();
+		printf("1000 memcpy of 216 bytes: %ld ms\n", t1 - t0);
+		t0 = ms();
+		for (n = 0; n < 1000; n++) br_ccopy(n & 1, x1, x2, 216);
+		t1 = ms();
+		printf("1000 ccopy of 216 bytes: %ld ms\n", t1 - t0);
 	}
 	return 0;
 }

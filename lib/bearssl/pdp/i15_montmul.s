@@ -18,7 +18,9 @@
 	.equ	L_XEND, 4
 	.equ	L_T, 6		/* the limb above the top of d */
 	.equ	L_F, 8
-	.equ	FRAME, 10
+	.equ	L_N, 10		/* len */
+	.equ	L_XU, 12	/* the limb of x in hand */
+	.equ	FRAME, 14
 	.equ	A_D, FRAME + 10	/* the arguments, over the frame, four saved registers and the return address */
 	.equ	A_X, A_D + 2
 	.equ	A_Y, A_D + 4
@@ -40,6 +42,7 @@ _br_i15_montymul:
 	ash	$-4,r0
 	mov	A_D(sp),r4
 	mov	(r1),(r4)+		/* d[0] = m[0], d[1..len] = 0 */
+	mov	r0,L_N(sp)
 	mov	r0,r2
 	mov	r0,r3
 zero:	clr	(r4)+
@@ -54,15 +57,20 @@ zero:	clr	(r4)+
 	clr	L_T(sp)
 
 uloop:	mov	L_X(sp),r0
-	mov	(r0)+,r2		/* xu */
+	mov	(r0)+,L_XU(sp)		/* xu */
 	mov	r0,L_X(sp)
 
-	mov	A_D(sp),r4		/* pass 1: d += xu * y */
+	mov	A_D(sp),r4		/* pass 1: d += xu * y; two limbs to the turn, entered at the second if len is odd */
 	add	$2,r4
 	mov	A_Y(sp),r5
 	add	$2,r5
 	clr	r3
-p1:	mov	r2,r0
+	mov	L_N(sp),r2
+	asr	r2
+	bcc	p1a
+	inc	r2
+	br	p1b
+p1a:	mov	L_XU(sp),r0
 	mul	(r5)+,r0		/* r0:r1 = xu * y[v] */
 	add	(r4),r3			/* carry + d[v]: below 2^16 */
 	add	r3,r1
@@ -72,8 +80,17 @@ p1:	mov	r2,r0
 	ror	r1
 	mov	r1,(r4)+
 	mov	r0,r3			/* the carry */
-	cmp	r4,L_DEND(sp)
-	bne	p1
+p1b:	mov	L_XU(sp),r0
+	mul	(r5)+,r0
+	add	(r4),r3
+	add	r3,r1
+	adc	r0
+	asl	r1
+	rol	r0
+	ror	r1
+	mov	r1,(r4)+
+	mov	r0,r3
+	sob	r2,p1a
 	add	r3,L_T(sp)
 
 	mov	A_D(sp),r1		/* f = (d[1] * m0i) & 0x7FFF */
@@ -86,17 +103,19 @@ p1:	mov	r2,r0
 	add	$2,r4
 	mov	A_M(sp),r5
 	add	$2,r5
-	mov	L_F(sp),r2
-	mov	r2,r0
+	mov	L_F(sp),r0
 	mul	(r5)+,r0
 	add	(r4)+,r1		/* limb 1: its low 15 bits are zero and are dropped */
 	adc	r0
 	asl	r1
 	rol	r0
 	mov	r0,r3
-	cmp	r4,L_DEND(sp)
+	mov	L_N(sp),r2		/* the other len - 1 limbs, two to the turn, entered at the second if that is odd */
+	asr	r2
+	bcc	p2b
+	tst	r2
 	beq	p2end
-p2:	mov	r2,r0
+p2a:	mov	L_F(sp),r0
 	mul	(r5)+,r0
 	add	(r4)+,r3
 	add	r3,r1
@@ -106,8 +125,17 @@ p2:	mov	r2,r0
 	ror	r1
 	mov	r1,-4(r4)		/* one place down */
 	mov	r0,r3
-	cmp	r4,L_DEND(sp)
-	bne	p2
+p2b:	mov	L_F(sp),r0
+	mul	(r5)+,r0
+	add	(r4)+,r3
+	add	r3,r1
+	adc	r0
+	asl	r1
+	rol	r0
+	ror	r1
+	mov	r1,-4(r4)
+	mov	r0,r3
+	sob	r2,p2a
 p2end:	add	L_T(sp),r3		/* the top: T + the carry */
 	mov	r3,r0
 	bic	$32768,r0
