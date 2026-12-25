@@ -81,6 +81,8 @@ void sha256(u8 *out, const u8 *m, u16 n);	/* 32 bytes */
 int cryprobe(void);	/* the algorithms it has: bit 1 SHA-256, bit 2 AES-CBC */
 int crysha256(u8 *out, const void *m, u16 n);
 int cryaes(void *out, const void *in, u16 n, const u8 *key, int keybits, u8 *iv, int decrypt);	/* n % 16 == 0; iv becomes the chaining value */
+int cryaead(int alg, int decrypt, void *dst, const void *src, u16 n, const u8 *key, int keylen, const u8 *nonce,
+	    const void *aad, u16 aadlen, u8 *tag);	/* alg 4 AES-GCM, 5 ChaCha20-Poly1305: a bad tag is EACCES */
 int pwcheck(const char *user, const char *pw);		/* needs root */
 int pwopen(const char *user);	/* logs in without a password; needs root */
 int pwedit(const char *path, int mode, const char *user, const char *line);

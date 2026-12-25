@@ -4,6 +4,7 @@ BSL     := lib/bearssl
 BSLO    := $O/lib/bearssl
 BSLSRC  := $(shell find $(BSL)/src -name '*.c')
 BSLOBJ  := $(patsubst $(BSL)/%.c,$(BSLO)/%.o,$(BSLSRC))
+BSLSRC  += $(BSL)/recdev.c	# in tlsd only: the library has no use for it
 BSLINC  := -I$(BSL)/src -I$(BSL)/inc
 # 16-bit int and no 64-bit multiplies worth having: BR_64=0 and BR_LOMUL=1 keep it all in 32 bits
 # The ciphers (TLS_CHACHA, TLS_GCM) and SHA-384 (TLS_SHA384) tlsd offers; the overlays hold them all.
@@ -38,7 +39,7 @@ $O/libtls.a: $(BSLO)/tls.o
 # certificates, big integers, EC, RSA, ECDSA, SHA-384 and Poly1305 (2), whose heavy work stays inside
 # one overlay.  A call from one into the other costs about a system call.  ovfix.py makes the static
 # functions that BearSSL's tables point at global, as overlays need.
-BSLOV1 := ssl_hs_client ssl_engine ssl_client prf prf_sha256 ssl_rec_chapol ssl_rec_gcm hmac hmac_drbg \
+BSLOV1 := recdev ssl_hs_client ssl_engine ssl_client prf prf_sha256 ssl_rec_chapol ssl_rec_gcm hmac hmac_drbg \
           multihash sha2small pemdec chacha20_ct ghash_ctmul aes_common aes_small_ctr aes_small_enc \
           dec32be enc32be dec64be enc64be ccopy sysrng
 BSLOV2 := x509_minimal x509_decoder sha2big ec_prime_i15 ec_secp256r1 ec_secp384r1 ec_secp521r1 ecdsa_atr \
@@ -65,7 +66,14 @@ $(BSLO)/tlskat: $(BSLO)/kat.o $O/libbearssl.a $O/lib/crt/crt0.o $O/libc.a
 	$(LD) -z -Ttext 0 -e _start -s -o $@ $O/lib/crt/crt0.o $< $O/libbearssl.a $O/libc.a $(LIBGCC)
 $(BSLO)/tget: $(BSLO)/tget.o $O/libtls.a $O/lib/crt/crt0.o $O/libc.a
 	$(LD) -z -Ttext 0 -e _start -s -o $@ $O/lib/crt/crt0.o $< $O/libtls.a $O/libc.a $(LIBGCC)
-bearssl-bins: $(BSLO)/tlsd $(BSLO)/tget $(BSLO)/tlskat $O/libtls.a
+$(BSLO)/tlsrec.o: $(BSL)/tlsrec.c $(BSL)/src/config.h | check-cross
+	$(CC) $(BSLFLAGS) -c -o $@ $<
+$(BSLO)/recdev.o: $(BSL)/recdev.c $(BSL)/src/config.h | check-cross
+	$(CC) $(BSLFLAGS) -c -o $@ $<
+# the records of recdev.c with the accelerator, against BearSSL's own: root, in kek (see tlsrec.c)
+$(BSLO)/tlsrec: $(BSLO)/tlsrec.o $(BSLO)/recdev.o $O/libbearssl.a $O/lib/crt/crt0.o $O/libc.a
+	$(LD) -z -Ttext 0 -e _start -s -o $@ $O/lib/crt/crt0.o $(BSLO)/tlsrec.o $(BSLO)/recdev.o $O/libbearssl.a $O/libc.a $(LIBGCC)
+bearssl-bins: $(BSLO)/tlsd $(BSLO)/tget $(BSLO)/tlskat $(BSLO)/tlsrec $O/libtls.a
 .PHONY: bearssl-bins
 
 BSLVER  := 0.6
@@ -74,7 +82,7 @@ BSLPKG  := $O/pkg/bearssl-$(BSLVER).pkg
 $(BSLPKG): bearssl-bins $(BSL)/etc/ca.pem $(BSL)/tls.h $(BSL)/README tools/mkpkg.py
 	rm -rf $(BSLROOT)
 	mkdir -p $(BSLROOT)/bin $(BSLROOT)/lib $(BSLROOT)/usr/include $(BSLROOT)/usr/doc $(BSLROOT)/etc/ssl
-	install -m 0755 $(BSLO)/tget $(BSLO)/tlsd $(BSLO)/tlskat $(BSLROOT)/bin
+	install -m 0755 $(BSLO)/tget $(BSLO)/tlsd $(BSLO)/tlskat $(BSLO)/tlsrec $(BSLROOT)/bin
 	install -m 0644 $O/libtls.a $(BSLROOT)/lib
 	install -m 0644 $(BSL)/etc/ca.pem $(BSLROOT)/etc/ssl
 	install -m 0644 $(BSL)/tls.h $(BSLROOT)/usr/include

@@ -45,8 +45,20 @@ static void utoa(unsigned v, char *p)
  * ECDHE with the ciphers chosen by -DTLS_GCM (AES-128-GCM) and -DTLS_CHACHA
  * (ChaCha20-Poly1305), SHA-256, and SHA-384 with -DTLS_SHA384 (15 KB more), the 15-bit generic EC code (P-256, P-384, P-521; no x25519).
  * -DTLS_FULL gives the whole of BearSSL's list (it needs overlays). */
+#ifdef TLS_GCM
+extern const br_sslrec_in_gcm_class dev_in_gcm_vtable;
+extern const br_sslrec_out_gcm_class dev_out_gcm_vtable;
+#endif
+#ifdef TLS_CHACHA
+extern const br_sslrec_in_chapol_class dev_in_chapol_vtable;
+extern const br_sslrec_out_chapol_class dev_out_chapol_vtable;
+#endif
+int cryprobe(void);
+
 static void profile(br_ssl_client_context *cc, br_x509_minimal_context *xc)
 {
+	int cap = cryprobe();	/* the accelerator's algorithms (bit n is algorithm n), or -1: none, or not root */
+	(void)cap;
 #ifdef TLS_FULL
 	br_ssl_client_init_full(cc, xc, anchors, nanchors);
 #else
@@ -80,12 +92,18 @@ static void profile(br_ssl_client_context *cc, br_x509_minimal_context *xc)
 	br_ssl_engine_set_x509(&cc->eng, &xc->vtable);
 	br_ssl_engine_set_prf_sha256(&cc->eng, &br_tls12_sha256_prf);
 #ifdef TLS_GCM
-	br_ssl_engine_set_gcm(&cc->eng, &br_sslrec_in_gcm_vtable, &br_sslrec_out_gcm_vtable);
+	if (cap >= 0 && cap & 020)	/* the crypto accelerator of kek does a record at a time (recdev.c) */
+		br_ssl_engine_set_gcm(&cc->eng, &dev_in_gcm_vtable, &dev_out_gcm_vtable);
+	else
+		br_ssl_engine_set_gcm(&cc->eng, &br_sslrec_in_gcm_vtable, &br_sslrec_out_gcm_vtable);
 	br_ssl_engine_set_aes_ctr(&cc->eng, &br_aes_small_ctr_vtable);
 	br_ssl_engine_set_ghash(&cc->eng, &br_ghash_ctmul);
 #endif
 #ifdef TLS_CHACHA
-	br_ssl_engine_set_chapol(&cc->eng, &br_sslrec_in_chapol_vtable, &br_sslrec_out_chapol_vtable);
+	if (cap >= 0 && cap & 040)
+		br_ssl_engine_set_chapol(&cc->eng, &dev_in_chapol_vtable, &dev_out_chapol_vtable);
+	else
+		br_ssl_engine_set_chapol(&cc->eng, &br_sslrec_in_chapol_vtable, &br_sslrec_out_chapol_vtable);
 	br_ssl_engine_set_chacha20(&cc->eng, &br_chacha20_ct_run);
 	br_ssl_engine_set_poly1305(&cc->eng, &br_poly1305_i15_run);
 #endif

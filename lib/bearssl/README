@@ -51,6 +51,13 @@ How it is built, and why it is a process
   --tls does it, and fetches from TLS 1.2 servers with ECDSA, RSA, AES-GCM and SHA-384 certificates, and refuses
   a wrong name, an unknown CA and an expired certificate.
 
+The crypto accelerator of kek (the emulator on the Luckfox; see "cry" in docs/commands.md)
+- If tlsd can open /dev/crypto (it is root only, so a program run by root) and the device has AES-GCM or ChaCha20-Poly1305,
+  tlsd does each TLS record with one call to it (recdev.c, over libc's cryaead): the same bytes on the wire, the
+  tag checked by the device.  Otherwise, and for any record the device refuses, BearSSL's own code does it.  It does
+  not touch the handshake, which is where the time goes.  "tlsrec", as root in kek, checks it: records made
+  and read by both ways, every size, tampered records refused: "all ok".
+
 Limits to know
 - Randomness: tlsd seeds BearSSL's generator from /dev/urandom (32 bytes) and the time.  The kernel's generator
   is ChaCha20 keyed from a pool that ticks, keystrokes, disk transfers and received frames stir (sys/kern/rand.c;
